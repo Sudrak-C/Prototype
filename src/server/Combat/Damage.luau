@@ -1,7 +1,9 @@
 --!strict
 -- The single entry point for ALL damage and crowd control.
--- Every attack calls Damage.apply. Order: damage -> crowd control.
+-- Every attack calls Damage.apply. Order: damage -> crowd control (unless
+-- Overloaded) -> Overload meter.
 
+local Overload = require(script.Parent.Overload)
 local Status = require(script.Parent.Status)
 
 export type DamageInfo = {
@@ -22,6 +24,9 @@ local function applyCrowdControl(info: DamageInfo, model: Model)
 	if stun <= 0 and knockback <= 0 then
 		return
 	end
+	if Overload.isImmune(model) then
+		return
+	end
 
 	if stun > 0 then
 		Status.stun(model, stun)
@@ -32,6 +37,9 @@ local function applyCrowdControl(info: DamageInfo, model: Model)
 			Status.knockback(model, attackerRoot.Position, knockback)
 		end
 	end
+
+	-- Hunters build Overload from CC they take (may end the stun just applied).
+	Overload.addCC(model, stun, knockback > 0)
 end
 
 -- Returns the damage actually dealt (0 if nothing happened).

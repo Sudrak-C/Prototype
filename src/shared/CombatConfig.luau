@@ -41,14 +41,29 @@ local CombatConfig = {
 		},
 	},
 
+	-- Hunter only. Crowd control fills the meter; when full the Hunter is
+	-- immune to all CC (damage still applies) for Duration, then the meter
+	-- resets to 0 and can't fill again during RecoveryTime.
+	Overload = {
+		MaxMeter = 100,
+		StunFillPerSecond = 25, -- meter gained per second of stun received
+		KnockbackFill = 15, -- meter gained per knockback received
+		Duration = 15,
+		RecoveryTime = 4,
+	},
+
 	Dummy = {
 		Name = "Dummy", -- model in Workspace
 		MaxHealth = 100,
+		HunterMaxHealth = 400, -- while /hunterdummy is on
 		RespawnTime = 3,
 	},
 
 	Debug = {
-		HitboxCommand = "/hitboxes",
+		Commands = {
+			Hitboxes = "/hitboxes",
+			HunterDummy = "/hunterdummy",
+		},
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's
 		-- owner and a group owner's rank (255) are always allowed.

@@ -1,4 +1,5 @@
 --!strict
--- Client entry point: starts each input system.
+-- Client entry point: starts each input and UI system.
 
+require(script.Hud).init()
 require(script.M1Input).init()
