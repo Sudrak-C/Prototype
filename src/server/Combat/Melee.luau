@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Melee
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Damage = require(script.Parent.Damage)
+local Status = require(script.Parent.Status)
 
 type Window = {
 	attack: Types.AttackDef,
@@ -54,11 +55,6 @@ function Melee.open(player: Player, seq: number, attack: Types.AttackDef)
 	end)
 end
 
--- Extra checks a later step can add (stun, etc.). Returns true to allow.
-Melee.canAttack = function(_character: Model): boolean
-	return true
-end
-
 local function onHit(player: Player, seq: any, target: any)
 	if typeof(seq) ~= "number" or typeof(target) ~= "Instance" or not target:IsA("Model") then
 		return
@@ -83,7 +79,8 @@ local function onHit(player: Player, seq: any, target: any)
 	end
 	local _, attackerRoot = aliveParts(char)
 	local targetHumanoid, targetRoot = aliveParts(target)
-	if not (attackerRoot and targetHumanoid and targetRoot) or not Melee.canAttack(char) then
+	-- A stunned attacker (e.g. parried mid-swing) can't land the rest of the swing.
+	if not (attackerRoot and targetHumanoid and targetRoot) or Status.isStunned(char) then
 		return
 	end
 

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.CombatConfig).M1
 local Animations = require(script.Parent.Parent.Combat.Animations)
 local Melee = require(script.Parent.Parent.Combat.Melee)
+local Status = require(script.Parent.Parent.Combat.Status)
 
 local M1 = {}
 
@@ -19,10 +20,7 @@ type ComboState = {
 
 local states: { [Player]: ComboState } = {}
 
--- Hooks later steps fill in (stun check, attack-speed buffs).
-M1.canAttack = function(_character: Model): boolean
-	return true
-end
+-- Attack-speed source; Buffs plugs in here (see Buffs.lua).
 M1.cooldownMultiplier = function(_character: Model): number
 	return 1
 end
@@ -48,7 +46,7 @@ local function onRequest(player: Player, seq: any)
 
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and humanoid) or humanoid.Health <= 0 or not M1.canAttack(char) then
+	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) then
 		return
 	end
 

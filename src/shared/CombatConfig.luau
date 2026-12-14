@@ -11,14 +11,22 @@ local CombatConfig = {
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
 	},
 
+	-- Applied by Damage.apply for any attack with Knockback > 0.
+	Knockback = {
+		UpSpeed = 12, -- studs/second upward added to every knockback
+		Duration = 0.2, -- seconds the push lasts
+		MaxForce = 1e6,
+	},
+
 	-- Left-click combo. One entry per hit; the last entry is the finisher.
+	-- Stun: seconds. Knockback: studs/second (0 = none).
 	-- Animation: "rbxassetid://123" or "" for none.
 	M1 = {
 		Hits = {
-			{ Damage = 8, Animation = "" },
-			{ Damage = 8, Animation = "" },
-			{ Damage = 8, Animation = "" },
-			{ Damage = 15, Animation = "" },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, Animation = "" },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, Animation = "" },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, Animation = "" },
+			{ Damage = 15, Stun = 0.6, Knockback = 55, Animation = "" },
 		},
 		HitCooldown = 0.35, -- seconds between hits 1-2-3-4
 		FinisherCooldown = 1.2, -- seconds after the last hit before M1 works again

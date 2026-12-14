@@ -1,6 +1,8 @@
 --!strict
 -- The single entry point for ALL damage and crowd control.
--- Every attack calls Damage.apply.
+-- Every attack calls Damage.apply. Order: damage -> crowd control.
+
+local Status = require(script.Parent.Status)
 
 export type DamageInfo = {
 	attacker: Model?, -- attacking character (player or NPC); nil for environment
@@ -14,10 +16,29 @@ export type DamageInfo = {
 
 local Damage = {}
 
+local function applyCrowdControl(info: DamageInfo, model: Model)
+	local stun = info.stun or 0
+	local knockback = info.knockback or 0
+	if stun <= 0 and knockback <= 0 then
+		return
+	end
+
+	if stun > 0 then
+		Status.stun(model, stun)
+	end
+	if knockback > 0 and info.attacker then
+		local attackerRoot = info.attacker:FindFirstChild("HumanoidRootPart")
+		if attackerRoot and attackerRoot:IsA("BasePart") then
+			Status.knockback(model, attackerRoot.Position, knockback)
+		end
+	end
+end
+
 -- Returns the damage actually dealt (0 if nothing happened).
 function Damage.apply(info: DamageInfo): number
 	local target = info.target
-	if target.Health <= 0 or not target:IsDescendantOf(workspace) then
+	local model = target.Parent
+	if target.Health <= 0 or not (model and model:IsA("Model")) or not model:IsDescendantOf(workspace) then
 		return 0
 	end
 
@@ -25,6 +46,10 @@ function Damage.apply(info: DamageInfo): number
 	if info.amount > 0 then
 		dealt = math.min(info.amount, target.Health)
 		target.Health -= dealt
+	end
+
+	if target.Health > 0 then
+		applyCrowdControl(info, model)
 	end
 
 	return dealt
