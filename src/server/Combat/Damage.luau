@@ -6,7 +6,7 @@ export type DamageInfo = {
 	attacker: Player?, -- nil for environment / non-player sources
 	target: Humanoid,
 	amount: number,
-	source: string, -- attack id, e.g. "Punch"
+	source: string, -- attack id, e.g. "M1"
 }
 
 local Damage = {}

@@ -9,7 +9,7 @@
       },
       "Remotes": {
         "$className": "Folder",
-        "PunchRequest": {
+        "M1Request": {
           "$className": "RemoteEvent"
         }
       }

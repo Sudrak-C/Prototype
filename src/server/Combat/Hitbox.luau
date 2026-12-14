@@ -1,7 +1,20 @@
 --!strict
--- Server-side hitbox queries. Reusable by any attack.
+-- Server-side hitbox queries. Every attack must query through here so the
+-- debug visualizer always shows the real box.
+
+local HitboxDebug = require(script.Parent.HitboxDebug)
 
 local Hitbox = {}
+
+-- Raw box query, excluding the attacker. Draws the box when debug is on.
+function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3): { BasePart }
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { attackerChar }
+
+	HitboxDebug.show(cframe, size)
+	return workspace:GetPartBoundsInBox(cframe, size, params)
+end
 
 local function aliveHumanoid(model: Model): Humanoid?
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -20,12 +33,8 @@ function Hitbox.closestInFront(
 	offset: number,
 	maxRange: number
 ): Humanoid?
-	local params = OverlapParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { attackerChar }
-
 	local boxCFrame = rootPart.CFrame * CFrame.new(0, 0, -offset)
-	local parts = workspace:GetPartBoundsInBox(boxCFrame, size, params)
+	local parts = Hitbox.query(attackerChar, boxCFrame, size)
 
 	local best: Humanoid? = nil
 	local bestDist = math.huge

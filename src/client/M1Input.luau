@@ -1,15 +1,15 @@
 --!strict
--- Left click -> ask the server to punch. The server decides everything else.
+-- Left click -> ask the server for an M1. The server decides everything else.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatConfig")).Punch
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatConfig")).M1
 
-local PunchInput = {}
+local M1Input = {}
 
-function PunchInput.init()
-	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PunchRequest") :: RemoteEvent
+function M1Input.init()
+	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("M1Request") :: RemoteEvent
 	local lastSent = -math.huge
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -18,7 +18,7 @@ function PunchInput.init()
 		end
 		-- Local throttle only to avoid spamming the remote; server is the real check.
 		local now = os.clock()
-		if now - lastSent < Config.Cooldown then
+		if now - lastSent < Config.HitCooldown then
 			return
 		end
 		lastSent = now
@@ -26,4 +26,4 @@ function PunchInput.init()
 	end)
 end
 
-return PunchInput
+return M1Input
