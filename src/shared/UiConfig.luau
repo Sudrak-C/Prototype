@@ -3,24 +3,33 @@
 -- for a blank icon).
 
 local UiConfig = {
-	-- 9-slice frame for panels and bars: a white/light torn-edge (ink) shape
-	-- on a transparent background, tinted at runtime. "" = clean flat panels
-	-- with a thin outline.
+	-- Panel edge style: "blocky" (stepped jagged chips + rough segment
+	-- outlines) or "smooth" (torn 9-slice frame image, or, with no image,
+	-- clean flat panels with slightly rounded corners and a thin outline).
+	-- Devs can switch live with /edges.
+	EdgeStyle = "smooth",
+
+	-- 9-slice frame for the smooth style: a white/light torn-edge (ink) shape
+	-- on a transparent background, tinted at runtime. "" = clean flat fallback.
 	FrameImageId = "",
-	-- Tiling grunge texture laid subtly over panels. "" = none.
-	GrungeTextureId = "",
+	-- Texture shown as a large, randomly rotated/offset crop inside every
+	-- large panel (cards, slots, portraits, bar backings). "" = none.
+	-- Must be an Image asset id (not a Decal id).
+	GrungeTextureId = "rbxassetid://79267713786011",
 
 	Frame = {
 		SliceCenter = Rect.new(32, 32, 96, 96), -- the stretchable middle of the frame image, in its pixels
 		SliceScale = 0.35, -- how large the torn border is drawn (1 = image pixels)
 		OutlineWidth = 2, -- outlined panels draw the frame again in white this much bigger
-		Inset = 3, -- bars/overlays stay this far inside the torn edge
+		Inset = 3, -- bars/overlays/texture stay this far inside the torn edge
+		FlatCornerRadius = 3, -- smooth style without a frame image
 	},
 
 	Grunge = {
-		Color = Color3.new(0, 0, 0),
-		Transparency = 0.82, -- higher = subtler
-		TileSize = 128,
+		Color = Color3.fromRGB(255, 255, 255), -- tint of the texture
+		Opacity = 0.14, -- 0..1, keep low so text stays readable
+		Scale = 2.6, -- texture size relative to the panel's longest side (bigger = larger crop)
+		MinPanelSize = 18, -- panels smaller than this (e.g. key tags) get no texture
 	},
 
 	Icons = {
@@ -45,14 +54,16 @@ local UiConfig = {
 		TextDim = Color3.fromRGB(140, 135, 128),
 		Outline = Color3.fromRGB(226, 220, 208),
 		OutlineDim = Color3.fromRGB(72, 69, 64), -- default thin outline of flat panels
-		Health = Color3.fromRGB(128, 34, 34), -- muted red
-		HealthBack = Color3.fromRGB(38, 16, 16),
+		Health = Color3.fromRGB(205, 24, 30), -- vibrant red
+		HealthBack = Color3.fromRGB(48, 10, 12),
 		Stamina = Color3.fromRGB(190, 184, 170),
 		StaminaExhausted = Color3.fromRGB(95, 70, 60),
 		StaminaBack = Color3.fromRGB(30, 30, 28),
-		OverloadFill = Color3.fromRGB(150, 112, 50),
-		OverloadActive = Color3.fromRGB(150, 40, 36),
-		Deceased = Color3.fromRGB(120, 40, 36),
+		OverloadFill = Color3.fromRGB(215, 62, 22), -- building up: hot red-orange
+		OverloadActive = Color3.fromRGB(238, 18, 26), -- during Overload: vibrant red
+		OverloadText = Color3.fromRGB(255, 246, 236),
+		OverloadTextStroke = Color3.fromRGB(0, 0, 0),
+		Deceased = Color3.fromRGB(170, 30, 34),
 		Roles = {
 			Protector = Color3.fromRGB(122, 150, 168),
 			Survivor = Color3.fromRGB(188, 160, 96),
@@ -94,8 +105,21 @@ local UiConfig = {
 			MaxSpikeDepth = 5, -- pixels
 			MaxSpikeLength = 14, -- pixels
 			JitterPx = 2.5, -- max horizontal shake of the bar
-			FlickerChance = 0.1, -- per re-randomisation, scaled by intensity
-			FlickerTransparency = 0.45, -- label transparency during a flicker (stays readable)
+		},
+		-- OVERLOAD label: always fully opaque when shown, with a hard dark
+		-- outline. Glitch events happen at most Rate times per second.
+		Label = {
+			TextSize = 36,
+			StrokeThickness = 2.5,
+			Rate = 3, -- glitch events per second (keep low: no strobing)
+			BlinkChance = 0.3, -- chance an event hides the text for BlinkDuration
+			BlinkDuration = 0.08,
+			JitterPx = 3, -- max offset per event
+			FlashChance = 0.35, -- chance an event flashes a colour until the next event
+			FlashColors = {
+				Color3.fromRGB(238, 18, 26),
+				Color3.fromRGB(255, 255, 255),
+			},
 		},
 	},
 

@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 local AbilitySlots = require(script.AbilitySlots)
 local HudRoot = require(script.HudRoot)
 local OverloadView = require(script.OverloadView)
+local Rough = require(script.Rough)
 local TeamCards = require(script.TeamCards)
 local TimerView = require(script.TimerView)
 local VitalsView = require(script.VitalsView)
@@ -19,6 +20,7 @@ local Hud = {}
 function Hud.init()
 	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
 
+	Rough.watchStyle() -- /edges switches panel edges live
 	local canvas = HudRoot.create()
 	local top = HudRoot.topStack(canvas, Vector2.new(420, TimerView.HEIGHT + 60), TimerView.WIDTH)
 	TimerView.init(top)

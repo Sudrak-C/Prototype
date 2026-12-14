@@ -18,6 +18,7 @@ local Rough = require(script.Parent.Rough)
 
 local C = UiConfig.Colors
 local G = UiConfig.Overload.Glitch
+local L = UiConfig.Overload.Label
 local OverloadRules = CombatConfig.Overload
 
 local OverloadView = {}
@@ -47,16 +48,48 @@ function OverloadView.init(parent: Instance, top: number)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, top),
-		Size = UDim2.fromOffset(420, 58),
+		Size = UDim2.fromOffset(420, 66),
 		GroupTransparency = 1,
 	}, parent)
 
-	local label = Rough.text(group, "", 24)
-	label.Size = UDim2.new(1, 0, 0, 28)
+	local label = Rough.text(group, "", 18)
+	label.Size = UDim2.new(1, 0, 0, 40)
+	local labelStroke = Rough.new("UIStroke", {
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, -- outlines the text itself
+		Color = C.OverloadTextStroke,
+		Thickness = L.StrokeThickness,
+		Enabled = false,
+	}, label)
 
 	local bar = GlitchBar.new(group, Vector2.new(380, 12), C.OverloadFill, C.StaminaBack)
 	bar.holder.AnchorPoint = Vector2.new(0.5, 0)
-	bar.holder.Position = UDim2.new(0.5, 0, 0, 34)
+	bar.holder.Position = UDim2.new(0.5, 0, 0, 46)
+
+	-- OVERLOAD label glitch state (changes at most L.Rate times per second).
+	local rng = Random.new()
+	local eventTimer = 0
+	local hiddenUntil = 0
+	local offset = Vector2.zero
+	local flash: Color3? = nil
+
+	local function glitchLabel(dt: number)
+		eventTimer += dt
+		if eventTimer >= 1 / L.Rate then
+			eventTimer = 0
+			if rng:NextNumber() < L.BlinkChance then
+				hiddenUntil = os.clock() + L.BlinkDuration
+			end
+			offset = Vector2.new(rng:NextNumber(-1, 1) * L.JitterPx, rng:NextNumber(-1, 1) * L.JitterPx * 0.5)
+			flash = if rng:NextNumber() < L.FlashChance
+				then L.FlashColors[rng:NextInteger(1, #L.FlashColors)]
+				else nil
+		end
+		-- Either fully hidden (blink) or fully solid. Never faded.
+		label.Visible = os.clock() >= hiddenUntil
+		label.TextTransparency = 0
+		label.TextColor3 = flash or C.OverloadText
+		label.Position = UDim2.fromOffset(math.round(offset.X), math.round(offset.Y))
+	end
 
 	local shown = false
 	local function setShown(on: boolean)
@@ -94,26 +127,28 @@ function OverloadView.init(parent: Instance, top: number)
 			bar.fill.Size = UDim2.fromScale(math.clamp(left / OverloadRules.Duration, 0, 1), 1)
 			bar.fill.BackgroundColor3 = C.OverloadActive
 			label.Text = "OVERLOAD"
-			label.TextColor3 = C.Text
-			label.TextSize = 26
+			label.TextSize = L.TextSize
+			labelStroke.Enabled = true
+			glitchLabel(dt)
 		else
 			bar.fill.Size = UDim2.fromScale(math.clamp(meter / OverloadRules.MaxMeter, 0, 1), 1)
 			bar.fill.BackgroundColor3 = C.OverloadFill
 			label.Text = "overload"
 			label.TextColor3 = C.TextDim
+			label.TextTransparency = 0
 			label.TextSize = 18
+			label.Visible = true
+			label.Position = UDim2.new()
+			labelStroke.Enabled = false
 		end
 
 		setShown(active or meter >= UiConfig.Overload.ShowThreshold)
 
-		-- Glitch only while (becoming) visible.
+		-- Bar edges glitch only while (becoming) visible.
 		if shown then
 			local intensity = if active then G.ActiveIntensity else G.Intensity
 			local speed = if active then G.ActiveSpeed else G.Speed
-			if bar.update(dt, intensity, speed) then
-				local flicker = math.random() < G.FlickerChance * intensity
-				label.TextTransparency = if flicker then G.FlickerTransparency else 0
-			end
+			bar.update(dt, intensity, speed)
 		end
 	end)
 end

@@ -20,6 +20,7 @@ local MatchConfig = {
 	Commands = {
 		Timer = "/timer", -- /timer start | /timer reset
 		FakeCards = "/fakecards",
+		Edges = "/edges", -- /edges [blocky|smooth]; no argument toggles
 	},
 }
 

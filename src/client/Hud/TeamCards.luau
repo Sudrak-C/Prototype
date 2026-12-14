@@ -19,7 +19,7 @@ local C = UiConfig.Colors
 type Entry = { name: string, character: string, role: string, health: number } -- health 0..1, 0 = dead
 type Card = {
 	panel: Frame,
-	portraitBody: GuiObject,
+	portraitPanel: Rough.Panel,
 	name: TextLabel,
 	character: TextLabel,
 	healthBack: Frame,
@@ -67,10 +67,11 @@ local function makeCard(parent: Instance, index: number): Card
 	local panel = Rough.panel(parent, CARD, { grunge = true })
 	panel.LayoutOrder = index
 
-	local portrait, portraitBody = Rough.panel(panel, Vector2.new(PORTRAIT, PORTRAIT), {
+	local portrait, portraitPanel = Rough.panel(panel, Vector2.new(PORTRAIT, PORTRAIT), {
 		color = C.PanelLight,
 		transparency = 0,
 		outline = C.TextDim,
+		grunge = true,
 	})
 	portrait.AnchorPoint = Vector2.new(0, 0.5)
 	portrait.Position = UDim2.new(0, 8, 0.5, 0)
@@ -109,7 +110,7 @@ local function makeCard(parent: Instance, index: number): Card
 
 	return {
 		panel = panel,
-		portraitBody = portraitBody,
+		portraitPanel = portraitPanel,
 		name = name,
 		character = character,
 		healthBack = healthBack,
@@ -122,7 +123,7 @@ local function show(card: Card, entry: Entry)
 	card.panel.Visible = true
 	card.name.Text = entry.name
 	card.name.TextColor3 = if dead then C.TextDim else C.Text
-	Rough.setPanelAlpha(card.portraitBody, if dead then 0.6 else 0)
+	Rough.setPanelAlpha(card.portraitPanel, if dead then 0.6 else 0)
 	if dead then
 		card.character.Text = "DECEASED"
 		card.character.TextColor3 = C.Deceased
