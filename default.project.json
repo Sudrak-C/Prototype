@@ -12,7 +12,8 @@
         "M1Request": { "$className": "RemoteEvent" },
         "HitReport": { "$className": "RemoteEvent" },
         "ParryRequest": { "$className": "RemoteEvent" },
-        "AbilityRequest": { "$className": "RemoteEvent" }
+        "AbilityRequest": { "$className": "RemoteEvent" },
+        "SprintRequest": { "$className": "RemoteEvent" }
       }
     },
 
@@ -23,6 +24,9 @@
     },
 
     "StarterPlayer": {
+      "$properties": {
+        "EnableMouseLockOption": false
+      },
       "StarterPlayerScripts": {
         "Client": {
           "$path": "src/client"

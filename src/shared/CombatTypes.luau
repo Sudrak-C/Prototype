@@ -63,6 +63,15 @@ export type CharacterDef = {
 	Role: Role,
 	Stats: { MaxHealth: number, WalkSpeed: number },
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
+	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).
+	Sprint: {
+		MaxStamina: number?,
+		DrainPerSecond: number?,
+		RegenPerSecond: number?,
+		RegenDelay: number?,
+		RefillMinimum: number?,
+		SpeedMultiplier: number?,
+	}?,
 }
 
 return {}

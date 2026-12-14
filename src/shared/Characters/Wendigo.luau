@@ -14,6 +14,12 @@ local Wendigo: Types.CharacterDef = {
 		WalkSpeed = 16,
 	},
 
+	-- Overrides MatchConfig.Sprint: a longer but slower-recovering sprint.
+	Sprint = {
+		MaxStamina = 140,
+		RegenPerSecond = 10,
+	},
+
 	Abilities = {
 		Q = nil, -- TODO
 		E = {

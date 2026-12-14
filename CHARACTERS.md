@@ -13,6 +13,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
    - `DisplayName`
    - `Role`: `"Protector"`, `"Survivor"` or `"Hunter"`. Hunters automatically get Overload and an `R` (ultimate) slot.
    - `Stats.MaxHealth` and `Stats.WalkSpeed`
+   - Optional `Sprint = { ... }`: override any field of `MatchConfig.Sprint` (`MaxStamina`, `DrainPerSecond`, `RegenPerSecond`, `RegenDelay`, `RefillMinimum`, `SpeedMultiplier`). Anything you leave out uses the default. `Wendigo.luau` has an example.
 4. Edit or replace the abilities under `Abilities.Q`, `Abilities.E` and (Hunters only) `Abilities.R`. Set a slot to `nil` to leave it empty; it shows as `-` on the HUD.
 5. Sync with Rojo, then in Studio type `/char <Id>`.
 
@@ -20,7 +21,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 | Field | Required | What it does |
 |---|---|---|
-| `Name` | yes | Shown on the cooldown icon. |
+| `Name` | yes | Shown on the ability slot. Its icon comes from `UiConfig.Icons.Abilities[Name]`. |
 | `Cooldown` | yes | Seconds. The server enforces it. |
 | `Server(ctx)` | yes | Runs on the server after it has checked key, cooldown, alive and not stunned. Without it the slot counts as empty. |
 | `Client(ctx)` | no | Runs on the user's client straight away, for movement and hitboxes. |

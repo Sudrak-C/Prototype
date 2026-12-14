@@ -26,7 +26,8 @@ function Movement.refresh(model: Model)
 		humanoid.JumpPower = 0
 		humanoid.JumpHeight = 0
 	else
-		local speedMult = (model:GetAttribute("Buff_Speed") :: number?) or 1 -- set by Buffs
+		local speedMult = ((model:GetAttribute("Buff_Speed") :: number?) or 1) -- set by Buffs
+			* ((model:GetAttribute("SprintMultiplier") :: number?) or 1) -- set by Sprint
 		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * speedMult
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number

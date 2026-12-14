@@ -2,8 +2,16 @@
 -- Small helpers about the local player's state, shared by input scripts.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterRegistry"))
 
 local LocalState = {}
+
+-- "Protector" | "Survivor" | "Hunter" for the local player's character.
+function LocalState.role(): string
+	return Registry.get(Players.LocalPlayer:GetAttribute("Character")).Role
+end
 
 local player = Players.LocalPlayer
 local seq = 0
