@@ -9,7 +9,8 @@
       },
       "Remotes": {
         "$className": "Folder",
-        "M1Request": {
+        "M1Request": { "$className": "RemoteEvent" },
+        "HitReport": {
           "$className": "RemoteEvent"
         }
       }

@@ -1,7 +1,8 @@
 --!strict
 -- Developer-only hitbox visualizer. Toggled with the chat command in
--- CombatConfig.Debug. Hitbox.lua calls show() for every query, so any attack
--- that uses Hitbox is drawn automatically.
+-- CombatConfig.Debug. The on/off state is mirrored to the ReplicatedStorage
+-- attribute "HitboxDebug" so clients draw the hitboxes they run.
+-- Server-run hitboxes (NPCs) are drawn here by Hitbox.lua.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -10,11 +11,13 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Debug
+local HitboxVisual = require(ReplicatedStorage.Shared.HitboxVisual)
 
 local HitboxDebug = {}
 
-local enabled = false
-local folder: Folder? = nil
+local function isEnabled(): boolean
+	return ReplicatedStorage:GetAttribute("HitboxDebug") == true
+end
 
 local function isDeveloper(player: Player): boolean
 	if RunService:IsStudio() then
@@ -34,49 +37,23 @@ local function toggle(player: Player)
 	if not isDeveloper(player) then
 		return
 	end
-	enabled = not enabled
-	print(`[HitboxDebug] {enabled and "ON" or "OFF"} (by {player.Name})`)
-end
-
-local function getFolder(): Folder
-	if not folder or not folder.Parent then
-		local f = Instance.new("Folder")
-		f.Name = "HitboxDebug"
-		f.Parent = workspace
-		folder = f
-	end
-	return folder :: Folder
+	local on = not isEnabled()
+	ReplicatedStorage:SetAttribute("HitboxDebug", on)
+	print(`[HitboxDebug] {on and "ON" or "OFF"} (by {player.Name})`)
 end
 
 function HitboxDebug.show(cframe: CFrame, size: Vector3)
-	if not enabled then
+	if not isEnabled() then
 		return
 	end
-
-	local part = Instance.new("Part")
-	part.Name = "Hitbox"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = Color3.fromRGB(255, 0, 0)
-	part.Transparency = 0.7
-	part.Size = size
-	part.CFrame = cframe
-
-	local outline = Instance.new("SelectionBox")
-	outline.Adornee = part
-	outline.Color3 = Color3.fromRGB(255, 0, 0)
-	outline.LineThickness = 0.03
-	outline.Parent = part
-
-	part.Parent = getFolder()
+	local part = HitboxVisual.make(size, cframe)
+	part.Parent = workspace
 	Debris:AddItem(part, Config.HitboxShowTime)
 end
 
 function HitboxDebug.init()
+	ReplicatedStorage:SetAttribute("HitboxDebug", false)
+
 	if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
 		local command = Instance.new("TextChatCommand")
 		command.Name = "HitboxDebugCommand"

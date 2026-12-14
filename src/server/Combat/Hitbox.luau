@@ -1,6 +1,6 @@
 --!strict
--- Server-side hitbox queries. Every attack must query through here so the
--- debug visualizer always shows the real box.
+-- Server-run hitbox queries, for attackers the server controls (NPCs).
+-- Player melee runs its hitbox on the client instead (see Melee.lua).
 
 local HitboxDebug = require(script.Parent.HitboxDebug)
 
@@ -16,16 +16,8 @@ function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3): { Bas
 	return workspace:GetPartBoundsInBox(cframe, size, params)
 end
 
-local function aliveHumanoid(model: Model): Humanoid?
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health > 0 then
-		return humanoid
-	end
-	return nil
-end
-
--- Finds the closest living humanoid (not the attacker) inside a box in front
--- of rootPart, within maxRange studs.
+-- Closest living humanoid (not the attacker) inside a box in front of
+-- rootPart, within maxRange studs.
 function Hitbox.closestInFront(
 	attackerChar: Model,
 	rootPart: BasePart,
@@ -44,9 +36,9 @@ function Hitbox.closestInFront(
 		local model = part:FindFirstAncestorOfClass("Model")
 		if model and not seen[model] then
 			seen[model] = true
-			local humanoid = aliveHumanoid(model)
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if humanoid and targetRoot then
+			if humanoid and humanoid.Health > 0 and targetRoot then
 				local dist = (targetRoot.Position - rootPart.Position).Magnitude
 				if dist <= maxRange and dist < bestDist then
 					best, bestDist = humanoid, dist

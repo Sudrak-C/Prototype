@@ -2,6 +2,15 @@
 -- All combat tuning numbers live here. Shared so the client can read them too.
 
 local CombatConfig = {
+	-- Validation for client-reported melee hits.
+	Melee = {
+		LatencyTolerance = 0.35, -- seconds a hit may arrive after its hitbox ended
+		DistanceTolerance = 4, -- extra studs allowed over an attack's Range
+		MinFacingDot = -0.2, -- target must be roughly in front (1 = straight ahead, 0 = side)
+		FacingCheckMinDistance = 3, -- skip the facing check when closer than this
+		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
+	},
+
 	-- Left-click combo. One entry per hit; the last entry is the finisher.
 	-- Animation: "rbxassetid://123" or "" for none.
 	M1 = {
@@ -15,8 +24,13 @@ local CombatConfig = {
 		FinisherCooldown = 1.2, -- seconds after the last hit before M1 works again
 		ComboResetTime = 1.0, -- if the next click comes later than this after a hit, restart at hit 1
 		Range = 6, -- max studs between attacker and target root parts
-		HitboxSize = Vector3.new(4, 5, 4),
-		HitboxOffset = 3, -- studs in front of the attacker's root part
+		MaxTargets = 1,
+		Parryable = true,
+		Hitbox = {
+			Size = Vector3.new(4, 5, 4),
+			Offset = 3,
+			ActiveTime = 0.15,
+		},
 	},
 
 	Dummy = {
@@ -27,7 +41,7 @@ local CombatConfig = {
 
 	Debug = {
 		HitboxCommand = "/hitboxes",
-		HitboxShowTime = 0.2,
+		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's
 		-- owner and a group owner's rank (255) are always allowed.
 		DeveloperUserIds = {} :: { number },

@@ -2,5 +2,6 @@
 -- Server entry point: starts each system.
 
 require(script.Combat.HitboxDebug).init()
+require(script.Combat.Melee).init()
 require(script.Attacks.M1).init()
 require(script.Dummy).init()

@@ -1,12 +1,15 @@
 --!strict
--- The single entry point for ALL damage. Every attack calls Damage.apply.
--- Future hooks (stun, knockback, Overload, parry) go inside apply().
+-- The single entry point for ALL damage and crowd control.
+-- Every attack calls Damage.apply.
 
 export type DamageInfo = {
-	attacker: Player?, -- nil for environment / non-player sources
+	attacker: Model?, -- attacking character (player or NPC); nil for environment
 	target: Humanoid,
 	amount: number,
 	source: string, -- attack id, e.g. "M1"
+	stun: number?, -- seconds
+	knockback: number?, -- studs/second away from the attacker
+	parryable: boolean?, -- default true
 }
 
 local Damage = {}
@@ -14,16 +17,15 @@ local Damage = {}
 -- Returns the damage actually dealt (0 if nothing happened).
 function Damage.apply(info: DamageInfo): number
 	local target = info.target
-	if info.amount <= 0 or target.Health <= 0 or not target:IsDescendantOf(workspace) then
+	if target.Health <= 0 or not target:IsDescendantOf(workspace) then
 		return 0
 	end
 
-	-- (later) parry / Overload checks that can cancel or modify the hit.
-
-	local dealt = math.min(info.amount, target.Health)
-	target.Health -= dealt
-
-	-- (later) stun / knockback reactions.
+	local dealt = 0
+	if info.amount > 0 then
+		dealt = math.min(info.amount, target.Health)
+		target.Health -= dealt
+	end
 
 	return dealt
 end
