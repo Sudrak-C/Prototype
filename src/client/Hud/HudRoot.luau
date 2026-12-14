@@ -1,7 +1,10 @@
 --!strict
 -- Creates the HUD ScreenGui and a full-screen canvas that is scaled so the
 -- layout (designed at UiConfig.Scale.ReferenceSize) fits any screen.
+-- The GUI ignores Roblox's top inset so the timer can sit at the very top;
+-- topStack() keeps it clear of Roblox's buttons.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -10,15 +13,24 @@ local UiConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 
 local HudRoot = {}
 
+local currentScale = 1
+local onRescale: { () -> () } = {}
+
 -- Touch-only devices (phones/tablets) need corner widgets lifted.
 function HudRoot.isTouchOnly(): boolean
 	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
+local function viewportSize(): Vector2
+	local camera = workspace.CurrentCamera
+	return if camera then camera.ViewportSize else UiConfig.Scale.ReferenceSize
 end
 
 function HudRoot.create(): Frame
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "MatchHud"
 	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
@@ -31,19 +43,17 @@ function HudRoot.create(): Frame
 	scale.Parent = canvas
 
 	local function fit()
-		local camera = workspace.CurrentCamera
-		if not camera then
-			return
-		end
-		local view = camera.ViewportSize
+		local view = viewportSize()
 		local ref = UiConfig.Scale.ReferenceSize
-		local s = math.clamp(math.min(view.X / ref.X, view.Y / ref.Y), UiConfig.Scale.Min, UiConfig.Scale.Max)
-		scale.Scale = s
+		currentScale = math.clamp(math.min(view.X / ref.X, view.Y / ref.Y), UiConfig.Scale.Min, UiConfig.Scale.Max)
+		scale.Scale = currentScale
 		-- Canvas is 1/s of the screen so after scaling it covers it exactly.
-		canvas.Size = UDim2.fromScale(1 / s, 1 / s)
+		canvas.Size = UDim2.fromScale(1 / currentScale, 1 / currentScale)
+		for _, fn in onRescale do
+			fn()
+		end
 	end
 
-	fit()
 	local viewportConn: RBXScriptConnection? = nil
 	local function watchCamera()
 		if viewportConn then
@@ -59,6 +69,33 @@ function HudRoot.create(): Frame
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
 
 	return canvas
+end
+
+-- Top-centre container at the very top of the screen. If an element of
+-- `clearWidth` (layout px, centred) would overlap Roblox's top-left buttons,
+-- the container moves down below them.
+function HudRoot.topStack(canvas: Frame, size: Vector2, clearWidth: number): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "TopStack"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(0.5, 0)
+	holder.Size = UDim2.fromOffset(size.X, size.Y)
+	holder.Parent = canvas
+
+	local function place()
+		local inset = GuiService.TopbarInset -- free topbar area, right of Roblox's buttons
+		local left = viewportSize().X / 2 - clearWidth * currentScale / 2
+		local y = UiConfig.Top.Margin
+		if left < inset.Min.X + UiConfig.Top.Clearance then
+			y = inset.Max.Y + UiConfig.Top.Clearance
+		end
+		holder.Position = UDim2.new(0.5, 0, 0, y / currentScale) -- screen px -> layout px
+	end
+
+	place()
+	table.insert(onRescale, place)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(place)
+	return holder
 end
 
 return HudRoot

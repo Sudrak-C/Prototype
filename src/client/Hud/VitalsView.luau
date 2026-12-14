@@ -13,23 +13,33 @@ local C = UiConfig.Colors
 
 local VitalsView = {}
 
-local WIDTH = 400
+local WIDTH = 440
+local HEALTH_H = 28
+local STAMINA_H = 12
+local GAP = 5
 
 function VitalsView.init(canvas: Frame)
 	local player = Players.LocalPlayer
-	local holder = Rough.holder(canvas, UDim2.fromOffset(WIDTH, 62), UDim2.new(0.5, 0, 1, -14), Vector2.new(0.5, 1))
+	local healthY = 22
+	local staminaY = healthY + HEALTH_H + GAP
+	local holder = Rough.holder(
+		canvas,
+		UDim2.fromOffset(WIDTH, staminaY + STAMINA_H),
+		UDim2.new(0.5, 0, 1, -14),
+		Vector2.new(0.5, 1)
+	)
 
 	local status = Rough.text(holder, "", 17, C.TextDim)
 	status.Size = UDim2.new(1, 0, 0, 20)
 
-	local healthBack, healthFill = Rough.bar(holder, Vector2.new(WIDTH, 22), 31, C.Health, C.HealthBack)
-	healthBack.Position = UDim2.fromOffset(0, 22)
-	local healthText = Rough.text(healthBack, "", 15)
-	healthText.Size = UDim2.new(1, -10, 1, 0)
+	local healthBack, healthFill = Rough.bar(holder, Vector2.new(WIDTH, HEALTH_H), C.Health, C.HealthBack)
+	healthBack.Position = UDim2.fromOffset(0, healthY)
+	local healthText = Rough.text(healthBack, "", 17)
+	healthText.Size = UDim2.new(1, -12, 1, 0)
 	healthText.TextXAlignment = Enum.TextXAlignment.Right
 
-	local staminaBack, staminaFill = Rough.bar(holder, Vector2.new(WIDTH, 8), 37, C.Stamina, C.StaminaBack)
-	staminaBack.Position = UDim2.fromOffset(0, 50)
+	local staminaBack, staminaFill = Rough.bar(holder, Vector2.new(WIDTH, STAMINA_H), C.Stamina, C.StaminaBack)
+	staminaBack.Position = UDim2.fromOffset(0, staminaY)
 
 	RunService.RenderStepped:Connect(function()
 		local char = player.Character

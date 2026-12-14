@@ -26,12 +26,13 @@ local SLOT = 72
 local GAP = 16
 
 local function makeSlot(parent: Instance, order: number, key: string, name: string?, cooldown: number): Slot
-	local seed = 300 + order * 13
 	local holder = Rough.holder(parent, UDim2.fromOffset(SLOT, SLOT + 22))
 	holder.LayoutOrder = order
 
-	local box = Rough.panel(holder, Vector2.new(SLOT, SLOT), seed)
-	Rough.outline(box, seed + 1, if name then C.Outline else C.TextDim)
+	local box = Rough.panel(holder, Vector2.new(SLOT, SLOT), {
+		outline = if name then C.Outline else C.TextDim,
+		grunge = true,
+	})
 
 	local icon = Rough.new("ImageLabel", {
 		BackgroundColor3 = C.PanelLight,
@@ -42,17 +43,20 @@ local function makeSlot(parent: Instance, order: number, key: string, name: stri
 		Size = UDim2.fromScale(0.58, 0.58),
 		Image = if name then (UiConfig.Icons.Abilities :: any)[name] or "" else "",
 		ImageColor3 = C.Text,
-		ZIndex = 1,
+		ZIndex = Rough.Z.Content,
 	}, box)
-	icon.ClipsDescendants = true
 
-	-- Key label in a small jagged tag over the top-left corner.
-	local tag = Rough.panel(box, Vector2.new(20, 20), seed + 2, C.Panel, 0)
+	-- Key label in a small tag over the top-left corner.
+	local tag = Rough.panel(box, Vector2.new(20, 20), { transparency = 0, outline = C.TextDim })
 	tag.Position = UDim2.fromOffset(-7, -7)
 	tag.ZIndex = 7
 	local keyText = Rough.text(tag, key, 15)
 	keyText.ZIndex = 8
 
+	-- Cooldown shade, inside the torn edge, filling up from the bottom.
+	local inset = UiConfig.Frame.Inset
+	local shadeArea = Rough.holder(box, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
+	shadeArea.ZIndex = Rough.Z.Overlay
 	local overlay = Rough.new("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
@@ -60,8 +64,8 @@ local function makeSlot(parent: Instance, order: number, key: string, name: stri
 		BackgroundColor3 = Color3.new(0, 0, 0),
 		BackgroundTransparency = 0.35,
 		BorderSizePixel = 0,
-		ZIndex = 4,
-	}, box)
+		ZIndex = Rough.Z.Overlay,
+	}, shadeArea)
 
 	local timer = Rough.text(box, "", 24)
 
@@ -74,10 +78,9 @@ local function makeSlot(parent: Instance, order: number, key: string, name: stri
 end
 
 local function makeAmmo(parent: Instance, lift: number): Frame
-	local panel = Rough.panel(parent, Vector2.new(150, 52), 401)
+	local panel = Rough.panel(parent, Vector2.new(150, 52), { outline = C.TextDim, grunge = true })
 	panel.AnchorPoint = Vector2.new(1, 1)
 	panel.Position = UDim2.new(1, -16, 1, -16 - lift)
-	Rough.outline(panel, 402, C.TextDim)
 
 	local caption = Rough.text(panel, "ammo", 14, C.TextDim)
 	caption.Size = UDim2.new(1, 0, 0, 18)

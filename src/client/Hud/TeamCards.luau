@@ -19,7 +19,7 @@ local C = UiConfig.Colors
 type Entry = { name: string, character: string, role: string, health: number } -- health 0..1, 0 = dead
 type Card = {
 	panel: Frame,
-	portrait: Frame,
+	portraitBody: GuiObject,
 	name: TextLabel,
 	character: TextLabel,
 	healthBack: Frame,
@@ -64,19 +64,22 @@ local function gather(): { Entry }
 end
 
 local function makeCard(parent: Instance, index: number): Card
-	local seed = 100 + index * 7
-	local panel = Rough.panel(parent, CARD, seed)
+	local panel = Rough.panel(parent, CARD, { grunge = true })
 	panel.LayoutOrder = index
 
-	local portrait = Rough.panel(panel, Vector2.new(PORTRAIT, PORTRAIT), seed + 1, C.PanelLight, 0)
+	local portrait, portraitBody = Rough.panel(panel, Vector2.new(PORTRAIT, PORTRAIT), {
+		color = C.PanelLight,
+		transparency = 0,
+		outline = C.TextDim,
+	})
 	portrait.AnchorPoint = Vector2.new(0, 0.5)
 	portrait.Position = UDim2.new(0, 8, 0.5, 0)
-	Rough.outline(portrait, seed + 2, C.TextDim)
+	portrait.ZIndex = Rough.Z.Content
 	Rough.new("ImageLabel", {
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		Image = UiConfig.Icons.Portrait,
-		ZIndex = 3,
+		ZIndex = Rough.Z.Content,
 	}, portrait)
 
 	local left = PORTRAIT + 18
@@ -96,6 +99,7 @@ local function makeCard(parent: Instance, index: number): Card
 		Size = UDim2.new(1, -left - 12, 0, 6),
 		BackgroundColor3 = C.HealthBack,
 		BorderSizePixel = 0,
+		ZIndex = Rough.Z.Content,
 	}, panel)
 	local healthFill = Rough.new("Frame", {
 		Size = UDim2.fromScale(1, 1),
@@ -105,7 +109,7 @@ local function makeCard(parent: Instance, index: number): Card
 
 	return {
 		panel = panel,
-		portrait = portrait,
+		portraitBody = portraitBody,
 		name = name,
 		character = character,
 		healthBack = healthBack,
@@ -118,7 +122,7 @@ local function show(card: Card, entry: Entry)
 	card.panel.Visible = true
 	card.name.Text = entry.name
 	card.name.TextColor3 = if dead then C.TextDim else C.Text
-	card.portrait.BackgroundTransparency = if dead then 0.6 else 0
+	Rough.setPanelAlpha(card.portraitBody, if dead then 0.6 else 0)
 	if dead then
 		card.character.Text = "DECEASED"
 		card.character.TextColor3 = C.Deceased
