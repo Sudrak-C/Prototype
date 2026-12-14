@@ -1,1 +1,4 @@
-print("Hello world, from client!")
+--!strict
+-- Client entry point: starts each input system.
+
+require(script.PunchInput).init()
