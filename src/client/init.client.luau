@@ -3,3 +3,4 @@
 
 require(script.Hud).init()
 require(script.M1Input).init()
+require(script.ParryInput).init()

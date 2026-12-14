@@ -1,9 +1,13 @@
 --!strict
 -- The single entry point for ALL damage and crowd control.
--- Every attack calls Damage.apply. Order: damage -> crowd control (unless
--- Overloaded) -> Overload meter.
+-- Every attack calls Damage.apply. Order: parry -> damage -> crowd control
+-- (unless Overloaded) -> Overload meter.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ParryConfig = require(ReplicatedStorage.Shared.CombatConfig).Parry
 local Overload = require(script.Parent.Overload)
+local Parry = require(script.Parent.Parry)
 local Status = require(script.Parent.Status)
 
 export type DamageInfo = {
@@ -47,6 +51,23 @@ function Damage.apply(info: DamageInfo): number
 	local target = info.target
 	local model = target.Parent
 	if target.Health <= 0 or not (model and model:IsA("Model")) or not model:IsDescendantOf(workspace) then
+		return 0
+	end
+
+	-- Parry: block the hit and stun the attacker (through this same function,
+	-- so the attacker's Overload counts it).
+	if info.parryable ~= false and Parry.isParrying(model) then
+		local attackerHumanoid = info.attacker and info.attacker:FindFirstChildOfClass("Humanoid")
+		if attackerHumanoid then
+			Damage.apply({
+				attacker = model,
+				target = attackerHumanoid,
+				amount = 0,
+				stun = ParryConfig.AttackerStun,
+				parryable = false,
+				source = "Parry",
+			})
+		end
 		return 0
 	end
 

@@ -52,6 +52,14 @@ local CombatConfig = {
 		RecoveryTime = 4,
 	},
 
+	-- F key. A parryable hit landing inside the window is blocked and the
+	-- attacker is stunned (through Damage.apply, so it fills Overload).
+	Parry = {
+		Window = 0.3, -- seconds the parry is active
+		Cooldown = 2, -- seconds from pressing F until it works again
+		AttackerStun = 1.2, -- seconds the parried attacker is stunned
+	},
+
 	Dummy = {
 		Name = "Dummy", -- model in Workspace
 		MaxHealth = 100,
@@ -59,10 +67,31 @@ local CombatConfig = {
 		RespawnTime = 3,
 	},
 
+	-- /dummyattack: the dummy turns to the nearest player and punches.
+	DummyAttack = {
+		Interval = 2, -- seconds between punches
+		WindUp = 0.5, -- seconds the "!" shows before each punch
+		FaceRange = 15, -- only turns to players this close
+		Attack = {
+			Id = "DummyPunch",
+			Damage = 10,
+			Stun = 0.5,
+			Knockback = 0,
+			Parryable = true,
+			Range = 6,
+			Hitbox = {
+				Size = Vector3.new(4, 5, 4),
+				Offset = 3,
+				ActiveTime = 0, -- server hitbox: single check
+			},
+		},
+	},
+
 	Debug = {
 		Commands = {
 			Hitboxes = "/hitboxes",
 			HunterDummy = "/hunterdummy",
+			DummyAttack = "/dummyattack",
 		},
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's
