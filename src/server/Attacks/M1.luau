@@ -20,11 +20,6 @@ type ComboState = {
 
 local states: { [Player]: ComboState } = {}
 
--- Attack-speed source; Buffs plugs in here (see Buffs.lua).
-M1.cooldownMultiplier = function(_character: Model): number
-	return 1
-end
-
 local function getState(player: Player): ComboState
 	local state = states[player]
 	if not state then
@@ -60,7 +55,8 @@ local function onRequest(player: Player, seq: any)
 
 	local isFinisher = state.step == hitCount
 	local cooldown = if isFinisher then Config.FinisherCooldown else Config.HitCooldown
-	state.readyAt = now + cooldown * M1.cooldownMultiplier(char)
+	local cooldownMult = (char:GetAttribute("Buff_AttackCooldown") :: number?) or 1 -- set by Buffs
+	state.readyAt = now + cooldown * cooldownMult
 	player:SetAttribute("M1ReadyAt", state.readyAt)
 
 	local hit = Config.Hits[state.step] :: any

@@ -71,9 +71,14 @@ function Damage.apply(info: DamageInfo): number
 		return 0
 	end
 
+	local amount = info.amount
+	if info.attacker then
+		amount *= (info.attacker:GetAttribute("Buff_Damage") :: number?) or 1 -- set by Buffs
+	end
+
 	local dealt = 0
-	if info.amount > 0 then
-		dealt = math.min(info.amount, target.Health)
+	if amount > 0 then
+		dealt = math.min(amount, target.Health)
 		target.Health -= dealt
 	end
 

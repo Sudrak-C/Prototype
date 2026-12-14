@@ -1,33 +1,82 @@
 --!strict
--- Sets up each player character when it spawns.
+-- Applies each player's chosen character (player attribute "Character") to
+-- their body: health, speed, role, Overload, overhead bars, fresh cooldowns.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
+local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
+local Buffs = require(script.Parent.Combat.Buffs)
 local Movement = require(script.Parent.Combat.Movement)
+local Overload = require(script.Parent.Combat.Overload)
+local Commands = require(script.Parent.Commands)
 local Overhead = require(script.Parent.Overhead)
 
 local CharacterService = {}
 
-local function onCharacter(player: Player, char: Model)
-	char:WaitForChild("Humanoid")
+local ABILITY_KEYS = { "Q", "E", "R" }
+
+function CharacterService.getDef(player: Player): Types.CharacterDef
+	return Registry.get(player:GetAttribute("Character"))
+end
+
+local function apply(player: Player, char: Model)
+	local def = CharacterService.getDef(player)
+	local humanoid = char:WaitForChild("Humanoid") :: Humanoid
 	char:WaitForChild("Head")
+
+	Buffs.clear(char)
+	humanoid.MaxHealth = def.Stats.MaxHealth
+	humanoid.Health = def.Stats.MaxHealth
+	char:SetAttribute("CharacterId", def.Id)
+	char:SetAttribute("Role", def.Role)
+	char:SetAttribute("BaseWalkSpeed", def.Stats.WalkSpeed)
+	Overload.enable(char, def.Role == "Hunter")
 	Movement.refresh(char)
 	Overhead.attach(char, player)
+
+	for _, key in ABILITY_KEYS do
+		player:SetAttribute("CD_" .. key, nil)
+	end
+end
+
+-- Switches the player's character. Returns false for an unknown id.
+function CharacterService.set(player: Player, id: string): boolean
+	local def = Registry.find(id)
+	if not def then
+		return false
+	end
+	player:SetAttribute("Character", def.Id)
+	if player.Character then
+		task.spawn(apply, player, player.Character)
+	end
+	return true
 end
 
 function CharacterService.init()
 	local function watch(player: Player)
 		player.CharacterAdded:Connect(function(char)
-			onCharacter(player, char)
+			apply(player, char)
 		end)
 		if player.Character then
-			task.spawn(onCharacter, player, player.Character)
+			task.spawn(apply, player, player.Character)
 		end
 	end
 	Players.PlayerAdded:Connect(watch)
 	for _, player in Players:GetPlayers() do
 		watch(player)
 	end
+
+	Commands.register(CombatConfig.Debug.Commands.Char, function(player, args)
+		local id = args[1] or ""
+		if CharacterService.set(player, id) then
+			print(`[Character] {player.Name} -> {id}`)
+		else
+			print(`[Character] unknown "{id}". Available: {table.concat(Registry.ids(), ", ")}`)
+		end
+	end)
 end
 
 return CharacterService

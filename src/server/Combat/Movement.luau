@@ -4,11 +4,6 @@
 
 local Movement = {}
 
--- Speed multiplier source; Buffs plugs in here (see Buffs.lua).
-Movement.speedMultiplier = function(_model: Model): number
-	return 1
-end
-
 local function remember(model: Model, humanoid: Humanoid)
 	if model:GetAttribute("BaseWalkSpeed") == nil then
 		model:SetAttribute("BaseWalkSpeed", humanoid.WalkSpeed)
@@ -31,7 +26,8 @@ function Movement.refresh(model: Model)
 		humanoid.JumpPower = 0
 		humanoid.JumpHeight = 0
 	else
-		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * Movement.speedMultiplier(model)
+		local speedMult = (model:GetAttribute("Buff_Speed") :: number?) or 1 -- set by Buffs
+		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * speedMult
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number
 	end

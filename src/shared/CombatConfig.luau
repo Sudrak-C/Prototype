@@ -60,6 +60,20 @@ local CombatConfig = {
 		AttackerStun = 1.2, -- seconds the parried attacker is stunned
 	},
 
+	-- Used when a player hasn't picked a character (see shared/Characters).
+	DefaultCharacter = {
+		Id = "default",
+		DisplayName = "Default",
+		Role = "Survivor",
+		Stats = { MaxHealth = 100, WalkSpeed = 16 },
+		Abilities = {},
+	},
+
+	-- Max force for ability movement (leaps) made by the client.
+	AbilityMovement = {
+		MaxForce = 1e6,
+	},
+
 	Dummy = {
 		Name = "Dummy", -- model in Workspace
 		MaxHealth = 100,
@@ -92,6 +106,7 @@ local CombatConfig = {
 			Hitboxes = "/hitboxes",
 			HunterDummy = "/hunterdummy",
 			DummyAttack = "/dummyattack",
+			Char = "/char", -- /char <id>, e.g. /char rake
 		},
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's

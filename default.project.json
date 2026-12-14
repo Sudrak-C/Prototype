@@ -11,7 +11,8 @@
         "$className": "Folder",
         "M1Request": { "$className": "RemoteEvent" },
         "HitReport": { "$className": "RemoteEvent" },
-        "ParryRequest": { "$className": "RemoteEvent" }
+        "ParryRequest": { "$className": "RemoteEvent" },
+        "AbilityRequest": { "$className": "RemoteEvent" }
       }
     },
 
