@@ -45,7 +45,9 @@ local function onRequest(player: Player, key: any, seq: any)
 	if now < ((player:GetAttribute(cdKey) :: number?) or 0) then
 		return
 	end
-	player:SetAttribute(cdKey, now + ability.Cooldown)
+	if player:GetAttribute("NoCooldowns") ~= true then -- /nocooldowns
+		player:SetAttribute(cdKey, now + ability.Cooldown)
+	end
 
 	local ctx: Types.ServerContext = {
 		player = player,

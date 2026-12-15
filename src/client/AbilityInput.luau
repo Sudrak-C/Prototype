@@ -65,6 +65,7 @@ function AbilityInput.init()
 	end
 	player.CharacterAdded:Connect(resetLocal)
 	player:GetAttributeChangedSignal("Character"):Connect(resetLocal)
+	player:GetAttributeChangedSignal("NoCooldowns"):Connect(resetLocal)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		local key = KEYS[input.KeyCode]
@@ -85,7 +86,9 @@ function AbilityInput.init()
 		if now < ((player:GetAttribute("CD_" .. key) :: number?) or 0) or now < (localReadyAt[key] or 0) then
 			return
 		end
-		localReadyAt[key] = now + ability.Cooldown
+		if player:GetAttribute("NoCooldowns") ~= true then
+			localReadyAt[key] = now + ability.Cooldown
+		end
 
 		if CameraConfig.FaceCameraOnAbility then
 			CameraLock.faceCamera()

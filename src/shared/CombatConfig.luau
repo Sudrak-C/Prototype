@@ -121,6 +121,7 @@ local CombatConfig = {
 			Char = "/char", -- /char <id>, e.g. /char rake
 			Anim = "/anim", -- /anim idle|walk|run|strafel|strafer|back|off
 			Speed = "/speed", -- shows your real speed on screen
+			NoCooldowns = "/nocooldowns", -- turns your ability and parry cooldowns off/on
 		},
 		SpeedReadoutInterval = 0.25, -- seconds each /speed reading is averaged over
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible

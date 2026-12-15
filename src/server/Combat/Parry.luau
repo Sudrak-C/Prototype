@@ -29,7 +29,9 @@ local function onRequest(player: Player)
 	end
 
 	activeUntil[char] = now + Config.Window
-	player:SetAttribute("CD_F", now + Config.Cooldown)
+	if player:GetAttribute("NoCooldowns") ~= true then -- /nocooldowns
+		player:SetAttribute("CD_F", now + Config.Cooldown)
+	end
 end
 
 function Parry.init()
