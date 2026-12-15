@@ -28,7 +28,7 @@ function ClientHitbox.run(seq: number, hitbox: Types.HitboxDef, maxTargets: numb
 	params.FilterDescendantsInstances = { char }
 
 	local function boxCFrame(): CFrame
-		return root.CFrame * CFrame.new(0, 0, -hitbox.Offset)
+		return root.CFrame * CFrame.new(0, hitbox.Height or 0, -hitbox.Offset)
 	end
 
 	local debugPart: Part? = nil
@@ -43,19 +43,32 @@ function ClientHitbox.run(seq: number, hitbox: Types.HitboxDef, maxTargets: numb
 	local startedAt = os.clock()
 
 	local function scan()
+		local found: { { model: Model, distance: number } } = {}
+		local seen: { [Model]: boolean } = {}
 		for _, part in workspace:GetPartBoundsInBox(boxCFrame(), hitbox.Size, params) do
+			local model = part:FindFirstAncestorOfClass("Model")
+			if model and not hit[model] and not seen[model] then
+				seen[model] = true
+				local humanoid = model:FindFirstChildOfClass("Humanoid")
+				if humanoid and humanoid.Health > 0 then
+					table.insert(found, {
+						model = model,
+						distance = (model:GetPivot().Position - root.Position).Magnitude,
+					})
+				end
+			end
+		end
+		-- Closest first, in case there are more than `limit`.
+		table.sort(found, function(a, b)
+			return a.distance < b.distance
+		end)
+		for _, target in found do
 			if count >= limit then
 				return
 			end
-			local model = part:FindFirstAncestorOfClass("Model")
-			if model and not hit[model] then
-				local humanoid = model:FindFirstChildOfClass("Humanoid")
-				if humanoid and humanoid.Health > 0 then
-					hit[model] = true
-					count += 1
-					remote:FireServer(seq, model, root.CFrame.LookVector)
-				end
-			end
+			hit[target.model] = true
+			count += 1
+			remote:FireServer(seq, target.model, root.CFrame.LookVector)
 		end
 	end
 

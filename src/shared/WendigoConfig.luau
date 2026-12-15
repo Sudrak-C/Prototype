@@ -21,7 +21,11 @@ local WendigoConfig = {
 	Frenzy = {
 		Cooldown = 25,
 		Duration = 8,
-		SpeedMultiplier = 1.4,
+		SpeedMultiplier = 1.4, -- movement
+		-- Punches and Smash: clips, hit times and combo pacing together. A
+		-- swing keeps the speed it started with.
+		FrenzyAttackSpeedMultiplier = 1.3,
+		FrenzyDamageMultiplier = 1.15, -- punches, Smash and Headbutt
 
 		-- Only the Wendigo's own player sees this.
 		Vignette = {
@@ -87,6 +91,14 @@ local WendigoConfig = {
 	-- ComboAdvanceFraction (1 = its very end); earlier clicks are ignored. The
 	-- combo restarts if no click comes within CombatConfig.M1.ComboResetTime
 	-- after the clip ends. For a faster combo, raise PlaybackSpeed.
+	--
+	-- Each hand has its own hitbox: a box straight in front of the body that
+	-- follows it from HitTime for ActiveTime seconds.
+	--   Size    width, height, depth in studs
+	--   Offset  studs from the body's centre to the box's centre, forwards
+	--   Height  the same, upwards (the body's centre is 5 studs off the floor)
+	--   Range   max studs between the two root parts (server check, plus
+	--           CombatConfig.Melee.DistanceTolerance)
 	Combo = {
 		-- Seconds the Smash hits before its HitTime, to cover network delay.
 		SmashHitLead = 0.08,
@@ -95,22 +107,28 @@ local WendigoConfig = {
 				Animation = "rbxassetid://80180706525134",
 				PlaybackSpeed = 1.24,
 				FallbackLength = 2.733,
-				HitTime = 0.35, -- just before full reach (0.39); 0.77 s after the click
+				-- The fist is in front of the body from 0.38 to 0.44, furthest
+				-- out (7.4 studs) at 0.40. 0.38 = 0.84 s after the click.
+				HitTime = 0.38,
 				Marker = "Hit",
+				Range = 9,
+				Hitbox = { Size = Vector3.new(5, 7, 5.5), Offset = 4.5, Height = 0.5, ActiveTime = 0.12 },
 			},
 			{ -- right
 				Animation = "rbxassetid://91842988172634",
 				PlaybackSpeed = 1.24,
 				FallbackLength = 2.733,
-				HitTime = 0.35, -- just before full reach (0.39); 0.77 s after the click
+				-- The fist is in front of the body from 0.38 to 0.44, furthest
+				-- out (7.4 studs) at 0.40. 0.38 = 0.84 s after the click.
+				HitTime = 0.38,
 				Marker = "Hit",
+				Range = 9,
+				Hitbox = { Size = Vector3.new(5, 7, 5.5), Offset = 4.5, Height = 0.5, ActiveTime = 0.12 },
 			},
 		},
 		Punch = {
-			Range = 6,
 			MaxTargets = 1,
 			Parryable = true,
-			Hitbox = { Size = Vector3.new(4, 5, 4), Offset = 3, ActiveTime = 0.15 },
 		},
 		Hits = {
 			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.7 },

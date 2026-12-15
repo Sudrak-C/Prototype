@@ -22,7 +22,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 `Wendigo.luau` uses all of these, with its numbers in `src/shared/WendigoConfig.luau`.
 
-- `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack. The next hit is allowed once the current clip reaches its `ComboAdvanceFraction`.
+- `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack; the others use the `Hitbox` and `Range` of their hand. The next hit is allowed once the current clip reaches its `ComboAdvanceFraction`.
 - `OnOverload(ctx)`: runs on the server when it enters Overload. Use `ctx.playAnimation(clip)` and `ctx.lockMovement(seconds)`.
 - `ParryAnimation`: played on F (`CombatTypes.ParryClip`).
 - `Preload`: list every attack, parry and Overload animation. They're loaded before the character can act, so first uses don't hitch. In Studio the server prints each one's length and event markers on start.
@@ -57,7 +57,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 Server:
 - `ctx.openAttack(attack)` tells the server to accept hits for this ability.
-- `ctx.addBuff(id, { Speed, Damage, AttackCooldown }, seconds)` adds multipliers. Using the same id again refreshes the buff.
+- `ctx.addBuff(id, { Speed, Damage, AttackCooldown, AttackSpeed }, seconds)` adds multipliers. `AttackSpeed` speeds up the whole left-click combo, animations included. Using the same id again refreshes the buff.
 - `ctx.grab(grab)` grabs whoever is in front and carries them (`CombatTypes.GrabDef`).
 - `ctx.player`, `ctx.character`, `ctx.humanoid`, `ctx.root`, `ctx.ability`
 
@@ -75,6 +75,6 @@ Client = function(ctx) ctx.startHitbox(ctx.ability.Attack) end,
 Server = function(ctx) ctx.openAttack(ctx.ability.Attack) end,
 ```
 
-`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, ActiveTime }`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, knockback and Overload all apply automatically.
+`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). The server checks every hit and sends it through `Damage.apply`, so parry, stun, knockback and Overload all apply automatically.
 
 Shared rules, such as M1, parry, Overload and knockback, stay in `src/shared/CombatConfig.luau`.

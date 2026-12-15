@@ -2,7 +2,7 @@
 -- Wendigo (Hunter). Hunters get Overload automatically.
 -- Left click: alternating punches, then an area Smash.
 -- Q Headbutt: grabs the target, headbutts it and lets go.
--- E Frenzy: speed boost. R (ultimate) is not designed yet.
+-- E Frenzy: moves and attacks faster, hits harder. R (ultimate) is not designed yet.
 -- Screams when entering Overload.
 -- All numbers and asset ids are in shared/WendigoConfig.
 
@@ -51,7 +51,11 @@ local Wendigo: Types.CharacterDef = {
 
 			Server = function(ctx: Types.ServerContext)
 				local a = Config.Frenzy
-				ctx.addBuff("Frenzy", { Speed = a.SpeedMultiplier }, a.Duration)
+				ctx.addBuff("Frenzy", {
+					Speed = a.SpeedMultiplier,
+					AttackSpeed = a.FrenzyAttackSpeedMultiplier,
+					Damage = a.FrenzyDamageMultiplier,
+				}, a.Duration)
 			end,
 		},
 		R = nil, -- TODO: ultimate

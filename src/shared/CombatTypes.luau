@@ -12,6 +12,7 @@ export type ClipDef = {
 export type HitboxDef = {
 	Size: Vector3,
 	Offset: number, -- studs in front of the attacker's root part
+	Height: number?, -- studs above its centre
 	ActiveTime: number, -- seconds the box follows the attacker
 }
 
@@ -72,9 +73,8 @@ export type ComboDef = {
 	SmashHitLead: number, -- seconds area hits land before their HitTime
 	-- Hits without their own Animation alternate between these two clips,
 	-- starting with a random one.
-	Hands: { ClipDef & { HitTime: number, Marker: string } },
-	-- Hits without a Radius use this hitbox.
-	Punch: { Range: number, MaxTargets: number, Parryable: boolean, Hitbox: HitboxDef },
+	Hands: { ClipDef & { HitTime: number, Marker: string, Range: number, Hitbox: HitboxDef } },
+	Punch: { MaxTargets: number, Parryable: boolean }, -- both hands
 	Hits: {
 		{
 			Damage: number,
@@ -94,7 +94,8 @@ export type ComboDef = {
 
 -- Buff modifiers: multipliers, combined by multiplying.
 --   Speed: WalkSpeed   Damage: damage dealt   AttackCooldown: M1 cooldowns
-export type BuffMods = { Speed: number?, Damage: number?, AttackCooldown: number? }
+--   AttackSpeed: M1 animations, hit times, cooldowns and combo reset (2 = twice as fast)
+export type BuffMods = { Speed: number?, Damage: number?, AttackCooldown: number?, AttackSpeed: number? }
 
 -- Passed to an ability's Server function (runs after the server validated
 -- key, cooldown, alive and not stunned).

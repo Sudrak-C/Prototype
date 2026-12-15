@@ -21,7 +21,7 @@ local M1 = {}
 
 type ComboState = {
 	step: number, -- last hit done (0 = none)
-	lastHit: number, -- server time of last hit (with its own `Combo`: when its clip ends)
+	expiresAt: number, -- server time after which the next hit restarts the combo
 	readyAt: number, -- server time when the next hit is allowed
 	hand: number, -- which hand this combo started with (0 or 1)
 }
@@ -31,7 +31,7 @@ local states: { [Player]: ComboState } = {}
 local function getState(player: Player): ComboState
 	local state = states[player]
 	if not state then
-		state = { step = 0, lastHit = -math.huge, readyAt = 0, hand = 0 }
+		state = { step = 0, expiresAt = -math.huge, readyAt = 0, hand = 0 }
 		states[player] = state
 	end
 	return state
@@ -39,14 +39,22 @@ end
 
 local swingRemote: RemoteEvent
 
--- One hit of a character's own combo. Returns how long until the next click
--- counts, and how long the clip is.
-local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef): (number, number)
+-- One hit of a character's own combo, `speed` times as fast as normal. Returns
+-- how long until the next click counts, and how long the clip is.
+local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef, speed: number): (number, number)
 	local hit = combo.Hits[state.step]
-	local clip: any = if hit.Animation then hit else combo.Hands[(state.hand + state.step) % 2 + 1]
+	local handIndex = (state.hand + state.step) % 2 + 1
+	local hand = combo.Hands[handIndex]
+	local source: any = if hit.Animation then hit else hand
+	-- Everything below is timed from this, so it all speeds up together.
+	local clip = {
+		Animation = source.Animation,
+		PlaybackSpeed = source.PlaybackSpeed * speed,
+		FallbackLength = source.FallbackLength,
+	}
 	Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed)
 	local length = AnimationTiming.length(clip)
-	local delay = AnimationTiming.at(clip, clip.Marker, clip.HitTime)
+	local delay = AnimationTiming.at(clip, source.Marker, source.HitTime)
 	-- Never before this hit has landed.
 	local advance = math.max(length * hit.ComboAdvanceFraction, delay)
 
@@ -69,11 +77,11 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 		Stun = hit.Stun,
 		Knockback = hit.Knockback,
 		Parryable = punch.Parryable,
-		Range = punch.Range,
+		Range = hand.Range,
 		MaxTargets = punch.MaxTargets,
-		Hitbox = punch.Hitbox,
+		Hitbox = hand.Hitbox,
 	}, delay)
-	swingRemote:FireClient(player, seq, delay)
+	swingRemote:FireClient(player, seq, delay, handIndex)
 	return advance, length
 end
 
@@ -96,30 +104,33 @@ local function onRequest(player: Player, seq: any)
 	-- Pick the combo step. Too slow -> restart; after the finisher -> restart.
 	local combo = Registry.get(player:GetAttribute("Character")).Combo
 	local hitCount = if combo then #combo.Hits else #Config.Hits
-	if now - state.lastHit > Config.ComboResetTime or state.step >= hitCount then
+	if now > state.expiresAt or state.step >= hitCount then
 		state.step = 0
 		state.hand = math.random(0, 1)
 	end
 	state.step += 1
 
+	local attackSpeed = (char:GetAttribute("Buff_AttackSpeed") :: number?) or 1 -- set by Buffs
+	local resetTime = Config.ComboResetTime / attackSpeed
+
 	if combo then
 		-- Paced by the clip, so it always plays out and matches the damage.
-		local advance, length = swing(player, char, humanoid, seq, state, combo)
+		local advance, length = swing(player, char, humanoid, seq, state, combo, attackSpeed)
 		state.readyAt = now + advance
-		state.lastHit = now + length
+		state.expiresAt = now + length + resetTime
 		player:SetAttribute("M1ReadyAt", state.readyAt)
 		return
 	end
-	state.lastHit = now
+	state.expiresAt = now + resetTime
 
 	local isFinisher = state.step == hitCount
 	local cooldown = if isFinisher then Config.FinisherCooldown else Config.HitCooldown
 	local cooldownMult = (char:GetAttribute("Buff_AttackCooldown") :: number?) or 1 -- set by Buffs
-	state.readyAt = now + cooldown * cooldownMult
+	state.readyAt = now + cooldown * cooldownMult / attackSpeed
 	player:SetAttribute("M1ReadyAt", state.readyAt)
 
 	local hit = Config.Hits[state.step] :: any
-	Animations.play(humanoid, hit.Animation)
+	Animations.play(humanoid, hit.Animation, attackSpeed)
 
 	-- A whiff still advances the combo and uses the cooldown.
 	Melee.open(player, seq, {

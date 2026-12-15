@@ -6,9 +6,11 @@ local CombatConfig = {
 	Melee = {
 		LatencyTolerance = 0.35, -- seconds a hit may arrive after its hitbox ended
 		EarlyTolerance = 0.1, -- seconds a hit may arrive before its delayed hitbox opens
-		DistanceTolerance = 4, -- extra studs allowed over an attack's Range
+		-- Extra studs allowed over an attack's Range, because the server sees
+		-- both bodies a moment later than the attacker does.
+		DistanceTolerance = 6,
 		MinFacingDot = -0.2, -- target must be roughly in front (1 = straight ahead, 0 = side)
-		FacingCheckMinDistance = 3, -- skip the facing check when closer than this
+		FacingCheckMinDistance = 5, -- skip the facing check when closer than this
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
 	},
 

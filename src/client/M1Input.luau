@@ -33,7 +33,7 @@ function M1Input.init()
 			return
 		end
 		-- Local throttle so we don't run hitboxes the server will refuse.
-		local mult = char:GetAttribute("Buff_AttackCooldown") or 1
+		local mult = (char:GetAttribute("Buff_AttackCooldown") or 1) / (char:GetAttribute("Buff_AttackSpeed") or 1)
 		if os.clock() - lastSent < Config.M1.HitCooldown * mult * Config.Melee.ClientThrottleScale then
 			return
 		end
@@ -50,16 +50,21 @@ function M1Input.init()
 	end)
 
 	local swing = ReplicatedStorage.Remotes:WaitForChild("M1Swing") :: RemoteEvent
-	swing.OnClientEvent:Connect(function(seq: number, delay: number)
+	swing.OnClientEvent:Connect(function(seq: number, delay: number, handIndex: number)
 		local char = LocalState.character()
 		local combo = Registry.get(player:GetAttribute("Character")).Combo
-		if not combo then
+		local hand = combo and combo.Hands[handIndex]
+		if not (combo and hand) then
 			return
 		end
 		task.delay(delay, function()
-			if LocalState.character() == char and LocalState.canAct() then
-				ClientHitbox.run(seq, combo.Punch.Hitbox, combo.Punch.MaxTargets)
+			if LocalState.character() ~= char or not LocalState.canAct() then
+				return
 			end
+			if CameraConfig.FaceCameraOnM1 then
+				CameraLock.faceCamera(hand.Hitbox.ActiveTime)
+			end
+			ClientHitbox.run(seq, hand.Hitbox, combo.Punch.MaxTargets)
 		end)
 	end)
 end
