@@ -46,13 +46,15 @@ local WendigoConfig = {
 		TargetRoles = { Protector = true, Survivor = true, Dummy = true },
 
 		Animation = "rbxassetid://112086937666405",
-		PlaybackSpeed = 1,
+		-- Every time below follows it: they're all fractions of the clip, or
+		-- seconds as they'd be at PlaybackSpeed 1.
+		PlaybackSpeed = 0.92,
 		FallbackLength = 3.2,
 		-- The catch is decided as soon as Q is pressed. Until GrabStart the
 		-- victim can still act, but moves at CaughtSlowMultiplier of its speed.
 		CaughtSlowMultiplier = 0.15,
-		GrabStart = 0.1875, -- 0.6 s: pulled into the hands and held
-		Release = 0.4156, -- 1.33 s: the headbutt connects, damage, let go
+		GrabStart = 0.1875, -- clip time 0.6 s: pulled into the hands and held
+		Release = 0.4156, -- clip time 1.33 s: the headbutt connects, damage, let go
 		Markers = { GrabStart = "GrabStart", Release = "Release" },
 
 		MaxHoldTime = 3, -- seconds; always lets go after this
@@ -83,20 +85,20 @@ local WendigoConfig = {
 	-- after the clip ends. For a faster combo, raise PlaybackSpeed.
 	Combo = {
 		-- Seconds the Smash hits before its HitTime, to cover network delay.
-		SmashHitLead = 0.15,
+		SmashHitLead = 0.08,
 		Hands = {
 			{ -- left
 				Animation = "rbxassetid://80180706525134",
-				PlaybackSpeed = 1,
+				PlaybackSpeed = 1.67,
 				FallbackLength = 2.733,
-				HitTime = 0.35,
+				HitTime = 0.35, -- just before full reach (0.39); 0.57 s after the click
 				Marker = "Hit",
 			},
 			{ -- right
 				Animation = "rbxassetid://91842988172634",
-				PlaybackSpeed = 1,
+				PlaybackSpeed = 1.67,
 				FallbackLength = 2.733,
-				HitTime = 0.35,
+				HitTime = 0.35, -- just before full reach (0.39); 0.57 s after the click
 				Marker = "Hit",
 			},
 		},
@@ -107,9 +109,9 @@ local WendigoConfig = {
 			Hitbox = { Size = Vector3.new(4, 5, 4), Offset = 3, ActiveTime = 0.15 },
 		},
 		Hits = {
-			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
-			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
-			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.7 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.7 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.7 },
 			{ -- Smash: hits everyone around the Wendigo
 				Damage = 15,
 				Stun = 0.8,

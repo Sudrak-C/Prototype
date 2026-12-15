@@ -49,6 +49,8 @@ type Victim = {
 type Session = {
 	spec: Types.GrabDef,
 	offset: Vector3, -- hold point, relative to the attacker's root
+	pullInTime: number, -- real seconds, like the next one
+	maxHoldTime: number,
 	victim: Victim?,
 }
 
@@ -87,7 +89,8 @@ local function makeNoCollide(attacker: Model, victim: Model): Folder
 	return folder
 end
 
-local function makeMarker(attacker: Model, victim: Model, hold: Types.HoldDef): ObjectValue
+local function makeMarker(attacker: Model, victim: Model, session: Session): ObjectValue
+	local hold = session.spec.Hold
 	local marker = Instance.new("ObjectValue")
 	marker.Name = "HeldBy"
 	marker.Value = attacker
@@ -97,7 +100,7 @@ local function makeMarker(attacker: Model, victim: Model, hold: Types.HoldDef): 
 	marker:SetAttribute("MaxHandGap", hold.MaxHandGap)
 	marker:SetAttribute("NudgeToChest", hold.NudgeToChest)
 	marker:SetAttribute("MinForward", hold.MinForward)
-	marker:SetAttribute("PullInTime", hold.PullInTime)
+	marker:SetAttribute("PullInTime", session.pullInTime)
 	CollectionService:AddTag(marker, "Held")
 	marker.Parent = victim
 	return marker
@@ -220,7 +223,7 @@ local function pullIn(attacker: Model, session: Session, victim: Victim, at: num
 		from = root.CFrame,
 		at = at,
 		stunEnds = model:GetAttribute("StunEndsAt"),
-		marker = makeMarker(attacker, model, spec.Hold),
+		marker = makeMarker(attacker, model, session),
 		noCollide = makeNoCollide(attacker, model),
 	}
 	return true
@@ -238,7 +241,13 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 	local grabStart = AnimationTiming.at(spec, spec.Markers.GrabStart, spec.GrabStart)
 	local release = math.max(grabStart, AnimationTiming.at(spec, spec.Markers.Release, spec.Release))
 
-	local session: Session = { spec = spec, offset = spec.Hold.ServerOffset, victim = nil }
+	local session: Session = {
+		spec = spec,
+		offset = spec.Hold.ServerOffset,
+		pullInTime = math.max(spec.Hold.PullInTime / spec.PlaybackSpeed, 0.001),
+		maxHoldTime = spec.MaxHoldTime / spec.PlaybackSpeed,
+		victim = nil,
+	}
 	sessions[attacker] = session
 	Status.setBusy(attacker, true)
 	if spec.LockMovement then
@@ -287,16 +296,16 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		local lost = not victim.root:IsDescendantOf(workspace)
 			or victim.humanoid.Health <= 0
 			or Overload.isImmune(victim.model)
-		if lost or (hold and t - hold.at >= spec.MaxHoldTime) then
+		if lost or (hold and t - hold.at >= session.maxHoldTime) then
 			free(attacker, root, session, false)
 		elseif hold then
-			local pulled = math.clamp((t - hold.at) / math.max(spec.Hold.PullInTime, 0.001), 0, 1)
+			local pulled = math.clamp((t - hold.at) / session.pullInTime, 0, 1)
 			victim.root.CFrame = hold.from:Lerp(holdCFrame(root, session), pulled)
 			if t >= release then
 				free(attacker, root, session, true)
 			end
 		elseif t >= grabStart then
-			local holdTime = math.clamp(release - t, 0, spec.MaxHoldTime) + 0.1
+			local holdTime = math.clamp(release - t, 0, session.maxHoldTime) + 0.1
 			if not pullIn(attacker, session, victim, t, holdTime) then
 				free(attacker, root, session, false)
 			end
@@ -306,7 +315,7 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 	catch(attacker, root, session)
 
 	-- Last resort, in case an error above ever stops the normal release.
-	local latestEnd = math.max(length, grabStart + spec.MaxHoldTime)
+	local latestEnd = math.max(length, grabStart + session.maxHoldTime)
 	task.delay(latestEnd + 1, finish, false)
 end
 
