@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).M1
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
-local Targets = require(ReplicatedStorage.Shared.Targets)
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Animations = require(script.Parent.Parent.Combat.Animations)
 local AnimationTiming = require(script.Parent.Parent.Combat.AnimationTiming)
@@ -123,18 +122,18 @@ local function onRequest(player: Player, seq: any, look: any)
 	local resetTime = Config.ComboResetTime / attackSpeed
 
 	if combo then
-		local aim: Types.AimState? = nil
 		local root = char:FindFirstChild("HumanoidRootPart")
-		local direction = AimCheck.accept(player, look)
-		if combo.Aim and direction and root and root:IsA("BasePart") then
-			aim = { look = direction, config = combo.Aim, target = nil }
-			Targets.aimed(char, root.Position, aim) -- keeps who was aimed at now
-		end
+		local aim = if root and root:IsA("BasePart")
+			then AimCheck.start(player, char, root, combo.Hits[state.step].Aim or combo.Aim, look)
+			else nil
 		-- Paced by the clip, so it always plays out and matches the damage.
 		local advance, length = swing(player, char, humanoid, seq, state, combo, attackSpeed, aim)
 		state.readyAt = now + advance
 		state.expiresAt = now + length + resetTime
 		player:SetAttribute("M1ReadyAt", state.readyAt)
+		-- So the client knows which hit comes next.
+		player:SetAttribute("ComboStep", state.step)
+		player:SetAttribute("ComboExpiresAt", state.expiresAt)
 		return
 	end
 	state.expiresAt = now + resetTime
@@ -170,6 +169,7 @@ function M1.init()
 		player.CharacterAdded:Connect(function()
 			states[player] = nil -- fresh combo after respawn
 			player:SetAttribute("M1ReadyAt", nil)
+			player:SetAttribute("ComboStep", nil)
 		end)
 	end
 	Players.PlayerAdded:Connect(watch)

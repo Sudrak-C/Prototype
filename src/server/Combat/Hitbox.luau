@@ -1,100 +1,113 @@
 --!strict
 -- Server-run hitbox queries: NPC attacks, grabs and area attacks.
--- Player melee runs its hitbox on the client instead (see Melee.lua).
+-- Player melee is in Melee.luau.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local HitShape = require(ReplicatedStorage.Shared.HitShape)
 local Targets = require(ReplicatedStorage.Shared.Targets)
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local HitboxDebug = require(script.Parent.HitboxDebug)
 local PositionHistory = require(script.Parent.PositionHistory)
 
 local Hitbox = {}
 
--- Raw box query, excluding the attacker. Draws the box when debug is on.
-function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3): { BasePart }
+local function ignore(attackerChar: Model): OverlapParams
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { attackerChar }
-
-	HitboxDebug.show(cframe, size)
-	return workspace:GetPartBoundsInBox(cframe, size, params)
+	return params
 end
 
--- Closest living humanoid (not the attacker) inside a box in front of
--- rootPart, within maxRange studs. With `forgiving`, being there within the
--- last HitLatencyForgiveness seconds is enough.
-function Hitbox.closestInFront(
-	attackerChar: Model,
-	rootPart: BasePart,
-	size: Vector3,
-	offset: number,
-	maxRange: number,
-	accept: ((model: Model) -> boolean)?, -- only these characters
-	forgiving: boolean?
-): Humanoid?
-	local boxCFrame = rootPart.CFrame * CFrame.new(0, 0, -offset)
-	local parts = Hitbox.query(attackerChar, boxCFrame, size)
-
-	local best: Humanoid? = nil
-	local bestDist = math.huge
+-- The living characters these parts belong to, each once.
+local function owners(parts: { BasePart }): { Targets.Target }
+	local list: { Targets.Target } = {}
 	local seen: { [Model]: boolean } = {}
-
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
 		if model and not seen[model] then
 			seen[model] = true
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
-			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if humanoid and humanoid.Health > 0 and targetRoot and (not accept or accept(model)) then
-				local dist = (targetRoot.Position - rootPart.Position).Magnitude
-				if dist <= maxRange and dist < bestDist then
-					best, bestDist = humanoid, dist
-				end
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+				table.insert(list, { model = model, humanoid = humanoid, root = root })
 			end
 		end
 	end
+	return list
+end
 
-	if forgiving then
-		for _, target in Targets.list(attackerChar) do
-			if accept and not accept(target.model) then
-				continue
-			end
-			for _, position in PositionHistory.of(target.model, target.root) do
-				local dist = (position - rootPart.Position).Magnitude
-				if
-					dist <= maxRange
-					and dist < bestDist
-					and HitShape.inBox(boxCFrame, size, position, target.root.Size / 2)
-				then
-					best, bestDist = target.humanoid, dist
-				end
-			end
+local function inBox(attackerChar: Model, cframe: CFrame, size: Vector3): { Targets.Target }
+	HitboxDebug.show(cframe, size)
+	return owners(workspace:GetPartBoundsInBox(cframe, size, ignore(attackerChar)))
+end
+
+-- Closest living humanoid (not the attacker) inside a box in front of
+-- rootPart, within maxRange studs.
+function Hitbox.closestInFront(
+	attackerChar: Model,
+	rootPart: BasePart,
+	size: Vector3,
+	offset: number,
+	maxRange: number
+): Humanoid?
+	local best: Humanoid? = nil
+	local bestDist = maxRange
+	for _, target in inBox(attackerChar, rootPart.CFrame * CFrame.new(0, 0, -offset), size) do
+		local dist = (target.root.Position - rootPart.Position).Magnitude
+		if dist <= bestDist then
+			best, bestDist = target.humanoid, dist
+		end
+	end
+	return best
+end
+
+-- The closest character inside the box or the cone, now or within the last
+-- HitLatencyForgiveness seconds. `frame` comes from Targets.hitFrame.
+function Hitbox.closestInShape(
+	attackerChar: Model,
+	frame: CFrame,
+	hitbox: { Size: Vector3, Offset: number, Height: number? },
+	cone: Types.ConeDef,
+	maxRange: number,
+	accept: (model: Model) -> boolean -- only these characters
+): Targets.Target?
+	local best: Targets.Target? = nil
+	local bestDist = maxRange
+	local function consider(target: Targets.Target, position: Vector3)
+		local dist = (position - frame.Position).Magnitude
+		if dist <= bestDist and accept(target.model) then
+			best, bestDist = target, dist
 		end
 	end
 
+	local box = HitShape.box(frame, hitbox)
+	for _, target in inBox(attackerChar, box, hitbox.Size) do
+		consider(target, target.root.Position)
+	end
+	HitboxDebug.showCone(frame, cone)
+	for _, target in Targets.list(attackerChar) do
+		for _, position in PositionHistory.of(target.model, target.root) do
+			if
+				HitShape.inCone(frame, cone, position)
+				or HitShape.inBox(box, hitbox.Size, position, target.root.Size / 2)
+			then
+				consider(target, position)
+			end
+		end
+	end
 	return best
 end
 
 -- Every living humanoid (not the attacker) within radius of center, now or
 -- within the last HitLatencyForgiveness seconds.
 function Hitbox.inRadius(attackerChar: Model, center: Vector3, radius: number): { Humanoid }
-	local params = OverlapParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { attackerChar }
-
 	HitboxDebug.showSphere(center, radius)
 	local found: { Humanoid } = {}
 	local seen: { [Model]: boolean } = {}
-	for _, part in workspace:GetPartBoundsInRadius(center, radius, params) do
-		local model = part:FindFirstAncestorOfClass("Model")
-		if model and not seen[model] then
-			seen[model] = true
-			local humanoid = model:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.Health > 0 then
-				table.insert(found, humanoid)
-			end
-		end
+	for _, target in owners(workspace:GetPartBoundsInRadius(center, radius, ignore(attackerChar))) do
+		seen[target.model] = true
+		table.insert(found, target.humanoid)
 	end
 	for _, target in Targets.list(attackerChar) do
 		if seen[target.model] then

@@ -9,7 +9,7 @@ local HitShape = {}
 local FLAT = Vector3.new(1, 0, 1)
 
 -- Where an attack's box is.
-function HitShape.box(frame: CFrame, hitbox: Types.HitboxDef): CFrame
+function HitShape.box(frame: CFrame, hitbox: { Offset: number, Height: number? }): CFrame
 	return frame * CFrame.new(0, hitbox.Height or 0, -hitbox.Offset)
 end
 

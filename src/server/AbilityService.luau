@@ -5,9 +5,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.CombatConfig).Abilities
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
+local AimCheck = require(script.Parent.Combat.AimCheck)
 local Buffs = require(script.Parent.Combat.Buffs)
 local Grab = require(script.Parent.Combat.Grab)
+local HitboxDebug = require(script.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Combat.Melee)
 local Status = require(script.Parent.Combat.Status)
 local CharacterService = require(script.Parent.CharacterService)
@@ -16,7 +19,8 @@ local AbilityService = {}
 
 local VALID_KEYS = { Q = true, E = true, R = true }
 
-local function onRequest(player: Player, key: any, seq: any)
+-- `look` is the camera's direction at the key press, for abilities with `Aim`.
+local function onRequest(player: Player, key: any, seq: any, look: any)
 	if typeof(key) ~= "string" or not VALID_KEYS[key] or typeof(seq) ~= "number" then
 		return
 	end
@@ -37,18 +41,22 @@ local function onRequest(player: Player, key: any, seq: any)
 		return
 	end
 	if not Status.canAct(char) then
+		HitboxDebug.log(`[{ability.Name}] server refused {player.Name}: stunned, grabbing or still loading`)
 		return
 	end
 
 	local now = workspace:GetServerTimeNow()
 	local cdKey = "CD_" .. key
-	if now < ((player:GetAttribute(cdKey) :: number?) or 0) then
+	local early = ((player:GetAttribute(cdKey) :: number?) or 0) - now
+	if early > Config.ReadyTolerance then
+		HitboxDebug.log(string.format("[%s] server refused %s: %.2f s too early", ability.Name, player.Name, early))
 		return
 	end
 	if player:GetAttribute("NoCooldowns") ~= true then -- /nocooldowns
 		player:SetAttribute(cdKey, now + ability.Cooldown)
 	end
 
+	local aim = AimCheck.start(player, char, root, ability.Aim, look)
 	local ctx: Types.ServerContext = {
 		player = player,
 		character = char,
@@ -57,13 +65,13 @@ local function onRequest(player: Player, key: any, seq: any)
 		ability = ability,
 		seq = seq,
 		openAttack = function(attack)
-			Melee.open(player, seq, attack)
+			Melee.open(player, seq, attack, nil, aim)
 		end,
 		addBuff = function(id, mods, duration)
 			Buffs.add(char, id, mods, duration)
 		end,
 		grab = function(grab)
-			Grab.start(char, grab)
+			Grab.start(char, grab, aim)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

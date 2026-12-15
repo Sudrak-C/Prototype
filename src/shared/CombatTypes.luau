@@ -23,7 +23,7 @@ export type ConeDef = {
 	Height: number, -- studs up and down
 }
 
--- Aim assist for clicks in free camera. WendigoConfig.Combo.Aim explains it.
+-- Aim assist for an attack. WendigoConfig.Combo.Aim explains it.
 export type AimDef = {
 	AimAssistAngle: number,
 	AimAssistRange: number,
@@ -32,7 +32,7 @@ export type AimDef = {
 	AimHoldTime: number,
 }
 
--- One click's aim: the camera's flat direction, and who that picked.
+-- One attack's aim: the camera's flat direction, and who that picked.
 export type AimState = { look: Vector3, config: AimDef, target: Model? }
 
 export type AttackDef = {
@@ -75,7 +75,8 @@ export type GrabDef = ClipDef & {
 	Markers: { GrabStart: string, Release: string },
 	MaxHoldTime: number,
 	Range: number,
-	Hitbox: { Size: Vector3, Offset: number },
+	Hitbox: { Size: Vector3, Offset: number, Height: number? },
+	Cone: ConeDef,
 	Hold: HoldDef,
 }
 
@@ -104,6 +105,7 @@ export type ComboDef = {
 			ComboAdvanceFraction: number,
 			Parryable: boolean?, -- area hits only
 			Radius: number?, -- hits everyone this close instead
+			Aim: AimDef?, -- instead of the combo's
 			Animation: string?, -- with the four fields below
 			PlaybackSpeed: number?,
 			FallbackLength: number?,
@@ -156,6 +158,7 @@ export type ClientContext = {
 export type AbilityDef = {
 	Name: string,
 	Cooldown: number,
+	Aim: AimDef?, -- aim assist for its attack (openAttack, startHitbox, grab, leap)
 	Client: ((ctx: ClientContext) -> ())?,
 	Server: ((ctx: ServerContext) -> ())?,
 }

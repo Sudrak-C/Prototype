@@ -11,6 +11,11 @@
 -- FallbackLength  seconds, only used if the clip can't be read.
 
 local WendigoConfig = {
+	-- Makes every hit shape bigger at once: boxes (with their Offset, Height and
+	-- Range), cone radius, Smash radius and AimAssistRange. The numbers further
+	-- down are before this is applied (at the end of this file).
+	WendigoHitboxScale = 1.3,
+
 	-- Overrides MatchConfig.Sprint.
 	Sprint = {
 		MaxStamina = 140,
@@ -68,6 +73,15 @@ local WendigoConfig = {
 		MaxHoldTime = 3, -- seconds; always lets go after this
 		Range = 9, -- max studs between the two root parts
 		Hitbox = { Size = Vector3.new(7, 7, 7), Offset = 4.5 },
+		Cone = { Radius = 9, Angle = 140, Height = 5 }, -- catches here too
+		-- Like Combo.Aim below. The camera stays free; only the body turns.
+		Aim = {
+			AimAssistAngle = 70,
+			AimAssistRange = 14,
+			AimTurnTime = 0.1,
+			AimTurnMaxAngle = 120,
+			AimHoldTime = 0.7, -- until the victim is pulled in (0.65 s)
+		},
 
 		Hold = {
 			LeftBone = "mixamorig:LeftHand",
@@ -134,6 +148,7 @@ local WendigoConfig = {
 			-- Angle is the whole slice, in degrees.
 			Cone = { Radius = 9, Angle = 140, Height = 5 },
 		},
+		-- For the punches; the Smash has its own.
 		-- Free camera only. A click picks the best target near where the camera
 		-- looks; the body turns to it and the hit goes its way.
 		Aim = {
@@ -155,7 +170,14 @@ local WendigoConfig = {
 				Stun = 0.8,
 				Knockback = 30,
 				Parryable = true,
-				Radius = 12, -- studs, from the middle of the body
+				Radius = 12, -- studs, from the middle of the body, all the way round
+				Aim = {
+					AimAssistAngle = 70,
+					AimAssistRange = 14,
+					AimTurnTime = 0.1,
+					AimTurnMaxAngle = 120,
+					AimHoldTime = 1.2, -- it lands at 1.07 s
+				},
 				Animation = "rbxassetid://116464512031495",
 				PlaybackSpeed = 1,
 				FallbackLength = 3.433,
@@ -187,5 +209,29 @@ local WendigoConfig = {
 		LockMovementDuringScream = false,
 	},
 }
+
+local function scaleShapes(scale: number)
+	local combo = WendigoConfig.Combo
+	for _, attack in { WendigoConfig.Headbutt, combo.Hands[1], combo.Hands[2] } :: { any } do
+		attack.Range *= scale
+		attack.Hitbox.Size *= scale
+		attack.Hitbox.Offset *= scale
+		attack.Hitbox.Height = (attack.Hitbox.Height or 0) * scale
+	end
+	for _, attack in { WendigoConfig.Headbutt, combo.Punch } :: { any } do
+		attack.Cone.Radius *= scale
+	end
+	for _, hit in combo.Hits :: { any } do
+		if hit.Radius then
+			hit.Radius *= scale
+		end
+		if hit.Aim then
+			hit.Aim.AimAssistRange *= scale
+		end
+	end
+	combo.Aim.AimAssistRange *= scale
+	WendigoConfig.Headbutt.Aim.AimAssistRange *= scale
+end
+scaleShapes(WendigoConfig.WendigoHitboxScale)
 
 return WendigoConfig

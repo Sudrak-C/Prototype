@@ -185,22 +185,21 @@ local function free(attacker: Model, attackerRoot: BasePart, session: Session, l
 end
 
 -- Catches the closest allowed target in front, if any, and slows it.
-local function catch(attacker: Model, root: BasePart, session: Session)
+local function catch(attacker: Model, root: BasePart, session: Session, aim: Types.AimState?)
 	local spec = session.spec
-	local hitbox = spec.Hitbox
+	local frame = Targets.hitFrame(attacker, root, aim)
 	local range = spec.Range + CombatConfig.Melee.DistanceTolerance
-	local target = Hitbox.closestInFront(attacker, root, hitbox.Size, hitbox.Offset, range, function(model)
+	local target = Hitbox.closestInShape(attacker, frame, spec.Hitbox, spec.Cone, range, function(model)
 		return spec.TargetRoles[model:GetAttribute("Role") :: any] == true
 			and model:GetAttribute("Held") ~= true
 			and not Overload.isImmune(model)
-	end, true)
-	local model = target and target.Parent
-	local victimRoot = model and model:FindFirstChild("HumanoidRootPart")
-	if not (target and model and model:IsA("Model") and victimRoot and victimRoot:IsA("BasePart")) then
-		HitboxDebug.log(`[Grab] {attacker.Name} caught nobody; {Targets.describeNearest(attacker, root.CFrame)}`)
+	end)
+	if not target then
+		HitboxDebug.log(`[Grab] {attacker.Name} caught nobody; {Targets.describeNearest(attacker, frame)}`)
 		return
 	end
-	session.victim = { model = model, humanoid = target, root = victimRoot, hold = nil }
+	local model = target.model
+	session.victim = { model = model, humanoid = target.humanoid, root = target.root, hold = nil }
 	model:SetAttribute("Held", true)
 	Movement.slow(model, spec.CaughtSlowMultiplier)
 end
@@ -238,7 +237,7 @@ local function pullIn(attacker: Model, session: Session, victim: Victim, at: num
 	return true
 end
 
-function Grab.start(attacker: Model, spec: Types.GrabDef)
+function Grab.start(attacker: Model, spec: Types.GrabDef, aim: Types.AimState?)
 	local foundHumanoid = attacker:FindFirstChildOfClass("Humanoid")
 	local foundRoot = attacker:FindFirstChild("HumanoidRootPart")
 	if not (foundHumanoid and foundRoot and foundRoot:IsA("BasePart")) then
@@ -336,7 +335,7 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		end
 	end)
 
-	catch(attacker, root, session)
+	catch(attacker, root, session, aim)
 
 	-- Last resort, in case an error above ever stops the normal release.
 	local latestEnd = math.max(length, grabStart + session.maxHoldTime)

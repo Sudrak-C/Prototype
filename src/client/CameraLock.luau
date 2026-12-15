@@ -148,6 +148,10 @@ function CameraLock.turnTo(target: BasePart, config: Types.AimDef, holdTime: num
 	}
 end
 
+function CameraLock.stopTurn()
+	aimTurn = nil
+end
+
 -- Returns false when there's no target to turn to (any more).
 local function followTarget(b: Body): boolean
 	local turn = aimTurn
@@ -155,9 +159,10 @@ local function followTarget(b: Body): boolean
 		return false
 	end
 	local now = os.clock()
-	local char = b.root.Parent
-	local grabbing = char ~= nil and char:GetAttribute("Busy") == true
-	if now >= turn.endsAt or grabbing or not turn.target:IsDescendantOf(workspace) then
+	-- Once it's carried it follows the body instead (server/Combat/Grab).
+	local model = turn.target.Parent
+	local carried = model ~= nil and model:FindFirstChild("HeldBy") ~= nil
+	if now >= turn.endsAt or carried or not turn.target:IsDescendantOf(workspace) then
 		aimTurn = nil
 		return false
 	end

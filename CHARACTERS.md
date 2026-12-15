@@ -22,7 +22,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 `Wendigo.luau` uses all of these, with its numbers in `src/shared/WendigoConfig.luau`.
 
-- `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack; the others use the `Hitbox` and `Range` of their hand, plus `Punch.Cone`. `Aim` turns free-camera clicks towards whoever the camera looks at. The next hit is allowed once the current clip reaches its `ComboAdvanceFraction`.
+- `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack; the others use the `Hitbox` and `Range` of their hand, plus `Punch.Cone`. `Aim` turns free-camera clicks towards whoever the camera looks at; a hit can have its own. The next hit is allowed once the current clip reaches its `ComboAdvanceFraction`.
 - `OnOverload(ctx)`: runs on the server when it enters Overload. Use `ctx.playAnimation(clip)` and `ctx.lockMovement(seconds)`.
 - `ParryAnimation`: played on F (`CombatTypes.ParryClip`).
 - `Preload`: list every attack, parry and Overload animation. They're loaded before the character can act, so first uses don't hitch. In Studio the server prints each one's length and event markers on start.
@@ -49,6 +49,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 |---|---|---|
 | `Name` | yes | Shown on the ability slot. Its icon comes from `UiConfig.Icons.Abilities[Name]`. |
 | `Cooldown` | yes | Seconds. The server enforces it. |
+| `Aim` | no | Aim assist (`CombatTypes.AimDef`): the attack goes towards whoever the camera looks at, and the body turns to them. Never moves the camera. Used by `openAttack`, `startHitbox`, `grab` and `leap`. |
 | `Server(ctx)` | yes | Runs on the server after it has checked key, cooldown, alive and not stunned. Without it the slot counts as empty. |
 | `Client(ctx)` | no | Runs on the user's client straight away, for movement and hitboxes. |
 | anything else | no | Your own numbers (damage, speeds, durations). Keep them in the ability table so the file holds all the tuning. |
@@ -75,6 +76,6 @@ Client = function(ctx) ctx.startHitbox(ctx.ability.Attack) end,
 Server = function(ctx) ctx.openAttack(ctx.ability.Attack) end,
 ```
 
-`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, knockback and Overload all apply automatically.
+`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, knockback and Overload all apply automatically.
 
 Shared rules, such as M1, parry, Overload and knockback, stay in `src/shared/CombatConfig.luau`.

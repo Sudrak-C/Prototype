@@ -39,6 +39,7 @@ local Wendigo: Types.CharacterDef = {
 		Q = {
 			Name = "Headbutt",
 			Cooldown = Config.Headbutt.Cooldown,
+			Aim = Config.Headbutt.Aim,
 
 			Server = function(ctx: Types.ServerContext)
 				ctx.grab(Config.Headbutt)

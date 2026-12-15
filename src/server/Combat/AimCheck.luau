@@ -1,12 +1,14 @@
 --!strict
--- Checks the camera direction sent with a click against the one the client
+-- Checks the camera direction sent with a click or ability against the one the client
 -- last reported (client/AimReport). A direction too far off is pulled back
--- towards that one instead of refusing the click.
+-- towards that one instead of refusing the attack.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).AimCheck
+local Targets = require(ReplicatedStorage.Shared.Targets)
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
 
 local AimCheck = {}
 
@@ -38,6 +40,24 @@ function AimCheck.accept(player: Player, reported: any): Vector3?
 	local difference = (yawOf(look) - from + math.pi) % (2 * math.pi) - math.pi -- shortest way
 	local most = math.rad(Config.MaxDifference)
 	return CFrame.Angles(0, from + math.clamp(difference, -most, most), 0).LookVector
+end
+
+-- The aim of an attack with this `Aim` config, from the direction the client
+-- sent. nil = it goes where the body faces.
+function AimCheck.start(
+	player: Player,
+	char: Model,
+	root: BasePart,
+	config: Types.AimDef?,
+	reported: any
+): Types.AimState?
+	local look = AimCheck.accept(player, reported)
+	if not (config and look) then
+		return nil
+	end
+	local aim: Types.AimState = { look = look, config = config, target = nil }
+	Targets.aimed(char, root.Position, aim) -- keeps who was aimed at now
+	return aim
 end
 
 function AimCheck.init()

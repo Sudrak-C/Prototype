@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Debug
 local HitboxVisual = require(ReplicatedStorage.Shared.HitboxVisual)
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Commands = require(script.Parent.Parent.Commands)
 
 local HitboxDebug = {}
@@ -16,9 +17,9 @@ local function isEnabled(): boolean
 	return ReplicatedStorage:GetAttribute("HitboxDebug") == true
 end
 
-local function display(part: Part)
-	part.Parent = workspace
-	Debris:AddItem(part, Config.HitboxShowTime)
+local function display(shape: Instance)
+	shape.Parent = workspace
+	Debris:AddItem(shape, Config.HitboxShowTime)
 end
 
 function HitboxDebug.show(cframe: CFrame, size: Vector3)
@@ -30,6 +31,12 @@ end
 function HitboxDebug.showSphere(center: Vector3, radius: number)
 	if isEnabled() then
 		display(HitboxVisual.makeSphere(radius, center))
+	end
+end
+
+function HitboxDebug.showCone(frame: CFrame, cone: Types.ConeDef)
+	if isEnabled() then
+		display(HitboxVisual.makeCone(cone, frame))
 	end
 end
 

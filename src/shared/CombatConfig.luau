@@ -18,7 +18,14 @@ local CombatConfig = {
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
 	},
 
-	-- The camera direction sent with a click may differ this much from the last
+	-- Q, E and R, for every character.
+	Abilities = {
+		InputBuffer = 0.3, -- seconds a key press that came too early is kept and then used. 0 = off.
+		ReadyTolerance = 0.1, -- seconds early the server still accepts one
+		AnswerTime = 0.5, -- seconds to wait for the server before asking again
+	},
+
+	-- The camera direction sent with a click or ability may differ this much from the last
 	-- one the server was told. Beyond that it's pulled back, never refused.
 	AimCheck = {
 		MaxDifference = 120, -- degrees
