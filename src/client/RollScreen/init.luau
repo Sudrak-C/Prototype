@@ -136,12 +136,13 @@ local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): 
 	return gui
 end
 
--- The area the cards are in, `size` pixels before scaling. Always fits the
--- part of the screen that is clear of Roblox's top bar and notches.
+-- The area the cards are in, `size` pixels before scaling. Hangs from the top
+-- of the screen and always fits it. It is clear of notches but not of Roblox's
+-- top bar: that only has buttons in the corners, and the top card is centred.
 local function makeContent(session: Session.Session, size: Vector2): (ScreenGui, Frame)
-	local gui = makeGui("RollScreenCards", Enum.ScreenInsets.CoreUISafeInsets, 101)
+	local gui = makeGui("RollScreenCards", Enum.ScreenInsets.DeviceSafeInsets, 101)
 	local content =
-		Rough.holder(gui, UDim2.fromOffset(size.X, size.Y), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+		Rough.holder(gui, UDim2.fromOffset(size.X, size.Y), UDim2.fromScale(0.5, 0), Vector2.new(0.5, 0))
 	local scale = Rough.new("UIScale", {}, content)
 	local function fit()
 		local space = gui.AbsoluteSize
@@ -193,27 +194,26 @@ local function perform(session: Session.Session, results: Config.Results)
 
 	-- Layout: three rows, each a label with its cards below.
 	makeBackground(gui)
-	local rowHeight = Layout.LabelHeight + Layout.Card.Y + Layout.RowGap
+	local rowHeight = Layout.LabelHeight + Card.Size.Y + Layout.RowGap
 	local widest = math.max(#results.Protectors, 1)
-	local margin = Layout.Margin
 	local cardsGui, content = makeContent(
 		session,
 		Vector2.new(
-			widest * (Layout.Card.X + Layout.CardGap) - Layout.CardGap + margin * 2,
-			rowHeight * 3 - Layout.RowGap + margin * 2
+			widest * (Card.Size.X + Layout.CardGap) - Layout.CardGap + Layout.SideMargin * 2,
+			Layout.TopMargin + rowHeight * 3 - Layout.RowGap + Layout.BottomMargin
 		)
 	)
 
 	local function makeRow(row: number, label: string, cards: number, accent: Color3): { Card.Card }
-		local y = margin + rowHeight * (row - 1)
+		local y = Layout.TopMargin + rowHeight * (row - 1)
 		local text = Rough.text(content, label, Layout.LabelTextSize)
 		text.Position = UDim2.fromOffset(0, y)
 		text.Size = UDim2.new(1, 0, 0, Layout.LabelHeight)
 
 		local list: { Card.Card } = {}
 		for i = 1, cards do
-			local x = (i - (cards + 1) / 2) * (Layout.Card.X + Layout.CardGap)
-			local position = UDim2.new(0.5, x, 0, y + Layout.LabelHeight + Layout.Card.Y / 2)
+			local x = (i - (cards + 1) / 2) * (Card.Size.X + Layout.CardGap)
+			local position = UDim2.new(0.5, x, 0, y + Layout.LabelHeight + Card.Size.Y / 2)
 			list[i] = Card.new(session, sounds, content, position, accent)
 		end
 		return list
@@ -272,7 +272,7 @@ local function perform(session: Session.Session, results: Config.Results)
 		end
 		local shake = if t < 1 then beats.Shake * math.exp(-(elapsed % beats.Interval) * beats.ShakeDecay) else 0
 		content.Position =
-			UDim2.new(0.5, random:NextNumber(-shake, shake), 0.5, random:NextNumber(-shake, shake))
+			UDim2.new(0.5, random:NextNumber(-shake, shake), 0, random:NextNumber(-shake, shake))
 	end)
 	hunter.flash(Timing.RevealFlash)
 	session.wait(Timing.RevealFlash)

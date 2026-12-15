@@ -18,25 +18,27 @@ export type Results = { Lobby: { Member }, Survivor: Pick, Protectors: { Pick },
 
 local RollConfig = {
 	-- In pixels. Only the proportions matter: the whole layout is scaled as one
-	-- to fit the part of the screen clear of Roblox's top bar and notches.
+	-- to fit the screen, and starts at the top.
 	Layout = {
-		Card = Vector2.new(183, 180), -- every card: width, height
+		Image = Vector2.new(183, 180), -- the picture of every card: width, height
+		PlateHeight = 38, -- the name plate below it; makes the card taller
 		CardGap = 16, -- between the Protectors
-		RowGap = 12,
-		LabelHeight = 28,
-		LabelTextSize = 24,
-		Margin = 20, -- kept free all round, also for the pop on landing
+		RowGap = 6,
+		LabelHeight = 22,
+		LabelTextSize = 20,
+		TopMargin = 8, -- above the Survivor label
+		BottomMargin = 30, -- at least this much below the Hunter card
+		SideMargin = 20,
 		ImageInset = 1, -- keeps the picture inside the border
 	},
 
-	-- The dark strip with the names, along the bottom of every card.
-	Strip = {
-		Height = 44,
+	-- The dark plate with the names, below the picture.
+	Plate = {
 		Color = Color3.fromRGB(10, 10, 10),
-		Padding = 6,
+		Padding = 5,
 		NameTextSize = 20, -- at most; long names shrink to fit
 		EntityTextSize = 16,
-		IconSize = 32,
+		IconSize = 28,
 	},
 
 	Command = "/roll",

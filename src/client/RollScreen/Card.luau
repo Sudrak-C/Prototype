@@ -15,7 +15,7 @@ local Sounds = require(script.Parent.Sounds)
 
 local C = UiConfig.Colors
 local Layout = Config.Layout
-local Strip = Config.Strip
+local Plate = Config.Plate
 local Reel = Config.Reel
 local Landing = Config.Landing
 
@@ -27,7 +27,7 @@ export type Entry = {
 	silhouette: boolean, -- black face, everything else hidden
 }
 
--- One full card face: picture and strip together, so they always move as one.
+-- One full card face: picture and name plate together, so they always move as one.
 type Slot = { entry: Entry?, frame: Frame, show: (entry: Entry) -> () }
 
 export type Card = {
@@ -41,6 +41,8 @@ export type Card = {
 }
 
 local Card = {}
+
+local CARD_SIZE = Layout.Image + Vector2.new(0, Layout.PlateHeight)
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -56,15 +58,21 @@ end
 local function makeSlot(parent: Instance): Slot
 	local frame = Rough.new("Frame", {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Config.FaceBack,
+		BackgroundColor3 = Plate.Color,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Visible = false,
 	}, parent)
+	local picture = Rough.new("Frame", {
+		Size = UDim2.new(1, 0, 1, -Layout.PlateHeight),
+		BackgroundColor3 = Config.FaceBack,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+	}, frame)
 
 	if UiConfig.GrungeTextureId ~= "" then
 		-- A large random crop. Not rotated, because rotated images aren't clipped.
-		local side = Layout.Card.Y * UiConfig.Grunge.Scale
+		local side = math.max(Layout.Image.X, Layout.Image.Y) * UiConfig.Grunge.Scale
 		Rough.new("ImageLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(random:NextNumber(0.2, 0.8), random:NextNumber(0.2, 0.8)),
@@ -74,46 +82,45 @@ local function makeSlot(parent: Instance): Slot
 			ImageColor3 = UiConfig.Grunge.Color,
 			ImageTransparency = 1 - UiConfig.Grunge.Opacity,
 			ZIndex = 1,
-		}, frame)
+		}, picture)
 	end
 	local face = Rough.new("ImageLabel", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Crop,
 		ZIndex = 2,
-	}, frame)
+	}, picture)
 
-	local strip = Rough.new("Frame", {
+	local plate = Rough.new("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, Strip.Height),
-		BackgroundColor3 = Strip.Color,
+		Size = UDim2.new(1, 0, 0, Layout.PlateHeight),
+		BackgroundColor3 = Plate.Color,
 		BorderSizePixel = 0,
-		ZIndex = 3,
 	}, frame)
 	local icon = Rough.new("ImageLabel", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, Strip.Padding, 0.5, 0),
-		Size = UDim2.fromOffset(Strip.IconSize, Strip.IconSize),
+		Position = UDim2.new(0, Plate.Padding, 0.5, 0),
+		Size = UDim2.fromOffset(Plate.IconSize, Plate.IconSize),
 		BackgroundColor3 = C.PanelLight,
 		BorderSizePixel = 0,
-	}, strip)
-	local name = Rough.text(strip, "", Strip.NameTextSize)
-	fitText(name, Strip.NameTextSize)
-	local entity = Rough.text(strip, "", Strip.EntityTextSize, C.Health)
-	fitText(entity, Strip.EntityTextSize)
+	}, plate)
+	local name = Rough.text(plate, "", Plate.NameTextSize)
+	fitText(name, Plate.NameTextSize)
+	local entity = Rough.text(plate, "", Plate.EntityTextSize, C.Health)
+	fitText(entity, Plate.EntityTextSize)
 	entity.TextXAlignment = Enum.TextXAlignment.Left
 
-	local left = Strip.Padding * 2 + Strip.IconSize
+	local left = Plate.Padding * 2 + Plate.IconSize
 	entity.Position = UDim2.new(0, left, 0.54, 0)
-	entity.Size = UDim2.new(1, -left - Strip.Padding, 0.36, 0)
+	entity.Size = UDim2.new(1, -left - Plate.Padding, 0.36, 0)
 
 	return {
 		entry = nil,
 		frame = frame,
 		show = function(entry)
 			local hidden = entry.silhouette
-			frame.BackgroundColor3 = if hidden then Config.SilhouetteBack else Config.FaceBack
+			picture.BackgroundColor3 = if hidden then Config.SilhouetteBack else Config.FaceBack
 			face.Image = entry.face.image
 			face.ImageColor3 = if hidden then BLACK else entry.face.color
 
@@ -130,11 +137,11 @@ local function makeSlot(parent: Instance): Slot
 			if withEntity then
 				name.TextXAlignment = Enum.TextXAlignment.Left
 				name.Position = UDim2.new(0, left, 0.08, 0)
-				name.Size = UDim2.new(1, -left - Strip.Padding, 0.46, 0)
+				name.Size = UDim2.new(1, -left - Plate.Padding, 0.46, 0)
 			else
 				name.TextXAlignment = Enum.TextXAlignment.Center
-				name.Position = UDim2.new(0, Strip.Padding, 0.2, 0)
-				name.Size = UDim2.new(1, -Strip.Padding * 2, 0.6, 0)
+				name.Position = UDim2.new(0, Plate.Padding, 0.2, 0)
+				name.Size = UDim2.new(1, -Plate.Padding * 2, 0.6, 0)
 			end
 		end,
 	}
@@ -148,7 +155,7 @@ function Card.new(
 	position: UDim2,
 	accent: Color3
 ): Card
-	local frame, panel = Rough.panel(parent, Layout.Card, { grunge = true, outline = C.OutlineDim })
+	local frame, panel = Rough.panel(parent, CARD_SIZE, { grunge = true, outline = C.OutlineDim })
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.Position = position
 	local scale = Rough.new("UIScale", {}, frame)
@@ -243,5 +250,7 @@ function Card.new(
 
 	return card
 end
+
+Card.Size = CARD_SIZE
 
 return Card
