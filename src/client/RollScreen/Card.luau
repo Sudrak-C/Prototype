@@ -1,6 +1,6 @@
 --!strict
--- One card: a HUD panel with a slot-machine reel inside. The reel scrolls
--- through a list of entries and lands on the one it's told to.
+-- One card: a square picture with a name plate below it, and a slot-machine
+-- reel running through both. The reel scrolls through a list of entries and lands on the one it's told to.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("RollConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local Corruption = require(script.Parent.Corruption)
 local Faces = require(script.Parent.Faces)
 local Session = require(script.Parent.Session)
 local Sounds = require(script.Parent.Sounds)
@@ -24,11 +25,19 @@ export type Entry = {
 	name: string,
 	face: Faces.Face,
 	entity: string?,
-	silhouette: boolean, -- black face, everything else hidden
+	silhouette: boolean, -- black face, corrupted names
 }
 
--- One full card face: picture and name plate together, so they always move as one.
-type Slot = { entry: Entry?, frame: Frame, show: (entry: Entry) -> () }
+-- One full card face: picture and name plate, always moved and shown together.
+type Slot = {
+	entry: Entry?,
+	show: (entry: Entry) -> (),
+	-- 0 = in view, 1 = one card further down.
+	move: (offset: number) -> (),
+	hide: () -> (),
+	-- From silhouette to the real thing; the names settle in.
+	reveal: () -> (),
+}
 
 export type Card = {
 	frame: Frame,
@@ -42,7 +51,9 @@ export type Card = {
 
 local Card = {}
 
-local CARD_SIZE = Layout.Image + Vector2.new(0, Layout.PlateHeight)
+local SQUARE = Vector2.new(Layout.SquareSize, Layout.SquareSize)
+local PLATE = Vector2.new(Layout.SquareSize, Layout.PlateHeight)
+local CARD_SIZE = SQUARE + Vector2.new(0, Layout.PlateGap + Layout.PlateHeight)
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -55,24 +66,18 @@ local function fitText(label: TextLabel, size: number)
 	Rough.new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 8 }, label)
 end
 
-local function makeSlot(parent: Instance): Slot
-	local frame = Rough.new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Plate.Color,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-		Visible = false,
-	}, parent)
+local function makeSlot(session: Session.Session, square: Frame, caption: Frame): Slot
 	local picture = Rough.new("Frame", {
-		Size = UDim2.new(1, 0, 1, -Layout.PlateHeight),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Config.FaceBack,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-	}, frame)
+		Visible = false,
+	}, square)
 
 	if UiConfig.GrungeTextureId ~= "" then
 		-- A large random crop. Not rotated, because rotated images aren't clipped.
-		local side = math.max(Layout.Image.X, Layout.Image.Y) * UiConfig.Grunge.Scale
+		local side = Layout.SquareSize * UiConfig.Grunge.Scale
 		Rough.new("ImageLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(random:NextNumber(0.2, 0.8), random:NextNumber(0.2, 0.8)),
@@ -92,12 +97,12 @@ local function makeSlot(parent: Instance): Slot
 	}, picture)
 
 	local plate = Rough.new("Frame", {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, Layout.PlateHeight),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Plate.Color,
 		BorderSizePixel = 0,
-	}, frame)
+		ClipsDescendants = true,
+		Visible = false,
+	}, caption)
 	local icon = Rough.new("ImageLabel", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, Plate.Padding, 0.5, 0),
@@ -112,39 +117,87 @@ local function makeSlot(parent: Instance): Slot
 	entity.TextXAlignment = Enum.TextXAlignment.Left
 
 	local left = Plate.Padding * 2 + Plate.IconSize
-	entity.Position = UDim2.new(0, left, 0.54, 0)
 	entity.Size = UDim2.new(1, -left - Plate.Padding, 0.36, 0)
 
-	return {
-		entry = nil,
-		frame = frame,
-		show = function(entry)
-			local hidden = entry.silhouette
-			picture.BackgroundColor3 = if hidden then Config.SilhouetteBack else Config.FaceBack
-			face.Image = entry.face.image
-			face.ImageColor3 = if hidden then BLACK else entry.face.color
+	local corruptName = Corruption.new(session, name)
+	local corruptEntity = Corruption.new(session, entity)
 
-			-- With an entity: its icon on the left, both names next to it.
-			-- Without: just the name, centred.
-			local withEntity = entry.entity ~= nil and not hidden
-			icon.Visible = withEntity
-			entity.Visible = withEntity
+	-- Everything but the texts.
+	local function arrange(entry: Entry)
+		local hidden = entry.silhouette
+		picture.BackgroundColor3 = if hidden then Config.SilhouetteBack else Config.FaceBack
+		face.Image = entry.face.image
+		face.ImageColor3 = if hidden then BLACK else entry.face.color
+
+		-- With an entity: its icon on the left, both names next to it.
+		-- Without: just the name, centred. Hidden looks like the first.
+		local withEntity = hidden or entry.entity ~= nil
+		icon.Visible = withEntity
+		entity.Visible = withEntity
+		local known = if entry.entity and not hidden then Config.Entities[entry.entity] else nil
+		icon.Image = if known then known.Icon else ""
+		entity.Position = UDim2.new(0, left, 0.54, 0)
+		if withEntity then
+			name.TextXAlignment = Enum.TextXAlignment.Left
+			name.Position = UDim2.new(0, left, 0.06, 0)
+			name.Size = UDim2.new(1, -left - Plate.Padding, 0.5, 0)
+		else
+			name.TextXAlignment = Enum.TextXAlignment.Center
+			name.Position = UDim2.new(0, Plate.Padding, 0.16, 0)
+			name.Size = UDim2.new(1, -Plate.Padding * 2, 0.68, 0)
+		end
+	end
+
+	local slot = { entry = nil } :: Slot
+
+	function slot.show(entry)
+		slot.entry = entry
+		arrange(entry)
+		if entry.silhouette then
+			corruptName.start()
+			corruptEntity.start()
+		else
+			name.Text = entry.name
 			entity.Text = entry.entity or ""
-			local known = entry.entity and Config.Entities[entry.entity]
-			icon.Image = if known then known.Icon else ""
+		end
+		picture.Visible = true
+		plate.Visible = true
+	end
 
-			name.Text = if hidden then Config.Labels.Hidden else entry.name
-			if withEntity then
-				name.TextXAlignment = Enum.TextXAlignment.Left
-				name.Position = UDim2.new(0, left, 0.08, 0)
-				name.Size = UDim2.new(1, -left - Plate.Padding, 0.46, 0)
-			else
-				name.TextXAlignment = Enum.TextXAlignment.Center
-				name.Position = UDim2.new(0, Plate.Padding, 0.2, 0)
-				name.Size = UDim2.new(1, -Plate.Padding * 2, 0.6, 0)
-			end
-		end,
-	}
+	function slot.move(offset)
+		picture.Position = UDim2.fromScale(0, offset)
+		plate.Position = UDim2.fromScale(0, offset)
+	end
+
+	function slot.hide()
+		picture.Visible = false
+		plate.Visible = false
+		corruptName.stop()
+		corruptEntity.stop()
+	end
+
+	function slot.reveal()
+		local entry = slot.entry
+		if entry and entry.silhouette then
+			entry.silhouette = false
+			arrange(entry)
+			corruptName.settle(entry.name)
+			corruptEntity.settle(entry.entity or "")
+		end
+	end
+
+	return slot
+end
+
+-- A bordered panel with a window that cuts off what's inside it.
+local function makeWindow(parent: Instance, size: Vector2, y: number): (Frame, Rough.Panel)
+	local frame, panel = Rough.panel(parent, size, { grunge = true, outline = C.OutlineDim })
+	frame.Position = UDim2.fromOffset(0, y)
+	local inset = Layout.ImageInset
+	local window = Rough.holder(frame, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
+	window.ClipsDescendants = true
+	window.ZIndex = Rough.Z.Content
+	return window, panel
 end
 
 -- `accent` is the outline's colour once it has landed (or been revealed).
@@ -155,17 +208,16 @@ function Card.new(
 	position: UDim2,
 	accent: Color3
 ): Card
-	local frame, panel = Rough.panel(parent, CARD_SIZE, { grunge = true, outline = C.OutlineDim })
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.Position = position
+	local frame = Rough.holder(parent, UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y), position, Vector2.new(0.5, 0.5))
 	local scale = Rough.new("UIScale", {}, frame)
+	local square, squarePanel = makeWindow(frame, SQUARE, 0)
+	local caption, captionPanel = makeWindow(frame, PLATE, Layout.SquareSize + Layout.PlateGap)
+	local function setOutline(color: Color3, thickness: number)
+		Rough.setOutline(squarePanel, color, thickness)
+		Rough.setOutline(captionPanel, color, thickness)
+	end
 
-	local inset = Layout.ImageInset
-	local window = Rough.holder(frame, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
-	window.ClipsDescendants = true
-	window.ZIndex = Rough.Z.Content
-
-	local slots: { Slot } = { makeSlot(window), makeSlot(window) }
+	local slots: { Slot } = { makeSlot(session, square, caption), makeSlot(session, square, caption) }
 	local landed: Slot? = nil
 	local card = { frame = frame } :: Card
 
@@ -182,10 +234,10 @@ function Card.new(
 	end
 
 	function card.flash(hold)
-		Rough.setOutline(panel, WHITE, Landing.FlashThickness)
+		setOutline(WHITE, Landing.FlashThickness)
 		session.animate(hold + Landing.FlashFade, function(t)
 			local fade = math.clamp((t * (hold + Landing.FlashFade) - hold) / Landing.FlashFade, 0, 1)
-			Rough.setOutline(panel, WHITE:Lerp(accent, fade), 1 + (Landing.FlashThickness - 1) * (1 - fade))
+			setOutline(WHITE:Lerp(accent, fade), 1 + (Landing.FlashThickness - 1) * (1 - fade))
 		end)
 	end
 
@@ -200,11 +252,9 @@ function Card.new(
 				local slot = slots[index % 2 + 1]
 				local entry = entries[index + 1]
 				if slot.entry ~= entry then
-					slot.entry = entry
 					slot.show(entry)
-					slot.frame.Visible = true
 				end
-				slot.frame.Position = UDim2.fromScale(0, index - position)
+				slot.move(index - position)
 			end
 
 			local stop = math.floor(position + 0.5)
@@ -217,7 +267,9 @@ function Card.new(
 		local function land()
 			landed = slots[count % 2 + 1]
 			for _, slot in slots do
-				slot.frame.Visible = slot == landed
+				if slot ~= landed then
+					slot.hide()
+				end
 			end
 			sounds.play("Thunk")
 			pop(Landing.Pop)
@@ -239,13 +291,10 @@ function Card.new(
 	end
 
 	function card.reveal()
-		local slot = landed
-		if not (slot and slot.entry) then
-			return
+		if landed then
+			landed.reveal()
+			pop(Landing.RevealPop)
 		end
-		slot.entry.silhouette = false
-		slot.show(slot.entry)
-		pop(Landing.RevealPop)
 	end
 
 	return card

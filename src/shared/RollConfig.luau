@@ -20,8 +20,9 @@ local RollConfig = {
 	-- In pixels. Only the proportions matter: the whole layout is scaled as one
 	-- to fit the screen, and starts at the top.
 	Layout = {
-		Image = Vector2.new(183, 180), -- the picture of every card: width, height
-		PlateHeight = 38, -- the name plate below it; makes the card taller
+		SquareSize = 180, -- the picture of every card, always 1:1
+		PlateGap = 3, -- between the square and its name plate
+		PlateHeight = 34, -- the name plate, as wide as the square
 		CardGap = 16, -- between the Protectors
 		RowGap = 6,
 		LabelHeight = 22,
@@ -29,7 +30,7 @@ local RollConfig = {
 		TopMargin = 8, -- above the Survivor label
 		BottomMargin = 30, -- at least this much below the Hunter card
 		SideMargin = 20,
-		ImageInset = 1, -- keeps the picture inside the border
+		ImageInset = 1, -- keeps the contents inside the borders
 	},
 
 	-- The dark plate with the names, below the picture.
@@ -38,7 +39,20 @@ local RollConfig = {
 		Padding = 5,
 		NameTextSize = 20, -- at most; long names shrink to fit
 		EntityTextSize = 16,
-		IconSize = 28,
+		IconSize = 24,
+	},
+
+	-- The Hunter's name and entity while hidden.
+	Corruption = {
+		Glyphs = "█▓▒#%@?XZ01AEHKMNRSTVWaeknrsxz", -- one is picked at random each time
+		CorruptRate = 12, -- scrambles per second
+		MinLength = 6, -- characters
+		MaxLength = 10,
+		FlickerChance = 0.15, -- per character: dimmer for a moment...
+		FlickerDim = 0.65, -- ...by up to this much; 1 = black
+		ShiftChance = 0.25, -- per scramble: the line jumps...
+		ShiftPixels = 2, -- ...by 1 to this many pixels
+		SettleDelay = 0.04, -- seconds per character at the reveal
 	},
 
 	Command = "/roll",
@@ -88,7 +102,6 @@ local RollConfig = {
 		Survivor = "SURVIVOR",
 		Protectors = "PROTECTORS",
 		Hunter = "HUNTER",
-		Hidden = "???", -- the Hunter's name before the reveal
 	},
 
 	Background = {
