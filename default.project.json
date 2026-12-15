@@ -23,6 +23,14 @@
       }
     },
 
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "Rigs": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
+      }
+    },
+
     "StarterPlayer": {
       "$properties": {
         "EnableMouseLockOption": false

@@ -1,5 +1,6 @@
 --!strict
--- Plays animations by id on a humanoid. Empty/invalid ids are silently skipped.
+-- Plays one-shot animations (attacks) by id on a humanoid, on top of movement.
+-- Empty/invalid ids are silently skipped.
 
 local Animations = {}
 
@@ -31,6 +32,10 @@ function Animations.play(humanoid: Humanoid, id: string?)
 			warn(`[Animations] could not load {id}: {result}`)
 			return
 		end
+		-- Published clips are often saved as looping; attacks must play once
+		-- and override movement clips.
+		result.Looped = false
+		result.Priority = Enum.AnimationPriority.Action
 		track = result
 		tracks[id] = result
 	end

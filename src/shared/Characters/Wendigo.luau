@@ -14,6 +14,18 @@ local Wendigo: Types.CharacterDef = {
 		WalkSpeed = 16,
 	},
 
+	-- Body: ServerStorage.Rigs.Wendigo. The mesh is 14.5 studs tall; the
+	-- collision box is smaller so M1s line up with normal-sized players.
+	Rig = {
+		Model = "Wendigo",
+		Animations = "Wendigo",
+		RootSize = Vector3.new(4, 6, 4),
+		HipHeight = 2,
+		HeadHeight = 9.75,
+		CameraHeight = 3,
+		OverheadHeight = 6,
+	},
+
 	-- Overrides MatchConfig.Sprint: a longer but slower-recovering sprint.
 	Sprint = {
 		MaxStamina = 140,

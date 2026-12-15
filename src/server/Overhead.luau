@@ -63,7 +63,7 @@ function Overhead.attach(model: Model, hideFrom: Player?)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Overhead"
 	gui.Size = UDim2.fromScale(4, 1.3) -- studs
-	gui.StudsOffset = Vector3.new(0, 3, 0)
+	gui.StudsOffset = Vector3.new(0, (model:GetAttribute("OverheadHeight") :: number?) or 3, 0)
 	gui.Adornee = head
 	gui.PlayerToHideFrom = hideFrom
 

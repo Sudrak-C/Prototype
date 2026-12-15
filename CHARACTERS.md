@@ -14,8 +14,18 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
    - `Role`: `"Protector"`, `"Survivor"` or `"Hunter"`. Hunters automatically get Overload and an `R` (ultimate) slot.
    - `Stats.MaxHealth` and `Stats.WalkSpeed`
    - Optional `Sprint = { ... }`: override any field of `MatchConfig.Sprint` (`MaxStamina`, `DrainPerSecond`, `RegenPerSecond`, `RegenDelay`, `RefillMinimum`, `SpeedMultiplier`). Anything you leave out uses the default. `Wendigo.luau` has an example.
+   - Optional `Rig = { ... }`: use a custom body instead of the player's avatar (see below).
 4. Edit or replace the abilities under `Abilities.Q`, `Abilities.E` and (Hunters only) `Abilities.R`. Set a slot to `nil` to leave it empty; it shows as `-` on the HUD.
 5. Sync with Rojo, then in Studio type `/char <Id>`.
+
+## Custom bodies
+
+`Wendigo.luau` uses its own model through a `Rig` table (fields are described in `CombatTypes.RigDef`).
+
+- The model lives in Studio at `ServerStorage.Rigs.<Model>`. It isn't in this repo, and Rojo is set to leave that folder's contents alone.
+- It needs a `HumanoidRootPart` (pivot on the floor) holding a weld named `MeshOffset` to the mesh. Mixamo rigs also keep their `AlignMixamoAnimations` script.
+- Animation ids and settings are in `src/shared/AnimationConfig.luau`.
+- Dev command: `/anim idle | walk | run | strafel | strafer | back | off`.
 
 ## Ability fields
 

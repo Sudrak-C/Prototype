@@ -11,6 +11,7 @@ local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Buffs = require(script.Parent.Combat.Buffs)
 local Movement = require(script.Parent.Combat.Movement)
 local Overload = require(script.Parent.Combat.Overload)
+local CharacterRig = require(script.Parent.CharacterRig)
 local Commands = require(script.Parent.Commands)
 local Overhead = require(script.Parent.Overhead)
 
@@ -26,6 +27,11 @@ local function apply(player: Player, char: Model)
 	local def = CharacterService.getDef(player)
 	local humanoid = char:WaitForChild("Humanoid") :: Humanoid
 	char:WaitForChild("Head")
+
+	-- Needs a different body: switch to it; CharacterAdded then applies the rest.
+	if not CharacterRig.matches(char, def) and CharacterRig.equip(player, char, def) then
+		return
+	end
 
 	Buffs.clear(char)
 	humanoid.MaxHealth = def.Stats.MaxHealth

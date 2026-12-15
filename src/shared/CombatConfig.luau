@@ -107,6 +107,7 @@ local CombatConfig = {
 			HunterDummy = "/hunterdummy",
 			DummyAttack = "/dummyattack",
 			Char = "/char", -- /char <id>, e.g. /char rake
+			Anim = "/anim", -- /anim idle|walk|run|strafel|strafer|back|off
 		},
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's

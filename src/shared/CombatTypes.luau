@@ -57,12 +57,24 @@ export type AbilityDef = {
 
 export type Role = "Protector" | "Survivor" | "Hunter"
 
+-- A custom body from ServerStorage.Rigs, used instead of the player's avatar.
+export type RigDef = {
+	Model: string, -- name in ServerStorage.Rigs
+	Animations: string, -- set name in shared/AnimationConfig
+	RootSize: Vector3, -- collision box
+	HipHeight: number, -- gap between the collision box and the floor
+	HeadHeight: number, -- invisible Head, studs above the floor
+	CameraHeight: number, -- raises the camera's focus point
+	OverheadHeight: number, -- overhead bars, studs above the Head
+}
+
 export type CharacterDef = {
 	Id: string, -- used by /char <id>
 	DisplayName: string,
 	Role: Role,
 	Stats: { MaxHealth: number, WalkSpeed: number },
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
+	Rig: RigDef?, -- nil = the player's own avatar
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).
 	Sprint: {
 		MaxStamina: number?,
