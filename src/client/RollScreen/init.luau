@@ -30,25 +30,27 @@ local RollScreen = {}
 local current: Session.Session? = nil
 local random = Random.new()
 
--- Remembers how see-through everything in `root` is. The returned function
+-- Remembers how see-through everything in `roots` is. The returned function
 -- fades it all: 0 = as it was, 1 = invisible.
-local function makeFader(root: Instance): (amount: number) -> ()
+local function makeFader(roots: { Instance }): (amount: number) -> ()
 	local originals: { { object: any, property: string, value: number } } = {}
 	local function remember(object: any, property: string)
 		if object[property] < 1 then
 			table.insert(originals, { object = object, property = property, value = object[property] })
 		end
 	end
-	for _, object in root:GetDescendants() do
-		if object:IsA("GuiObject") then
-			remember(object, "BackgroundTransparency")
-			if object:IsA("ImageLabel") then
-				remember(object, "ImageTransparency")
-			elseif object:IsA("TextLabel") then
-				remember(object, "TextTransparency")
+	for _, root in roots do
+		for _, object in root:GetDescendants() do
+			if object:IsA("GuiObject") then
+				remember(object, "BackgroundTransparency")
+				if object:IsA("ImageLabel") then
+					remember(object, "ImageTransparency")
+				elseif object:IsA("TextLabel") then
+					remember(object, "TextTransparency")
+				end
+			elseif object:IsA("UIStroke") then
+				remember(object, "Transparency")
 			end
-		elseif object:IsA("UIStroke") then
-			remember(object, "Transparency")
 		end
 	end
 	return function(amount)
@@ -122,30 +124,37 @@ local function makeBackground(gui: ScreenGui)
 	end
 end
 
--- The area the cards are in, laid out at ReferenceSize and scaled to fit.
-local function makeContent(session: Session.Session): Frame
-	local reference = UiConfig.Scale.ReferenceSize
-	local content = Rough.holder(
-		session.gui,
-		UDim2.fromOffset(reference.X, reference.Y),
-		UDim2.fromScale(0.5, 0.5),
-		Vector2.new(0.5, 0.5)
-	)
-	content.ZIndex = 2
+local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): ScreenGui
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ScreenInsets = insets
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = order
+	gui.Enabled = false
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui
+end
+
+-- The area the cards are in, `size` pixels before scaling. Always fits the
+-- part of the screen that is clear of Roblox's top bar and notches.
+local function makeContent(session: Session.Session, size: Vector2): (ScreenGui, Frame)
+	local gui = makeGui("RollScreenCards", Enum.ScreenInsets.CoreUISafeInsets, 101)
+	local content =
+		Rough.holder(gui, UDim2.fromOffset(size.X, size.Y), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
 	local scale = Rough.new("UIScale", {}, content)
 	local function fit()
-		local view = viewport()
-		scale.Scale = math.max(math.min(view.X / reference.X, view.Y / reference.Y), 0.1)
+		local space = gui.AbsoluteSize
+		if space.X > 0 and space.Y > 0 then
+			scale.Scale = math.min(space.X / size.X, space.Y / size.Y)
+		end
 	end
 	fit()
-	local camera = workspace.CurrentCamera
-	if camera then
-		local connection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
-		session.onStop(function()
-			connection:Disconnect()
-		end)
-	end
-	return content
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
+	session.onStop(function()
+		gui:Destroy()
+	end)
+	return gui, content
 end
 
 -- Random stops, then the result, then one more for the overshoot.
@@ -184,12 +193,19 @@ local function perform(session: Session.Session, results: Config.Results)
 
 	-- Layout: three rows, each a label with its cards below.
 	makeBackground(gui)
-	local content = makeContent(session)
 	local rowHeight = Layout.LabelHeight + Layout.Card.Y + Layout.RowGap
-	local top = (UiConfig.Scale.ReferenceSize.Y - rowHeight * 3 + Layout.RowGap) / 2
+	local widest = math.max(#results.Protectors, 1)
+	local margin = Layout.Margin
+	local cardsGui, content = makeContent(
+		session,
+		Vector2.new(
+			widest * (Layout.Card.X + Layout.CardGap) - Layout.CardGap + margin * 2,
+			rowHeight * 3 - Layout.RowGap + margin * 2
+		)
+	)
 
-	local function makeRow(row: number, label: string, cards: number, hasEntity: boolean, accent: Color3): { Card.Card }
-		local y = top + rowHeight * (row - 1)
+	local function makeRow(row: number, label: string, cards: number, accent: Color3): { Card.Card }
+		local y = margin + rowHeight * (row - 1)
 		local text = Rough.text(content, label, Layout.LabelTextSize)
 		text.Position = UDim2.fromOffset(0, y)
 		text.Size = UDim2.new(1, 0, 0, Layout.LabelHeight)
@@ -198,13 +214,13 @@ local function perform(session: Session.Session, results: Config.Results)
 		for i = 1, cards do
 			local x = (i - (cards + 1) / 2) * (Layout.Card.X + Layout.CardGap)
 			local position = UDim2.new(0.5, x, 0, y + Layout.LabelHeight + Layout.Card.Y / 2)
-			list[i] = Card.new(session, sounds, content, position, hasEntity, accent)
+			list[i] = Card.new(session, sounds, content, position, accent)
 		end
 		return list
 	end
-	local survivor = makeRow(1, Config.Labels.Survivor, 1, false, C.Outline)[1]
-	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, true, C.Outline)
-	local hunter = makeRow(3, Config.Labels.Hunter, 1, true, C.Health)[1]
+	local survivor = makeRow(1, Config.Labels.Survivor, 1, C.Outline)[1]
+	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, C.Outline)
+	local hunter = makeRow(3, Config.Labels.Hunter, 1, C.Health)[1]
 
 	local function roll(
 		card: Card.Card,
@@ -218,9 +234,10 @@ local function perform(session: Session.Session, results: Config.Results)
 	end
 	local settle = Config.Reel.SettleTime
 
-	local fade = makeFader(gui)
+	local fade = makeFader({ gui, cardsGui })
 	fade(1)
 	gui.Enabled = true
+	cardsGui.Enabled = true
 	session.animateAndWait(Timing.FadeIn, function(t)
 		fade(1 - t)
 	end)
@@ -263,7 +280,7 @@ local function perform(session: Session.Session, results: Config.Results)
 	hunter.reveal()
 
 	session.wait(Timing.EndHold)
-	local fadeOut = makeFader(gui)
+	local fadeOut = makeFader({ gui, cardsGui })
 	session.animateAndWait(Timing.FadeOut, fadeOut)
 end
 
@@ -277,15 +294,8 @@ end
 function RollScreen.play(results: Config.Results)
 	RollScreen.stop()
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "RollScreen"
-	gui.ScreenInsets = Enum.ScreenInsets.None
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = 100 -- over the HUD
-	gui.Enabled = false
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-
+	-- Only the background; over the HUD and the whole screen.
+	local gui = makeGui("RollScreen", Enum.ScreenInsets.None, 100)
 	local session = Session.new(gui)
 	current = session
 	session.run(function()

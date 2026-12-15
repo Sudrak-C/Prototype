@@ -15,6 +15,7 @@ local Sounds = require(script.Parent.Sounds)
 
 local C = UiConfig.Colors
 local Layout = Config.Layout
+local Strip = Config.Strip
 local Reel = Config.Reel
 local Landing = Config.Landing
 
@@ -26,9 +27,8 @@ export type Entry = {
 	silhouette: boolean, -- black face, everything else hidden
 }
 
-type Cell = { frame: Frame, show: (entry: Entry) -> (), move: (y: number) -> () }
--- The cell and the faint copy trailing behind it.
-type Slot = { entry: Entry?, cell: Cell, ghost: Cell }
+-- One full card face: picture and strip together, so they always move as one.
+type Slot = { entry: Entry?, frame: Frame, show: (entry: Entry) -> () }
 
 export type Card = {
 	frame: Frame,
@@ -45,77 +45,97 @@ local Card = {}
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 
-local function makeCell(parent: Instance, hasEntity: boolean, transparency: number): Cell
-	local frame = Rough.holder(parent, UDim2.fromScale(1, 1))
-	frame.Visible = false
+local random = Random.new()
 
-	local side = if hasEntity then Layout.FaceSize else Layout.FaceSizeAlone
-	local textHeight = Layout.NameTextSize + 4
-	local entityHeight = if hasEntity then Layout.IconSize + 4 else 0
-	-- Centred: the face, then the name, then the entity.
-	local top = (Layout.Card.Y - side - 6 - textHeight - entityHeight) / 2
+-- Shrinks long names instead of cutting them off.
+local function fitText(label: TextLabel, size: number)
+	label.TextScaled = true
+	Rough.new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 8 }, label)
+end
 
-	local back = Rough.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, top),
-		Size = UDim2.fromOffset(side, side),
-		BackgroundColor3 = C.PanelLight,
-		BackgroundTransparency = transparency,
-		BorderSizePixel = 0,
-	}, frame)
-	local face = Rough.new("ImageLabel", {
-		BackgroundTransparency = 1,
+local function makeSlot(parent: Instance): Slot
+	local frame = Rough.new("Frame", {
 		Size = UDim2.fromScale(1, 1),
-		ImageTransparency = transparency,
-	}, back)
-
-	local name = Rough.text(frame, "", Layout.NameTextSize)
-	name.Position = UDim2.fromOffset(6, top + side + 6)
-	name.Size = UDim2.new(1, -12, 0, textHeight)
-	name.TextTransparency = transparency
-	name.TextTruncate = Enum.TextTruncate.AtEnd
-
-	local row = Rough.holder(
-		frame,
-		UDim2.new(1, -12, 0, Layout.IconSize),
-		UDim2.fromOffset(6, top + side + 6 + textHeight + 2)
-	)
-	Rough.new("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 6),
-	}, row)
-	local icon = Rough.new("ImageLabel", {
-		Size = UDim2.fromOffset(Layout.IconSize, Layout.IconSize),
-		BackgroundColor3 = C.PanelLight,
-		BackgroundTransparency = transparency,
+		BackgroundColor3 = Config.FaceBack,
 		BorderSizePixel = 0,
-		ImageTransparency = transparency,
-		LayoutOrder = 1,
-	}, row)
-	local entity = Rough.text(row, "", Layout.EntityTextSize, C.Health)
-	entity.AutomaticSize = Enum.AutomaticSize.X
-	entity.Size = UDim2.fromScale(0, 1)
-	entity.TextTransparency = transparency
-	entity.LayoutOrder = 2
+		ClipsDescendants = true,
+		Visible = false,
+	}, parent)
+
+	if UiConfig.GrungeTextureId ~= "" then
+		-- A large random crop. Not rotated, because rotated images aren't clipped.
+		local side = Layout.Card.Y * UiConfig.Grunge.Scale
+		Rough.new("ImageLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(random:NextNumber(0.2, 0.8), random:NextNumber(0.2, 0.8)),
+			Size = UDim2.fromOffset(side, side),
+			BackgroundTransparency = 1,
+			Image = UiConfig.GrungeTextureId,
+			ImageColor3 = UiConfig.Grunge.Color,
+			ImageTransparency = 1 - UiConfig.Grunge.Opacity,
+			ZIndex = 1,
+		}, frame)
+	end
+	local face = Rough.new("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Crop,
+		ZIndex = 2,
+	}, frame)
+
+	local strip = Rough.new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, Strip.Height),
+		BackgroundColor3 = Strip.Color,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, frame)
+	local icon = Rough.new("ImageLabel", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, Strip.Padding, 0.5, 0),
+		Size = UDim2.fromOffset(Strip.IconSize, Strip.IconSize),
+		BackgroundColor3 = C.PanelLight,
+		BorderSizePixel = 0,
+	}, strip)
+	local name = Rough.text(strip, "", Strip.NameTextSize)
+	fitText(name, Strip.NameTextSize)
+	local entity = Rough.text(strip, "", Strip.EntityTextSize, C.Health)
+	fitText(entity, Strip.EntityTextSize)
+	entity.TextXAlignment = Enum.TextXAlignment.Left
+
+	local left = Strip.Padding * 2 + Strip.IconSize
+	entity.Position = UDim2.new(0, left, 0.54, 0)
+	entity.Size = UDim2.new(1, -left - Strip.Padding, 0.36, 0)
 
 	return {
+		entry = nil,
 		frame = frame,
 		show = function(entry)
 			local hidden = entry.silhouette
-			back.BackgroundColor3 = if hidden then Config.SilhouetteBack else C.PanelLight
+			frame.BackgroundColor3 = if hidden then Config.SilhouetteBack else Config.FaceBack
 			face.Image = entry.face.image
 			face.ImageColor3 = if hidden then BLACK else entry.face.color
-			name.Text = if hidden then Config.Labels.Hidden else entry.name
-			row.Visible = entry.entity ~= nil and not hidden
+
+			-- With an entity: its icon on the left, both names next to it.
+			-- Without: just the name, centred.
+			local withEntity = entry.entity ~= nil and not hidden
+			icon.Visible = withEntity
+			entity.Visible = withEntity
 			entity.Text = entry.entity or ""
 			local known = entry.entity and Config.Entities[entry.entity]
 			icon.Image = if known then known.Icon else ""
-		end,
-		move = function(y)
-			frame.Position = UDim2.fromScale(0, y)
+
+			name.Text = if hidden then Config.Labels.Hidden else entry.name
+			if withEntity then
+				name.TextXAlignment = Enum.TextXAlignment.Left
+				name.Position = UDim2.new(0, left, 0.08, 0)
+				name.Size = UDim2.new(1, -left - Strip.Padding, 0.46, 0)
+			else
+				name.TextXAlignment = Enum.TextXAlignment.Center
+				name.Position = UDim2.new(0, Strip.Padding, 0.2, 0)
+				name.Size = UDim2.new(1, -Strip.Padding * 2, 0.6, 0)
+			end
 		end,
 	}
 end
@@ -126,7 +146,6 @@ function Card.new(
 	sounds: Sounds.Sounds,
 	parent: Instance,
 	position: UDim2,
-	hasEntity: boolean,
 	accent: Color3
 ): Card
 	local frame, panel = Rough.panel(parent, Layout.Card, { grunge = true, outline = C.OutlineDim })
@@ -134,19 +153,12 @@ function Card.new(
 	frame.Position = position
 	local scale = Rough.new("UIScale", {}, frame)
 
-	local window = Rough.holder(frame, UDim2.fromScale(1, 1))
+	local inset = Layout.ImageInset
+	local window = Rough.holder(frame, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
 	window.ClipsDescendants = true
 	window.ZIndex = Rough.Z.Content
 
-	local slots: { Slot } = {}
-	for i = 1, 2 do
-		slots[i] = {
-			entry = nil,
-			ghost = makeCell(window, hasEntity, 1 - Reel.BlurOpacity),
-			cell = makeCell(window, hasEntity, 0),
-		}
-	end
-
+	local slots: { Slot } = { makeSlot(window), makeSlot(window) }
 	local landed: Slot? = nil
 	local card = { frame = frame } :: Card
 
@@ -172,15 +184,9 @@ function Card.new(
 
 	function card.roll(entries, count, seconds)
 		local lastStop = 0
-		local lastPosition, lastTime = 0, os.clock()
 
 		-- `position` counts stops: 2.5 is halfway from the 3rd to the 4th entry.
 		local function show(position: number)
-			local now = os.clock()
-			local speed = math.abs(position - lastPosition) / math.max(now - lastTime, 1 / 240)
-			lastPosition, lastTime = position, now
-			local trail = math.min(speed * Reel.BlurTime, Reel.BlurMax)
-
 			local first = math.floor(position)
 			for offset = 0, 1 do
 				local index = first + offset
@@ -188,14 +194,10 @@ function Card.new(
 				local entry = entries[index + 1]
 				if slot.entry ~= entry then
 					slot.entry = entry
-					slot.cell.show(entry)
-					slot.ghost.show(entry)
-					slot.cell.frame.Visible = true
+					slot.show(entry)
+					slot.frame.Visible = true
 				end
-				local y = index - position
-				slot.cell.move(y)
-				slot.ghost.move(y + trail)
-				slot.ghost.frame.Visible = trail > 0.03 and Reel.BlurOpacity > 0
+				slot.frame.Position = UDim2.fromScale(0, index - position)
 			end
 
 			local stop = math.floor(position + 0.5)
@@ -208,8 +210,7 @@ function Card.new(
 		local function land()
 			landed = slots[count % 2 + 1]
 			for _, slot in slots do
-				slot.ghost.frame.Visible = false
-				slot.cell.frame.Visible = slot == landed
+				slot.frame.Visible = slot == landed
 			end
 			sounds.play("Thunk")
 			pop(Landing.Pop)
@@ -236,7 +237,7 @@ function Card.new(
 			return
 		end
 		slot.entry.silhouette = false
-		slot.cell.show(slot.entry)
+		slot.show(slot.entry)
 		pop(Landing.RevealPop)
 	end
 

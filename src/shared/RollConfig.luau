@@ -76,20 +76,29 @@ local RollConfig = {
 		VignetteSize = 0.3, -- plain edges: how far in, as a share of the screen
 	},
 
-	-- In pixels on a UiConfig.Scale.ReferenceSize screen; scaled to fit.
+	-- In pixels. Only the proportions matter: the whole layout is scaled to fit
+	-- the part of the screen that is clear of Roblox's top bar and notches.
 	Layout = {
-		Card = Vector2.new(190, 188),
+		Card = Vector2.new(168, 224), -- 3:4
 		CardGap = 16,
 		RowGap = 12,
 		LabelHeight = 28,
 		LabelTextSize = 24,
-		NameTextSize = 21,
-		EntityTextSize = 17,
-		FaceSize = 92, -- Protectors and the Hunter
-		FaceSizeAlone = 122, -- the Survivor, who has no entity
-		IconSize = 24,
+		Margin = 20, -- kept free all round, also for the pop on landing
+		ImageInset = 1, -- keeps the picture inside the border
 	},
 
+	-- The dark strip with the names, along the bottom of every card.
+	Strip = {
+		Height = 48,
+		Color = Color3.fromRGB(10, 10, 10),
+		Padding = 7,
+		NameTextSize = 20, -- at most; long names shrink to fit
+		EntityTextSize = 16,
+		IconSize = 34,
+	},
+
+	FaceBack = Color3.fromRGB(44, 42, 40), -- behind the headshots
 	SilhouetteBack = Color3.fromRGB(112, 14, 18), -- behind the black silhouettes
 
 	Reel = {
@@ -98,10 +107,6 @@ local RollConfig = {
 		EasingDirection = Enum.EasingDirection.Out,
 		Overshoot = 0.14, -- of a card, past the result
 		SettleTime = 0.16, -- seconds to snap back
-		-- Motion blur: a faint copy trailing behind.
-		BlurOpacity = 0.35, -- 0 = off
-		BlurTime = 0.014, -- seconds of movement it trails by...
-		BlurMax = 0.4, -- ...up to this much of a card
 	},
 
 	-- Seconds.
