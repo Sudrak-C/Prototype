@@ -1,6 +1,7 @@
 --!strict
--- One card: a square picture with a name plate below it, and a slot-machine
--- reel running through both. The reel scrolls through a list of entries and lands on the one it's told to.
+-- One card: a square HUD panel filled by a picture, with a name plate across
+-- the bottom, and a slot-machine reel running through both. The reel scrolls
+-- through a list of entries and lands on the one it is told to.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -28,7 +29,8 @@ export type Entry = {
 	silhouette: boolean, -- black face, corrupted names
 }
 
--- One full card face: picture and name plate, always moved and shown together.
+-- What the reel moves: a picture and its names. They move in step, but the
+-- names only inside the plate, so they never cross a face.
 type Slot = {
 	entry: Entry?,
 	show: (entry: Entry) -> (),
@@ -51,9 +53,7 @@ export type Card = {
 
 local Card = {}
 
-local SQUARE = Vector2.new(Layout.SquareSize, Layout.SquareSize)
-local PLATE = Vector2.new(Layout.SquareSize, Layout.PlateHeight)
-local CARD_SIZE = SQUARE + Vector2.new(0, Layout.PlateGap + Layout.PlateHeight)
+local CARD_SIZE = Vector2.new(Layout.SquareSize, Layout.SquareSize)
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -66,14 +66,14 @@ local function fitText(label: TextLabel, size: number)
 	Rough.new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 8 }, label)
 end
 
-local function makeSlot(session: Session.Session, square: Frame, caption: Frame): Slot
+local function makeSlot(session: Session.Session, window: Frame, plate: Frame): Slot
 	local picture = Rough.new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Config.FaceBack,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Visible = false,
-	}, square)
+	}, window)
 
 	if UiConfig.GrungeTextureId ~= "" then
 		-- A large random crop. Not rotated, because rotated images aren't clipped.
@@ -89,35 +89,36 @@ local function makeSlot(session: Session.Session, square: Frame, caption: Frame)
 			ZIndex = 1,
 		}, picture)
 	end
+	-- Moved up by the offset, and enlarged if that would uncover an edge (the
+	-- plate hides the bottom one).
+	local up = Layout.FaceVerticalOffset
+	local size = math.max(1, 1 - 2 * up, 1 + 2 * (up - Layout.PlateHeight))
 	local face = Rough.new("ImageLabel", {
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5 - up),
+		Size = UDim2.fromScale(size, size),
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Crop,
 		ZIndex = 2,
 	}, picture)
 
-	local plate = Rough.new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Plate.Color,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-		Visible = false,
-	}, caption)
+	local names = Rough.holder(plate, UDim2.fromScale(1, 1))
+	names.Visible = false
 	local icon = Rough.new("ImageLabel", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, Plate.Padding, 0.5, 0),
 		Size = UDim2.fromOffset(Plate.IconSize, Plate.IconSize),
 		BackgroundColor3 = C.PanelLight,
 		BorderSizePixel = 0,
-	}, plate)
-	local name = Rough.text(plate, "", Plate.NameTextSize)
+	}, names)
+	local name = Rough.text(names, "", Plate.NameTextSize)
 	fitText(name, Plate.NameTextSize)
-	local entity = Rough.text(plate, "", Plate.EntityTextSize, C.Health)
+	local entity = Rough.text(names, "", Plate.EntityTextSize, C.Health)
 	fitText(entity, Plate.EntityTextSize)
 	entity.TextXAlignment = Enum.TextXAlignment.Left
 
 	local left = Plate.Padding * 2 + Plate.IconSize
-	entity.Size = UDim2.new(1, -left - Plate.Padding, 0.36, 0)
+	entity.Size = UDim2.new(1, -left - Plate.Padding, 0.42, 0)
 
 	local corruptName = Corruption.new(session, name)
 	local corruptEntity = Corruption.new(session, entity)
@@ -139,7 +140,7 @@ local function makeSlot(session: Session.Session, square: Frame, caption: Frame)
 		entity.Position = UDim2.new(0, left, 0.54, 0)
 		if withEntity then
 			name.TextXAlignment = Enum.TextXAlignment.Left
-			name.Position = UDim2.new(0, left, 0.06, 0)
+			name.Position = UDim2.new(0, left, 0.04, 0)
 			name.Size = UDim2.new(1, -left - Plate.Padding, 0.5, 0)
 		else
 			name.TextXAlignment = Enum.TextXAlignment.Center
@@ -161,17 +162,17 @@ local function makeSlot(session: Session.Session, square: Frame, caption: Frame)
 			entity.Text = entry.entity or ""
 		end
 		picture.Visible = true
-		plate.Visible = true
+		names.Visible = true
 	end
 
 	function slot.move(offset)
 		picture.Position = UDim2.fromScale(0, offset)
-		plate.Position = UDim2.fromScale(0, offset)
+		names.Position = UDim2.fromScale(0, offset)
 	end
 
 	function slot.hide()
 		picture.Visible = false
-		plate.Visible = false
+		names.Visible = false
 		corruptName.stop()
 		corruptEntity.stop()
 	end
@@ -189,17 +190,6 @@ local function makeSlot(session: Session.Session, square: Frame, caption: Frame)
 	return slot
 end
 
--- A bordered panel with a window that cuts off what's inside it.
-local function makeWindow(parent: Instance, size: Vector2, y: number): (Frame, Rough.Panel)
-	local frame, panel = Rough.panel(parent, size, { grunge = true, outline = C.OutlineDim })
-	frame.Position = UDim2.fromOffset(0, y)
-	local inset = Layout.ImageInset
-	local window = Rough.holder(frame, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
-	window.ClipsDescendants = true
-	window.ZIndex = Rough.Z.Content
-	return window, panel
-end
-
 -- `accent` is the outline's colour once it has landed (or been revealed).
 function Card.new(
 	session: Session.Session,
@@ -208,16 +198,27 @@ function Card.new(
 	position: UDim2,
 	accent: Color3
 ): Card
-	local frame = Rough.holder(parent, UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y), position, Vector2.new(0.5, 0.5))
+	local frame, panel = Rough.panel(parent, CARD_SIZE, { grunge = true, outline = C.OutlineDim })
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = position
 	local scale = Rough.new("UIScale", {}, frame)
-	local square, squarePanel = makeWindow(frame, SQUARE, 0)
-	local caption, captionPanel = makeWindow(frame, PLATE, Layout.SquareSize + Layout.PlateGap)
-	local function setOutline(color: Color3, thickness: number)
-		Rough.setOutline(squarePanel, color, thickness)
-		Rough.setOutline(captionPanel, color, thickness)
-	end
 
-	local slots: { Slot } = { makeSlot(session, square, caption), makeSlot(session, square, caption) }
+	-- Cuts off everything outside the border; the plate does the same inside it.
+	local inset = Layout.ImageInset
+	local window = Rough.holder(frame, UDim2.new(1, -inset * 2, 1, -inset * 2), UDim2.fromOffset(inset, inset))
+	window.ClipsDescendants = true
+	window.ZIndex = Rough.Z.Content
+	local plate = Rough.new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromScale(1, Layout.PlateHeight),
+		BackgroundColor3 = Plate.Color,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 2, -- over the pictures
+	}, window)
+
+	local slots: { Slot } = { makeSlot(session, window, plate), makeSlot(session, window, plate) }
 	local landed: Slot? = nil
 	local card = { frame = frame } :: Card
 
@@ -234,10 +235,10 @@ function Card.new(
 	end
 
 	function card.flash(hold)
-		setOutline(WHITE, Landing.FlashThickness)
+		Rough.setOutline(panel, WHITE, Landing.FlashThickness)
 		session.animate(hold + Landing.FlashFade, function(t)
 			local fade = math.clamp((t * (hold + Landing.FlashFade) - hold) / Landing.FlashFade, 0, 1)
-			setOutline(WHITE:Lerp(accent, fade), 1 + (Landing.FlashThickness - 1) * (1 - fade))
+			Rough.setOutline(panel, WHITE:Lerp(accent, fade), 1 + (Landing.FlashThickness - 1) * (1 - fade))
 		end)
 	end
 

@@ -20,9 +20,10 @@ local RollConfig = {
 	-- In pixels. Only the proportions matter: the whole layout is scaled as one
 	-- to fit the screen, and starts at the top.
 	Layout = {
-		SquareSize = 180, -- the picture of every card, always 1:1
-		PlateGap = 3, -- between the square and its name plate
-		PlateHeight = 34, -- the name plate, as wide as the square
+		SquareSize = 180, -- every card, frame included, always 1:1
+		PlateHeight = 0.16, -- the name plate inside the card, as a share of its height
+		FaceVerticalOffset = 0.08, -- moves the faces up, as a share of the card; half of
+		-- PlateHeight centres them in the part above the plate
 		CardGap = 16, -- between the Protectors
 		RowGap = 6,
 		LabelHeight = 22,
@@ -33,13 +34,13 @@ local RollConfig = {
 		ImageInset = 1, -- keeps the contents inside the borders
 	},
 
-	-- The dark plate with the names, below the picture.
+	-- The dark plate with the names, across the bottom of every card.
 	Plate = {
 		Color = Color3.fromRGB(10, 10, 10),
-		Padding = 5,
+		Padding = 4,
 		NameTextSize = 20, -- at most; long names shrink to fit
 		EntityTextSize = 16,
-		IconSize = 24,
+		IconSize = 21,
 	},
 
 	-- The Hunter's name and entity while hidden.
