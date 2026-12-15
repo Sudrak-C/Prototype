@@ -30,6 +30,7 @@ local Wendigo: Types.CharacterDef = {
 	Sprint = {
 		MaxStamina = 140,
 		RegenPerSecond = 10,
+		SpeedMultiplier = 1.15, -- sprint is only slightly faster than walking
 	},
 
 	Abilities = {
