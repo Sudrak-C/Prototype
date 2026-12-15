@@ -38,22 +38,23 @@ local WendigoConfig = {
 
 	Headbutt = {
 		Cooldown = 14,
-		Damage = 25,
-		Knockback = 30, -- studs/s, when let go
-		ReleaseStun = 0.4, -- seconds, when let go
+		Damage = 25, -- at Release, like the next two
+		Knockback = 30, -- studs/s
+		ReleaseStun = 0.4, -- seconds
 		Parryable = false,
 		LockMovement = false, -- true = can't walk during the animation
 		TargetRoles = { Protector = true, Survivor = true, Dummy = true },
 
 		Animation = "rbxassetid://112086937666405",
 		PlaybackSpeed = 1,
-		FallbackLength = 2,
-		GrabStart = 0.3, -- the hands close: the hitbox starts here
-		HitTime = 0.6, -- the headbutt connects: damage
-		Release = 0.65, -- let go: knockback
-		Markers = { GrabStart = "GrabStart", HitTime = "Hit", Release = "Release" },
+		FallbackLength = 3.2,
+		-- The catch is decided as soon as Q is pressed. Until GrabStart the
+		-- victim can still act, but moves at CaughtSlowMultiplier of its speed.
+		CaughtSlowMultiplier = 0.15,
+		GrabStart = 0.1875, -- 0.6 s: pulled into the hands and held
+		Release = 0.4156, -- 1.33 s: the headbutt connects, damage, let go
+		Markers = { GrabStart = "GrabStart", Release = "Release" },
 
-		GrabWindow = 0.25, -- seconds the hitbox stays active
 		MaxHoldTime = 3, -- seconds; always lets go after this
 		Range = 9, -- max studs between the two root parts
 		Hitbox = { Size = Vector3.new(7, 7, 7), Offset = 4.5 },
@@ -64,29 +65,37 @@ local WendigoConfig = {
 			Offset = Vector3.new(0, 0, 0), -- moves the victim: X right, Y up, Z back
 			MaxHandGap = 4, -- studs; hands wider apart than this nudge the victim...
 			NudgeToChest = 1, -- ...up to this many studs towards the chest
+			-- Studs the victim always stays in front of the body's centre. The
+			-- hands pull back into the chest just before Release.
+			MinForward = 3,
 			PullInTime = 0.12, -- seconds to slide into the hands
 			-- The server can't see the hands. It uses this point, then the one
 			-- the Wendigo's client reports if it's within ReportTolerance.
-			ServerOffset = Vector3.new(0, 2.5, -5),
+			ServerOffset = Vector3.new(0.4, 3.3, -4.2),
 			ReportTolerance = 8,
 		},
 	},
 
-	-- Left click. Cooldowns and combo reset come from CombatConfig.M1.
-	-- Hits without their own Animation alternate Hands, random hand first.
+	-- Left click. Hits without their own Animation alternate Hands, random hand
+	-- first. The next click only counts once the current clip has played up to
+	-- ComboAdvanceFraction (1 = its very end); earlier clicks are ignored. The
+	-- combo restarts if no click comes within CombatConfig.M1.ComboResetTime
+	-- after the clip ends. For a faster combo, raise PlaybackSpeed.
 	Combo = {
+		-- Seconds the Smash hits before its HitTime, to cover network delay.
+		SmashHitLead = 0.15,
 		Hands = {
 			{ -- left
 				Animation = "rbxassetid://80180706525134",
 				PlaybackSpeed = 1,
-				FallbackLength = 1,
+				FallbackLength = 2.733,
 				HitTime = 0.35,
 				Marker = "Hit",
 			},
 			{ -- right
 				Animation = "rbxassetid://91842988172634",
 				PlaybackSpeed = 1,
-				FallbackLength = 1,
+				FallbackLength = 2.733,
 				HitTime = 0.35,
 				Marker = "Hit",
 			},
@@ -98,9 +107,9 @@ local WendigoConfig = {
 			Hitbox = { Size = Vector3.new(4, 5, 4), Offset = 3, ActiveTime = 0.15 },
 		},
 		Hits = {
-			{ Damage = 8, Stun = 0.4, Knockback = 0 },
-			{ Damage = 8, Stun = 0.4, Knockback = 0 },
-			{ Damage = 8, Stun = 0.4, Knockback = 0 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
+			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.85 },
 			{ -- Smash: hits everyone around the Wendigo
 				Damage = 15,
 				Stun = 0.8,
@@ -109,8 +118,9 @@ local WendigoConfig = {
 				Radius = 12, -- studs, from the middle of the body
 				Animation = "rbxassetid://116464512031495",
 				PlaybackSpeed = 1,
-				FallbackLength = 1.5,
-				HitTime = 0.5,
+				FallbackLength = 3.433,
+				HitTime = 0.335, -- 1.15 s: the fists reach the floor
+				ComboAdvanceFraction = 0.85,
 				Marker = "Hit",
 			},
 		},

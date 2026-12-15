@@ -33,6 +33,7 @@ export type HoldDef = {
 	Offset: Vector3,
 	MaxHandGap: number,
 	NudgeToChest: number,
+	MinForward: number,
 	PullInTime: number,
 	ServerOffset: Vector3,
 	ReportTolerance: number,
@@ -47,10 +48,9 @@ export type GrabDef = ClipDef & {
 	LockMovement: boolean,
 	TargetRoles: { [string]: boolean },
 	GrabStart: number,
-	HitTime: number,
 	Release: number,
-	Markers: { GrabStart: string, HitTime: string, Release: string },
-	GrabWindow: number,
+	CaughtSlowMultiplier: number,
+	Markers: { GrabStart: string, Release: string },
 	MaxHoldTime: number,
 	Range: number,
 	Hitbox: { Size: Vector3, Offset: number },
@@ -58,8 +58,10 @@ export type GrabDef = ClipDef & {
 }
 
 -- A character's own left-click combo, instead of CombatConfig.M1.Hits.
--- Cooldowns and the reset rule stay in CombatConfig.M1.
+-- Pacing follows the clips instead of CombatConfig.M1's cooldowns; only
+-- ComboResetTime is shared. WendigoConfig.Combo explains the fields.
 export type ComboDef = {
+	SmashHitLead: number, -- seconds area hits land before their HitTime
 	-- Hits without their own Animation alternate between these two clips,
 	-- starting with a random one.
 	Hands: { ClipDef & { HitTime: number, Marker: string } },
@@ -70,6 +72,7 @@ export type ComboDef = {
 			Damage: number,
 			Stun: number?,
 			Knockback: number?,
+			ComboAdvanceFraction: number,
 			Parryable: boolean?, -- area hits only
 			Radius: number?, -- hits everyone this close instead
 			Animation: string?, -- with the four fields below

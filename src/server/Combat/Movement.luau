@@ -30,10 +30,17 @@ function Movement.refresh(model: Model)
 	else
 		local speedMult = ((model:GetAttribute("Buff_Speed") :: number?) or 1) -- set by Buffs
 			* ((model:GetAttribute("SprintMultiplier") :: number?) or 1) -- set by Sprint
+			* ((model:GetAttribute("SlowMultiplier") :: number?) or 1) -- set by slow()
 		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * speedMult
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number
 	end
+end
+
+-- Slows walking to a fraction of normal until called again with nil.
+function Movement.slow(model: Model, multiplier: number?)
+	model:SetAttribute("SlowMultiplier", multiplier)
+	Movement.refresh(model)
 end
 
 -- Stops a character walking and jumping for a while, without stunning it.

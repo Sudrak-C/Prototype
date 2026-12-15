@@ -1,13 +1,14 @@
 --!strict
--- Grab attack: catch one target, carry it in both hands, strike, let go.
--- The attack itself is a GrabDef in the character's config.
+-- Grab attack. The attack itself is a GrabDef in the character's config.
+--   Start      the hitbox decides who is caught; the victim is only slowed
+--   GrabStart  it is pulled into both hands and carried
+--   Release    it takes the damage and knockback and is let go
 --
--- The server owns the whole thing: who is caught, the timing, the damage and
--- letting go. The victim is stunned (through Damage.apply), owned by the
--- server and anchored while held. Clients only draw it between the attacker's
+-- The server owns the whole thing. While carried, the victim is stunned
+-- (through Damage.apply), owned by the server and anchored. Clients only draw it between the attacker's
 -- hands (client/GrabView), because only they can see where the hands are.
 --
--- The victim is let go at Release, after MaxHoldTime, or as soon as the
+-- The victim is freed at Release, after MaxHoldTime, or as soon as the
 -- attacker dies, is stunned, is interrupted or leaves, or the victim dies,
 -- leaves or becomes immune.
 
@@ -23,30 +24,32 @@ local Animations = require(script.Parent.Animations)
 local AnimationTiming = require(script.Parent.AnimationTiming)
 local Damage = require(script.Parent.Damage)
 local Hitbox = require(script.Parent.Hitbox)
-local HitboxDebug = require(script.Parent.HitboxDebug)
 local Movement = require(script.Parent.Movement)
 local Overload = require(script.Parent.Overload)
 local Parry = require(script.Parent.Parry)
 local Status = require(script.Parent.Status)
 
-type Held = {
+-- Only while carried.
+type Hold = {
+	wasAnchored: boolean,
+	from: CFrame, -- where it was pulled from
+	at: number, -- seconds into the attack
+	stunEnds: any,
+	marker: ObjectValue,
+	noCollide: Folder,
+}
+
+type Victim = {
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
-	player: Player?,
-	wasAnchored: boolean,
-	from: CFrame, -- where it was caught
-	at: number, -- seconds into the attack
-	stunEnds: any,
-	struck: boolean,
-	marker: ObjectValue,
-	noCollide: Folder,
+	hold: Hold?, -- nil = caught, but not in the hands yet
 }
 
 type Session = {
 	spec: Types.GrabDef,
 	offset: Vector3, -- hold point, relative to the attacker's root
-	held: Held?,
+	victim: Victim?,
 }
 
 local Grab = {}
@@ -56,7 +59,9 @@ local FLAT = Vector3.new(1, 0, 1)
 local sessions: { [Model]: Session } = {}
 
 -- Upright at the hold point, facing the attacker.
-local function holdCFrame(root: BasePart, offset: Vector3): CFrame
+local function holdCFrame(root: BasePart, session: Session): CFrame
+	local offset = session.offset
+	offset = Vector3.new(offset.X, offset.Y, math.min(offset.Z, -session.spec.Hold.MinForward))
 	local look = root.CFrame.LookVector * FLAT
 	local facing = if look.Magnitude > 0.01 then -look.Unit else Vector3.zAxis
 	return CFrame.lookAlong(root.CFrame * offset, facing)
@@ -91,6 +96,7 @@ local function makeMarker(attacker: Model, victim: Model, hold: Types.HoldDef): 
 	marker:SetAttribute("Offset", hold.Offset)
 	marker:SetAttribute("MaxHandGap", hold.MaxHandGap)
 	marker:SetAttribute("NudgeToChest", hold.NudgeToChest)
+	marker:SetAttribute("MinForward", hold.MinForward)
 	marker:SetAttribute("PullInTime", hold.PullInTime)
 	CollectionService:AddTag(marker, "Held")
 	marker.Parent = victim
@@ -108,102 +114,112 @@ local function setOwner(root: BasePart, player: Player?)
 	end
 end
 
-local function letGo(attacker: Model, attackerRoot: BasePart, session: Session, landed: boolean)
-	local held = session.held
-	if not held then
-		return
-	end
-	session.held = nil
+-- Puts a carried victim back into the world.
+local function drop(attacker: Model, attackerRoot: BasePart, victim: Victim, hold: Hold)
+	hold.marker:Destroy()
+	Debris:AddItem(hold.noCollide, Config.CollisionGrace)
 
-	held.marker:Destroy()
-	held.model:SetAttribute("Held", nil)
-	Debris:AddItem(held.noCollide, Config.CollisionGrace)
-
-	if held.root:IsDescendantOf(workspace) then
+	local root = victim.root
+	if root:IsDescendantOf(workspace) then
 		-- Never leave it inside a wall.
-		local target = held.root.CFrame
+		local target = root.CFrame
 		local path = target.Position - attackerRoot.Position
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { attacker, held.model }
+		params.FilterDescendantsInstances = { attacker, victim.model }
 		params.RespectCanCollide = true
 		local wall = workspace:Raycast(attackerRoot.Position, path, params)
 		if wall then
 			local back = math.min(Config.WallGap, wall.Distance)
 			target = target.Rotation + (wall.Position - path.Unit * back)
 		end
-		held.root.CFrame = target
-		held.root.Anchored = held.wasAnchored
-		held.root.AssemblyLinearVelocity = Vector3.zero
-		held.root.AssemblyAngularVelocity = Vector3.zero
-		setOwner(held.root, held.player)
+		root.CFrame = target
+		root.Anchored = hold.wasAnchored
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		setOwner(root, Players:GetPlayerFromCharacter(victim.model))
 	end
 
 	-- End our own stun, but not a longer one from something else.
-	if held.model:GetAttribute("StunEndsAt") == held.stunEnds then
-		Status.clearStun(held.model)
+	if victim.model:GetAttribute("StunEndsAt") == hold.stunEnds then
+		Status.clearStun(victim.model)
 	end
-	if landed and held.humanoid.Health > 0 then
+end
+
+-- Frees the victim, whether it was only caught or already carried. With
+-- `landed` it then takes the headbutt.
+local function free(attacker: Model, attackerRoot: BasePart, session: Session, landed: boolean)
+	local victim = session.victim
+	if not victim then
+		return
+	end
+	session.victim = nil
+
+	Movement.slow(victim.model, nil)
+	victim.model:SetAttribute("Held", nil)
+	if victim.hold then
+		drop(attacker, attackerRoot, victim, victim.hold)
+	end
+	if landed then
+		local spec = session.spec
 		Damage.apply({
 			attacker = attacker,
-			target = held.humanoid,
-			amount = 0,
-			stun = session.spec.ReleaseStun,
-			knockback = session.spec.Knockback,
-			parryable = false, -- it already connected
+			target = victim.humanoid,
+			amount = spec.Damage,
+			stun = spec.ReleaseStun,
+			knockback = spec.Knockback,
+			parryable = false, -- it was already caught
 			source = "Grab",
 		})
 	end
 end
 
--- Tries to catch the closest allowed target in front.
-local function tryGrab(attacker: Model, root: BasePart, session: Session, at: number, holdTime: number): boolean
+-- Catches the closest allowed target in front, if any, and slows it.
+local function catch(attacker: Model, root: BasePart, session: Session)
 	local spec = session.spec
-	local target = Hitbox.closestInFront(attacker, root, spec.Hitbox.Size, spec.Hitbox.Offset, spec.Range, {
-		quiet = true,
-		accept = function(model)
-			return spec.TargetRoles[model:GetAttribute("Role") :: any] == true
-				and model:GetAttribute("Held") ~= true
-				and not Overload.isImmune(model)
-		end,
-	})
+	local hitbox = spec.Hitbox
+	local target = Hitbox.closestInFront(attacker, root, hitbox.Size, hitbox.Offset, spec.Range, function(model)
+		return spec.TargetRoles[model:GetAttribute("Role") :: any] == true
+			and model:GetAttribute("Held") ~= true
+			and not Overload.isImmune(model)
+	end)
 	local model = target and target.Parent
 	local victimRoot = model and model:FindFirstChild("HumanoidRootPart")
 	if not (target and model and model:IsA("Model") and victimRoot and victimRoot:IsA("BasePart")) then
-		return false
+		return
 	end
+	session.victim = { model = model, humanoid = target, root = victimRoot, hold = nil }
+	model:SetAttribute("Held", true)
+	Movement.slow(model, spec.CaughtSlowMultiplier)
+end
 
+-- Takes the caught victim into the hands. Returns false if it got away.
+local function pullIn(attacker: Model, session: Session, victim: Victim, at: number, holdTime: number): boolean
+	local spec, model, root = session.spec, victim.model, victim.root
 	local parried = spec.Parryable and Parry.isParrying(model)
 	Damage.apply({
 		attacker = attacker,
-		target = target,
+		target = victim.humanoid,
 		amount = 0,
 		stun = holdTime,
 		parryable = spec.Parryable,
 		source = "Grab",
 	})
 	if parried or not Status.isStunned(model) then
-		return true -- used up, but nobody is held
+		return false
 	end
 
-	target.Sit = false
-	local wasAnchored = victimRoot.Anchored
-	if victimRoot:CanSetNetworkOwnership() then
-		victimRoot:SetNetworkOwner(nil)
+	victim.humanoid.Sit = false
+	local wasAnchored = root.Anchored
+	if root:CanSetNetworkOwnership() then
+		root:SetNetworkOwner(nil)
 	end
-	victimRoot.Anchored = true
-	model:SetAttribute("Held", true)
-
-	session.held = {
-		model = model,
-		humanoid = target,
-		root = victimRoot,
-		player = Players:GetPlayerFromCharacter(model),
+	root.Anchored = true
+	victim.hold = {
 		wasAnchored = wasAnchored,
-		from = victimRoot.CFrame,
+		from = root.CFrame,
 		at = at,
 		stunEnds = model:GetAttribute("StunEndsAt"),
-		struck = false,
 		marker = makeMarker(attacker, model, spec.Hold),
 		noCollide = makeNoCollide(attacker, model),
 	}
@@ -220,10 +236,9 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 
 	local length = AnimationTiming.length(spec)
 	local grabStart = AnimationTiming.at(spec, spec.Markers.GrabStart, spec.GrabStart)
-	local hitTime = AnimationTiming.at(spec, spec.Markers.HitTime, spec.HitTime)
-	local release = math.max(hitTime, AnimationTiming.at(spec, spec.Markers.Release, spec.Release))
+	local release = math.max(grabStart, AnimationTiming.at(spec, spec.Markers.Release, spec.Release))
 
-	local session: Session = { spec = spec, offset = spec.Hold.ServerOffset, held = nil }
+	local session: Session = { spec = spec, offset = spec.Hold.ServerOffset, victim = nil }
 	sessions[attacker] = session
 	Status.setBusy(attacker, true)
 	if spec.LockMovement then
@@ -232,8 +247,6 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 	local track = Animations.play(humanoid, spec.Animation, spec.PlaybackSpeed)
 
 	local startedAt = os.clock()
-	local shown = false
-	local used = false -- caught something, or was parried
 	local connection: RBXScriptConnection
 
 	local function finish(interrupted: boolean)
@@ -243,7 +256,7 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		sessions[attacker] = nil
 		connection:Disconnect()
 		Status.setBusy(attacker, false)
-		letGo(attacker, root, session, false)
+		free(attacker, root, session, false)
 		if interrupted and Animations.current(humanoid) == track then
 			Animations.stop(humanoid)
 		end
@@ -262,45 +275,38 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 			return
 		end
 		local t = os.clock() - startedAt
-		local held = session.held
-
-		if held then
-			local lost = not held.root:IsDescendantOf(workspace)
-				or held.humanoid.Health <= 0
-				or Overload.isImmune(held.model)
-			if lost or t - held.at >= spec.MaxHoldTime then
-				letGo(attacker, root, session, false)
-				return
+		local victim = session.victim
+		if not victim then
+			if t >= length then
+				finish(false)
 			end
-			local pulled = math.clamp((t - held.at) / math.max(spec.Hold.PullInTime, 0.001), 0, 1)
-			held.root.CFrame = held.from:Lerp(holdCFrame(root, session.offset), pulled)
+			return
+		end
 
-			if t >= hitTime and not held.struck then
-				held.struck = true
-				Damage.apply({
-					attacker = attacker,
-					target = held.humanoid,
-					amount = spec.Damage,
-					parryable = false, -- already caught
-					source = "Grab",
-				})
-			end
+		local hold = victim.hold
+		local lost = not victim.root:IsDescendantOf(workspace)
+			or victim.humanoid.Health <= 0
+			or Overload.isImmune(victim.model)
+		if lost or (hold and t - hold.at >= spec.MaxHoldTime) then
+			free(attacker, root, session, false)
+		elseif hold then
+			local pulled = math.clamp((t - hold.at) / math.max(spec.Hold.PullInTime, 0.001), 0, 1)
+			victim.root.CFrame = hold.from:Lerp(holdCFrame(root, session), pulled)
 			if t >= release then
-				letGo(attacker, root, session, true)
+				free(attacker, root, session, true)
 			end
-		elseif not used and t >= grabStart and t <= grabStart + spec.GrabWindow then
-			if not shown then
-				shown = true
-				HitboxDebug.show(root.CFrame * CFrame.new(0, 0, -spec.Hitbox.Offset), spec.Hitbox.Size)
+		elseif t >= grabStart then
+			local holdTime = math.clamp(release - t, 0, spec.MaxHoldTime) + 0.1
+			if not pullIn(attacker, session, victim, t, holdTime) then
+				free(attacker, root, session, false)
 			end
-			used = tryGrab(attacker, root, session, t, math.clamp(release - t, 0, spec.MaxHoldTime) + 0.1)
-		elseif t >= length then
-			finish(false)
 		end
 	end)
 
+	catch(attacker, root, session)
+
 	-- Last resort, in case an error above ever stops the normal release.
-	local latestEnd = math.max(length, grabStart + spec.GrabWindow + spec.MaxHoldTime)
+	local latestEnd = math.max(length, grabStart + spec.MaxHoldTime)
 	task.delay(latestEnd + 1, finish, false)
 end
 

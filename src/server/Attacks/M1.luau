@@ -21,7 +21,7 @@ local M1 = {}
 
 type ComboState = {
 	step: number, -- last hit done (0 = none)
-	lastHit: number, -- server time of last hit
+	lastHit: number, -- server time of last hit (with its own `Combo`: when its clip ends)
 	readyAt: number, -- server time when the next hit is allowed
 	hand: number, -- which hand this combo started with (0 or 1)
 }
@@ -39,12 +39,16 @@ end
 
 local swingRemote: RemoteEvent
 
--- One hit of a character's own combo.
-local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef)
+-- One hit of a character's own combo. Returns how long until the next click
+-- counts, and how long the clip is.
+local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef): (number, number)
 	local hit = combo.Hits[state.step]
 	local clip: any = if hit.Animation then hit else combo.Hands[(state.hand + state.step) % 2 + 1]
 	Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed)
+	local length = AnimationTiming.length(clip)
 	local delay = AnimationTiming.at(clip, clip.Marker, clip.HitTime)
+	-- Never before this hit has landed.
+	local advance = math.max(length * hit.ComboAdvanceFraction, delay)
 
 	if hit.Radius then
 		AreaAttack.schedule(char, {
@@ -54,8 +58,8 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 			Knockback = hit.Knockback,
 			Parryable = hit.Parryable,
 			Radius = hit.Radius,
-		}, delay)
-		return
+		}, math.max(0, delay - combo.SmashHitLead))
+		return advance, length
 	end
 
 	local punch = combo.Punch
@@ -70,6 +74,7 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 		Hitbox = punch.Hitbox,
 	}, delay)
 	swingRemote:FireClient(player, seq, delay)
+	return advance, length
 end
 
 local function onRequest(player: Player, seq: any)
@@ -96,6 +101,15 @@ local function onRequest(player: Player, seq: any)
 		state.hand = math.random(0, 1)
 	end
 	state.step += 1
+
+	if combo then
+		-- Paced by the clip, so it always plays out and matches the damage.
+		local advance, length = swing(player, char, humanoid, seq, state, combo)
+		state.readyAt = now + advance
+		state.lastHit = now + length
+		player:SetAttribute("M1ReadyAt", state.readyAt)
+		return
+	end
 	state.lastHit = now
 
 	local isFinisher = state.step == hitCount
@@ -103,11 +117,6 @@ local function onRequest(player: Player, seq: any)
 	local cooldownMult = (char:GetAttribute("Buff_AttackCooldown") :: number?) or 1 -- set by Buffs
 	state.readyAt = now + cooldown * cooldownMult
 	player:SetAttribute("M1ReadyAt", state.readyAt)
-
-	if combo then
-		swing(player, char, humanoid, seq, state, combo)
-		return
-	end
 
 	local hit = Config.Hits[state.step] :: any
 	Animations.play(humanoid, hit.Animation)

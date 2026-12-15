@@ -32,6 +32,10 @@ export type AnimationSet = {
 	MatchGround: boolean, -- false = every clip just plays at its own Speed
 	MinMatch: number, -- limits for the move speed / GroundSpeed multiplier
 	MaxMatch: number,
+	-- Extra playback scales on top of the above. Movement speed never changes.
+	FrenzySprintAnimScale: number, -- Run clip, while Frenzy is active
+	WalkStrafeAnimScale: number, -- strafe clips while walking
+	SprintStrafeAnimScale: number, -- strafe clips while sprinting or in Frenzy
 	SpeedSmoothing: number, -- seconds for playback to follow a change of speed
 	-- Standing still while the body turns with the camera: some strafe clip is
 	-- mixed into Idle so the feet step round.
@@ -65,6 +69,9 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		MatchGround = true,
 		MinMatch = 0.5,
 		MaxMatch = 2,
+		FrenzySprintAnimScale = 0.9,
+		WalkStrafeAnimScale = 0.65,
+		SprintStrafeAnimScale = 0.95,
 		SpeedSmoothing = 0.15,
 		TurnInPlace = {
 			Weight = 0.4,

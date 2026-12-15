@@ -137,6 +137,11 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 		local stateSpeed = humanoid.WalkSpeed
 		smoothedSpeed += (stateSpeed - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
 
+		-- Sprint and Frenzy both use Run.
+		local frenzied = char:GetAttribute("Active_Frenzy") == true
+		local sprinting = frenzied or char:GetAttribute("SprintMultiplier") ~= nil
+		local strafeScale = if sprinting then set.SprintStrafeAnimScale else set.WalkStrafeAnimScale
+
 		local fadeTime = set.FadeTime
 		local forced = char:GetAttribute("ForceAnim")
 		if typeof(forced) == "string" and gaits[forced] then
@@ -163,9 +168,6 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 			end
 
 			if moving > 0 then
-				-- Sprint and Frenzy both use Run.
-				local sprinting = char:GetAttribute("SprintMultiplier") ~= nil
-					or ((char:GetAttribute("Buff_Speed") :: number?) or 1) > 1
 				local main = if forward < 0 then "Back" elseif sprinting then "Run" else "Walk"
 				local strafe = if side < 0 then "StrafeLeft" else "StrafeRight"
 				local mainPart = math.abs(forward) * (gaits[main].clip.DiagonalBias or 1)
@@ -186,7 +188,9 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 			elseif name == "StrafeLeft" or name == "StrafeRight" then
 				speed = if turnSpeed
 					then gait.clip.Speed * turnSpeed * (gait.clip.PlaybackScale or 1)
-					else playbackSpeed(gait, smoothedSpeed * set.StrafeSpeedMultiplier)
+					else playbackSpeed(gait, smoothedSpeed * set.StrafeSpeedMultiplier) * strafeScale
+			elseif name == "Run" and frenzied then
+				speed = playbackSpeed(gait, smoothedSpeed) * set.FrenzySprintAnimScale
 			else
 				speed = playbackSpeed(gait, smoothedSpeed)
 			end

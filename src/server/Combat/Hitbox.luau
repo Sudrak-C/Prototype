@@ -6,20 +6,13 @@ local HitboxDebug = require(script.Parent.HitboxDebug)
 
 local Hitbox = {}
 
-export type Options = {
-	accept: ((model: Model) -> boolean)?, -- only these characters
-	quiet: boolean?, -- don't draw the debug box
-}
-
 -- Raw box query, excluding the attacker. Draws the box when debug is on.
-function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3, quiet: boolean?): { BasePart }
+function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3): { BasePart }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { attackerChar }
 
-	if not quiet then
-		HitboxDebug.show(cframe, size)
-	end
+	HitboxDebug.show(cframe, size)
 	return workspace:GetPartBoundsInBox(cframe, size, params)
 end
 
@@ -31,11 +24,10 @@ function Hitbox.closestInFront(
 	size: Vector3,
 	offset: number,
 	maxRange: number,
-	options: Options?
+	accept: ((model: Model) -> boolean)? -- only these characters
 ): Humanoid?
-	local accept = options and options.accept
 	local boxCFrame = rootPart.CFrame * CFrame.new(0, 0, -offset)
-	local parts = Hitbox.query(attackerChar, boxCFrame, size, options and options.quiet)
+	local parts = Hitbox.query(attackerChar, boxCFrame, size)
 
 	local best: Humanoid? = nil
 	local bestDist = math.huge

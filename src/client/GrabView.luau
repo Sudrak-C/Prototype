@@ -67,6 +67,8 @@ local function update()
 		local point = (left + right) / 2
 			- look * nudge
 			+ attackerRoot.CFrame:VectorToWorldSpace(marker:GetAttribute("Offset") :: Vector3)
+		local ahead = (point - attackerRoot.Position):Dot(look)
+		point += look * math.max(0, (marker:GetAttribute("MinForward") :: number) - ahead)
 		local pullIn = math.max(marker:GetAttribute("PullInTime") :: number, 0.001)
 		local pulled = math.clamp((os.clock() - view.at) / pullIn, 0, 1)
 		root.CFrame = view.from:Lerp(CFrame.lookAlong(point, -look), pulled)

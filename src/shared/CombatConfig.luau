@@ -28,8 +28,8 @@ local CombatConfig = {
 		MaxForce = 1e6,
 	},
 
-	-- Left-click combo. Characters can have their own hits (`Combo`), but
-	-- always use these cooldowns. One entry per hit; the last entry is the finisher.
+	-- Left-click combo. Characters can have their own (`Combo`), which is
+	-- paced by its clips and only shares ComboResetTime. One entry per hit; the last entry is the finisher.
 	-- Stun: seconds. Knockback: studs/second (0 = none).
 	-- Animation: "rbxassetid://123" or "" for none.
 	M1 = {
@@ -41,7 +41,7 @@ local CombatConfig = {
 		},
 		HitCooldown = 0.35, -- seconds between hits 1-2-3-4
 		FinisherCooldown = 1.2, -- seconds after the last hit before M1 works again
-		ComboResetTime = 1.0, -- if the next click comes later than this after a hit, restart at hit 1
+		ComboResetTime = 1.0, -- if the next click comes later than this after a hit (or after its clip, with `Combo`), restart at hit 1
 		Range = 6, -- max studs between attacker and target root parts
 		MaxTargets = 1,
 		Parryable = true,
