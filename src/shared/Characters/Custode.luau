@@ -5,7 +5,7 @@
 
 local Types = require(script.Parent.Parent.CombatTypes)
 
-local SWING = "rbxassetid://80530870861164" -- scythe swing, 1.03 s
+local SWING = "rbxassetid://135449902880341" -- scythe swing, 1.03 s
 
 local Custode: Types.CharacterDef = {
 	Id = "custode",
