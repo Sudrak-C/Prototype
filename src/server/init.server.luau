@@ -3,6 +3,8 @@
 
 require(script.Commands).init()
 require(script.Combat.HitboxDebug).init()
+require(script.Combat.PositionHistory).init()
+require(script.Combat.AimCheck).init()
 require(script.Combat.Melee).init()
 require(script.Combat.Parry).init()
 require(script.Combat.Grab).init()

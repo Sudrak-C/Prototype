@@ -4,7 +4,8 @@
 --   Locked (Ctrl, or the button on phones): mouse held in the centre; the body
 --   faces the camera. Paused while a menu, chat or text box is open.
 -- In free mode attacks go where the body faces, unless FaceCameraOnM1 or
--- FaceCameraOnAbility is on in CameraConfig.
+-- FaceCameraOnAbility is on in CameraConfig. A click can also turn the body to
+-- its target for a moment (turnTo).
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
 local GuiService = game:GetService("GuiService")
@@ -16,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
+local Types = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatTypes"))
 
 type Body = {
 	humanoid: Humanoid,
@@ -40,12 +42,23 @@ local yaw: number? = nil -- smoothed body yaw while held to the camera
 local yawVelocity = 0 -- radians/s, left = +
 local offset, offsetVelocity = Vector3.zero, Vector3.zero -- smoothed, camera space
 local attackUntil = 0
+-- Turning to a target, in free mode.
+local aimTurn: {
+	target: BasePart,
+	from: number, -- yaw it started at
+	difference: number, -- how far round the target is from there
+	startedAt: number,
+	turnTime: number,
+	endsAt: number,
+	maxAngle: number,
+}? = nil
 local openMenus: { [string]: boolean } = {}
 
 local crosshair: ImageLabel
 local button: TextButton
 
-local function cameraLook(): Vector3?
+-- The camera's direction, flat.
+function CameraLock.cameraLook(): Vector3?
 	local camera = workspace.CurrentCamera
 	local look = if camera then camera.CFrame.LookVector * FLAT else Vector3.zero
 	return if look.Magnitude > 0.01 then look.Unit else nil
@@ -96,10 +109,11 @@ end
 -- body already follows the camera.
 function CameraLock.faceCamera(seconds: number?)
 	local b = body
-	local look = cameraLook()
+	local look = CameraLock.cameraLook()
 	if not (b and look) or not canTurn(b) or CameraLock.isFacingCamera() then
 		return
 	end
+	aimTurn = nil
 	attackUntil = math.max(attackUntil, os.clock() + math.max(Config.AttackFaceTime, seconds or 0))
 	b.align.CFrame = CFrame.lookAlong(Vector3.zero, look)
 	b.root.CFrame = CFrame.lookAlong(b.root.Position, look)
@@ -109,14 +123,64 @@ local function yawOf(look: Vector3): number
 	return math.atan2(-look.X, -look.Z)
 end
 
+-- The same angle, as the shortest way round.
+local function wrap(angle: number): number
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- Free mode: turns the body smoothly to `target` and keeps it facing there
+-- until `holdTime` is over. Never moves the camera or enters lock mode.
+function CameraLock.turnTo(target: BasePart, config: Types.AimDef, holdTime: number)
+	local b = body
+	if not b or not canTurn(b) or CameraLock.isFacingCamera() then
+		return
+	end
+	local from = yawOf(b.root.CFrame.LookVector)
+	local now = os.clock()
+	aimTurn = {
+		target = target,
+		from = from,
+		difference = wrap(yawOf(target.Position - b.root.Position) - from),
+		startedAt = now,
+		turnTime = math.max(config.AimTurnTime, 0.001),
+		endsAt = now + math.max(config.AimTurnTime, holdTime),
+		maxAngle = math.rad(config.AimTurnMaxAngle),
+	}
+end
+
+-- Returns false when there's no target to turn to (any more).
+local function followTarget(b: Body): boolean
+	local turn = aimTurn
+	if not turn then
+		return false
+	end
+	local now = os.clock()
+	local char = b.root.Parent
+	local grabbing = char ~= nil and char:GetAttribute("Busy") == true
+	if now >= turn.endsAt or grabbing or not turn.target:IsDescendantOf(workspace) then
+		aimTurn = nil
+		return false
+	end
+	local offset = (turn.target.Position - b.root.Position) * FLAT
+	if offset.Magnitude > 0.01 then
+		-- Keep going the same way round if it passes behind.
+		turn.difference += wrap(yawOf(offset) - turn.from - turn.difference)
+	end
+	local t = math.clamp((now - turn.startedAt) / turn.turnTime, 0, 1)
+	local angle = math.clamp(turn.difference, -turn.maxAngle, turn.maxAngle) * t * t * (3 - 2 * t)
+	b.align.Responsiveness = 200 -- the line above does the smoothing
+	b.align.CFrame = CFrame.Angles(0, turn.from + angle, 0)
+	return true
+end
+
 -- Held to the camera: follow its yaw on a spring.
 local function followCamera(b: Body, dt: number)
-	local look = cameraLook()
+	local look = CameraLock.cameraLook()
 	if not look then
 		return
 	end
 	local from = yaw or yawOf(b.root.CFrame.LookVector)
-	local difference = (yawOf(look) - from + math.pi) % (2 * math.pi) - math.pi -- shortest way
+	local difference = wrap(yawOf(look) - from)
 	local value, velocity = TweenService:SmoothDamp(
 		from,
 		from + difference,
@@ -139,17 +203,22 @@ local function updateBody(b: Body, dt: number)
 	b.align.Enabled = turning
 
 	if turning and CameraLock.isFacingCamera() then
+		aimTurn = nil
 		followCamera(b, dt)
 		return
 	end
 	yaw, yawVelocity = nil, 0
 	if not turning then
+		aimTurn = nil
+		return
+	end
+	if followTarget(b) then
 		return
 	end
 
 	local direction: Vector3?
 	if os.clock() < attackUntil then
-		direction = cameraLook()
+		direction = CameraLock.cameraLook()
 	else
 		local move = b.humanoid.MoveDirection * FLAT
 		direction = if move.Magnitude > 0.01 then move.Unit else nil -- idle: stay as it is
@@ -193,7 +262,7 @@ local function updateOffset(b: Body, dt: number)
 	end
 	-- CameraOffset is relative to the body. Convert, so the camera doesn't
 	-- swing while the body is still turning.
-	local look = cameraLook()
+	local look = CameraLock.cameraLook()
 	local world = if look then CFrame.lookAlong(Vector3.zero, look) * offset else offset
 	b.humanoid.CameraOffset = b.baseOffset + b.root.CFrame:VectorToObjectSpace(world)
 end
@@ -243,6 +312,7 @@ end
 local function onCharacter(char: Model)
 	body = nil
 	attackUntil = 0
+	aimTurn = nil
 	yaw, yawVelocity = nil, 0
 	offset, offsetVelocity = Vector3.zero, Vector3.zero
 	local humanoid = char:WaitForChild("Humanoid", 10)

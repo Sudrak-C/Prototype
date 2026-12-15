@@ -3,8 +3,12 @@
 -- through Damage.apply. Cancelled if the attacker dies, is stunned or
 -- starts a grab first.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Targets = require(ReplicatedStorage.Shared.Targets)
 local Damage = require(script.Parent.Damage)
 local Hitbox = require(script.Parent.Hitbox)
+local HitboxDebug = require(script.Parent.HitboxDebug)
 local Status = require(script.Parent.Status)
 
 export type AreaDef = {
@@ -28,7 +32,13 @@ function AreaAttack.schedule(attacker: Model, attack: AreaDef, delay: number)
 		if humanoid.Health <= 0 or Status.isStunned(attacker) or Status.isBusy(attacker) then
 			return
 		end
-		for _, target in Hitbox.inRadius(attacker, root.Position, attack.Radius) do
+		local targets = Hitbox.inRadius(attacker, root.Position, attack.Radius)
+		if #targets == 0 then
+			HitboxDebug.log(
+				`[{attack.Id}] {attacker.Name}'s area hit got nobody; {Targets.describeNearest(attacker, root.CFrame)}`
+			)
+		end
+		for _, target in targets do
 			Damage.apply({
 				attacker = attacker,
 				target = target,

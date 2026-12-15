@@ -43,15 +43,24 @@ function LocalState.character(): (Model?, Humanoid?, BasePart?)
 	return char, humanoid, root
 end
 
--- Alive, animations loaded, not stunned and not in the middle of a grab. The
--- server checks again; this only avoids sending requests that would be refused.
-function LocalState.canAct(): boolean
+-- Why you can't attack or parry right now, or nil if you can. The server checks
+-- again; this only avoids sending requests that would be refused.
+function LocalState.blockedBy(): string?
 	local char = LocalState.character()
-	return char ~= nil
-		and char:GetAttribute("Stunned") ~= true
-		and char:GetAttribute("Busy") ~= true
-		and char:GetAttribute("AnimationsReady") == true
-		and AnimationPreload.isReady()
+	if not char then
+		return "no living character"
+	elseif char:GetAttribute("Stunned") == true then
+		return "stunned"
+	elseif char:GetAttribute("Busy") == true then
+		return "in the middle of a grab"
+	elseif char:GetAttribute("AnimationsReady") ~= true or not AnimationPreload.isReady() then
+		return "animations are still loading"
+	end
+	return nil
+end
+
+function LocalState.canAct(): boolean
+	return LocalState.blockedBy() == nil
 end
 
 return LocalState

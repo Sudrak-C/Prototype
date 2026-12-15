@@ -108,7 +108,7 @@ function AbilityInput.init()
 					if CameraConfig.FaceCameraOnAbility then
 						CameraLock.faceCamera(attack.Hitbox.ActiveTime)
 					end
-					ClientHitbox.run(seq, attack.Hitbox, attack.MaxTargets)
+					ClientHitbox.run(seq, attack.Hitbox, attack.MaxTargets, attack.Cone)
 				end,
 				leap = makeLeap(root, humanoid),
 			}

@@ -10,10 +10,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).M1
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local Targets = require(ReplicatedStorage.Shared.Targets)
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Animations = require(script.Parent.Parent.Combat.Animations)
 local AnimationTiming = require(script.Parent.Parent.Combat.AnimationTiming)
+local AimCheck = require(script.Parent.Parent.Combat.AimCheck)
 local AreaAttack = require(script.Parent.Parent.Combat.AreaAttack)
+local HitboxDebug = require(script.Parent.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Parent.Combat.Melee)
 local Status = require(script.Parent.Parent.Combat.Status)
 
@@ -41,7 +44,7 @@ local swingRemote: RemoteEvent
 
 -- One hit of a character's own combo, `speed` times as fast as normal. Returns
 -- how long until the next click counts, and how long the clip is.
-local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef, speed: number): (number, number)
+local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef, speed: number, aim: Types.AimState?): (number, number)
 	local hit = combo.Hits[state.step]
 	local handIndex = (state.hand + state.step) % 2 + 1
 	local hand = combo.Hands[handIndex]
@@ -80,24 +83,30 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 		Range = hand.Range,
 		MaxTargets = punch.MaxTargets,
 		Hitbox = hand.Hitbox,
-	}, delay)
+		Cone = punch.Cone,
+	}, delay, aim)
 	swingRemote:FireClient(player, seq, delay, handIndex)
 	return advance, length
 end
 
-local function onRequest(player: Player, seq: any)
+-- `look` is the camera's direction at the click, in free camera only.
+local function onRequest(player: Player, seq: any, look: any)
 	if typeof(seq) ~= "number" then
 		return
 	end
 	local state = getState(player)
 	local now = workspace:GetServerTimeNow()
-	if now < state.readyAt then
+	if now < state.readyAt - Config.ReadyTolerance then
+		HitboxDebug.log(
+			string.format("[M1] server refused %s's click: %.2f s too early", player.Name, state.readyAt - now)
+		)
 		return
 	end
 
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
 	if not (char and humanoid) or humanoid.Health <= 0 or not Status.canAct(char) then
+		HitboxDebug.log(`[M1] server refused {player.Name}'s click: dead, stunned, grabbing or still loading`)
 		return
 	end
 
@@ -114,8 +123,15 @@ local function onRequest(player: Player, seq: any)
 	local resetTime = Config.ComboResetTime / attackSpeed
 
 	if combo then
+		local aim: Types.AimState? = nil
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local direction = AimCheck.accept(player, look)
+		if combo.Aim and direction and root and root:IsA("BasePart") then
+			aim = { look = direction, config = combo.Aim, target = nil }
+			Targets.aimed(char, root.Position, aim) -- keeps who was aimed at now
+		end
 		-- Paced by the clip, so it always plays out and matches the damage.
-		local advance, length = swing(player, char, humanoid, seq, state, combo, attackSpeed)
+		local advance, length = swing(player, char, humanoid, seq, state, combo, attackSpeed, aim)
 		state.readyAt = now + advance
 		state.expiresAt = now + length + resetTime
 		player:SetAttribute("M1ReadyAt", state.readyAt)

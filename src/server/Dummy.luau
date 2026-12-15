@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
+local Targets = require(ReplicatedStorage.Shared.Targets)
 local Overload = require(script.Parent.Combat.Overload)
 local Commands = require(script.Parent.Commands)
 local Overhead = require(script.Parent.Overhead)
@@ -36,6 +37,7 @@ local function setup(dummy: Model)
 	end
 	current = dummy
 	dummy:SetAttribute("Role", Config.Role)
+	Targets.add(dummy)
 	applyMode(dummy)
 	Overhead.attach(dummy)
 

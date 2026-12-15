@@ -8,10 +8,22 @@ local CombatConfig = {
 		EarlyTolerance = 0.1, -- seconds a hit may arrive before its delayed hitbox opens
 		-- Extra studs allowed over an attack's Range, because the server sees
 		-- both bodies a moment later than the attacker does.
-		DistanceTolerance = 6,
-		MinFacingDot = -0.2, -- target must be roughly in front (1 = straight ahead, 0 = side)
-		FacingCheckMinDistance = 5, -- skip the facing check when closer than this
+		DistanceTolerance = 9,
+		FacingCheckMinDistance = 7, -- skip the facing check when closer than this
+		FacingAngleTolerance = 15, -- attacks with a cone: degrees allowed outside it
+		MinFacingDot = -0.2, -- other attacks: 1 = straight ahead, 0 = side
+		-- Seconds. A hit also counts if the target was in reach this recently.
+		-- Used by attacks with a cone, area attacks (Smash) and grabs (Headbutt).
+		HitLatencyForgiveness = 0.15,
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
+	},
+
+	-- The camera direction sent with a click may differ this much from the last
+	-- one the server was told. Beyond that it's pulled back, never refused.
+	AimCheck = {
+		MaxDifference = 120, -- degrees
+		ReportInterval = 0.1, -- seconds between reports
+		ReportMinChange = 5, -- degrees; smaller camera moves aren't reported
 	},
 
 	-- A new body's attack clips are loaded and tried out invisibly before it
@@ -50,6 +62,9 @@ local CombatConfig = {
 		},
 		HitCooldown = 0.35, -- seconds between hits 1-2-3-4
 		FinisherCooldown = 1.2, -- seconds after the last hit before M1 works again
+		-- Seconds a click that came too early is kept and then used. 0 = off.
+		ClickBuffer = 0.3,
+		ReadyTolerance = 0.1, -- seconds early the server still accepts a click
 		ComboResetTime = 1.0, -- if the next click comes later than this after a hit (or after its clip, with `Combo`), restart at hit 1
 		Range = 6, -- max studs between attacker and target root parts
 		MaxTargets = 1,

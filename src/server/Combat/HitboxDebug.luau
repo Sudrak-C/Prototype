@@ -33,6 +33,13 @@ function HitboxDebug.showSphere(center: Vector3, radius: number)
 	end
 end
 
+-- Prints while /hitboxes is on.
+function HitboxDebug.log(text: string)
+	if isEnabled() then
+		print(text)
+	end
+end
+
 function HitboxDebug.init()
 	ReplicatedStorage:SetAttribute("HitboxDebug", false)
 	Commands.register(Config.Commands.Hitboxes, function(player)

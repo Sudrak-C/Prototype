@@ -92,8 +92,9 @@ local WendigoConfig = {
 	-- combo restarts if no click comes within CombatConfig.M1.ComboResetTime
 	-- after the clip ends. For a faster combo, raise PlaybackSpeed.
 	--
-	-- Each hand has its own hitbox: a box straight in front of the body that
-	-- follows it from HitTime for ActiveTime seconds.
+	-- A punch hits whoever is in its hand's Hitbox or in Punch.Cone, closest
+	-- first, from HitTime for ActiveTime seconds. Both follow the body and
+	-- point at the aimed target (see Aim), or else where the body faces.
 	--   Size    width, height, depth in studs
 	--   Offset  studs from the body's centre to the box's centre, forwards
 	--   Height  the same, upwards (the body's centre is 5 studs off the floor)
@@ -112,7 +113,7 @@ local WendigoConfig = {
 				HitTime = 0.38,
 				Marker = "Hit",
 				Range = 9,
-				Hitbox = { Size = Vector3.new(5, 7, 5.5), Offset = 4.5, Height = 0.5, ActiveTime = 0.12 },
+				Hitbox = { Size = Vector3.new(8, 8, 7), Offset = 5, Height = 0.5, ActiveTime = 0.12 },
 			},
 			{ -- right
 				Animation = "rbxassetid://91842988172634",
@@ -123,12 +124,27 @@ local WendigoConfig = {
 				HitTime = 0.38,
 				Marker = "Hit",
 				Range = 9,
-				Hitbox = { Size = Vector3.new(5, 7, 5.5), Offset = 4.5, Height = 0.5, ActiveTime = 0.12 },
+				Hitbox = { Size = Vector3.new(8, 8, 7), Offset = 5, Height = 0.5, ActiveTime = 0.12 },
 			},
 		},
 		Punch = {
 			MaxTargets = 1,
 			Parryable = true,
+			-- Radius and Height in studs from the body's centre to the target's;
+			-- Angle is the whole slice, in degrees.
+			Cone = { Radius = 9, Angle = 140, Height = 5 },
+		},
+		-- Free camera only. A click picks the best target near where the camera
+		-- looks; the body turns to it and the hit goes its way.
+		Aim = {
+			AimAssistAngle = 70, -- degrees to each side of the camera direction
+			AimAssistRange = 14, -- studs
+			AimTurnTime = 0.1, -- seconds to turn to the target
+			AimTurnMaxAngle = 120, -- degrees; turns at most this far
+			-- Seconds from the click the body keeps facing it, so the fist goes
+			-- the right way while you walk. Covers the hit (0.84 s) plus network
+			-- delay; shorter in Frenzy. 0.1 (= AimTurnTime) lets go at once.
+			AimHoldTime = 1,
 		},
 		Hits = {
 			{ Damage = 8, Stun = 0.4, Knockback = 0, ComboAdvanceFraction = 0.7 },

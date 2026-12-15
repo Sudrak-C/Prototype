@@ -2,7 +2,12 @@
 -- Server-run hitbox queries: NPC attacks, grabs and area attacks.
 -- Player melee runs its hitbox on the client instead (see Melee.lua).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local HitShape = require(ReplicatedStorage.Shared.HitShape)
+local Targets = require(ReplicatedStorage.Shared.Targets)
 local HitboxDebug = require(script.Parent.HitboxDebug)
+local PositionHistory = require(script.Parent.PositionHistory)
 
 local Hitbox = {}
 
@@ -17,14 +22,16 @@ function Hitbox.query(attackerChar: Model, cframe: CFrame, size: Vector3): { Bas
 end
 
 -- Closest living humanoid (not the attacker) inside a box in front of
--- rootPart, within maxRange studs.
+-- rootPart, within maxRange studs. With `forgiving`, being there within the
+-- last HitLatencyForgiveness seconds is enough.
 function Hitbox.closestInFront(
 	attackerChar: Model,
 	rootPart: BasePart,
 	size: Vector3,
 	offset: number,
 	maxRange: number,
-	accept: ((model: Model) -> boolean)? -- only these characters
+	accept: ((model: Model) -> boolean)?, -- only these characters
+	forgiving: boolean?
 ): Humanoid?
 	local boxCFrame = rootPart.CFrame * CFrame.new(0, 0, -offset)
 	local parts = Hitbox.query(attackerChar, boxCFrame, size)
@@ -48,10 +55,29 @@ function Hitbox.closestInFront(
 		end
 	end
 
+	if forgiving then
+		for _, target in Targets.list(attackerChar) do
+			if accept and not accept(target.model) then
+				continue
+			end
+			for _, position in PositionHistory.of(target.model, target.root) do
+				local dist = (position - rootPart.Position).Magnitude
+				if
+					dist <= maxRange
+					and dist < bestDist
+					and HitShape.inBox(boxCFrame, size, position, target.root.Size / 2)
+				then
+					best, bestDist = target.humanoid, dist
+				end
+			end
+		end
+	end
+
 	return best
 end
 
--- Every living humanoid (not the attacker) within radius of center.
+-- Every living humanoid (not the attacker) within radius of center, now or
+-- within the last HitLatencyForgiveness seconds.
 function Hitbox.inRadius(attackerChar: Model, center: Vector3, radius: number): { Humanoid }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -67,6 +93,17 @@ function Hitbox.inRadius(attackerChar: Model, center: Vector3, radius: number): 
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			if humanoid and humanoid.Health > 0 then
 				table.insert(found, humanoid)
+			end
+		end
+	end
+	for _, target in Targets.list(attackerChar) do
+		if seen[target.model] then
+			continue
+		end
+		for _, position in PositionHistory.of(target.model, target.root) do
+			if (position - center).Magnitude <= radius then
+				table.insert(found, target.humanoid)
+				break
 			end
 		end
 	end

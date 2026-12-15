@@ -16,6 +16,25 @@ export type HitboxDef = {
 	ActiveTime: number, -- seconds the box follows the attacker
 }
 
+-- A wide slice in front of the attacker, measured to the target's root part.
+export type ConeDef = {
+	Radius: number, -- studs
+	Angle: number, -- degrees, the whole slice
+	Height: number, -- studs up and down
+}
+
+-- Aim assist for clicks in free camera. WendigoConfig.Combo.Aim explains it.
+export type AimDef = {
+	AimAssistAngle: number,
+	AimAssistRange: number,
+	AimTurnTime: number,
+	AimTurnMaxAngle: number,
+	AimHoldTime: number,
+}
+
+-- One click's aim: the camera's flat direction, and who that picked.
+export type AimState = { look: Vector3, config: AimDef, target: Model? }
+
 export type AttackDef = {
 	Id: string,
 	Damage: number,
@@ -25,6 +44,7 @@ export type AttackDef = {
 	Range: number, -- max root-to-root distance (server check)
 	MaxTargets: number?, -- default 1
 	Hitbox: HitboxDef,
+	Cone: ConeDef?, -- hits this too, and the server tests both itself
 }
 
 -- Where a grabbed character is held.
@@ -74,7 +94,8 @@ export type ComboDef = {
 	-- Hits without their own Animation alternate between these two clips,
 	-- starting with a random one.
 	Hands: { ClipDef & { HitTime: number, Marker: string, Range: number, Hitbox: HitboxDef } },
-	Punch: { MaxTargets: number, Parryable: boolean }, -- both hands
+	Punch: { MaxTargets: number, Parryable: boolean, Cone: ConeDef }, -- both hands
+	Aim: AimDef?, -- nil = hits always go where the body faces
 	Hits: {
 		{
 			Damage: number,

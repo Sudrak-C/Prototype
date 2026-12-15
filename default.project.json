@@ -11,6 +11,7 @@
         "$className": "Folder",
         "M1Request": { "$className": "RemoteEvent" },
         "M1Swing": { "$className": "RemoteEvent" },
+        "CameraLook": { "$className": "RemoteEvent" },
         "GrabHold": { "$className": "RemoteEvent" },
         "HitReport": { "$className": "RemoteEvent" },
         "ParryRequest": { "$className": "RemoteEvent" },

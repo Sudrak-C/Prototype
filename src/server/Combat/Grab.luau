@@ -20,12 +20,15 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Config = require(ReplicatedStorage.Shared.CombatConfig).Grab
+local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
+local Config = CombatConfig.Grab
+local Targets = require(ReplicatedStorage.Shared.Targets)
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Animations = require(script.Parent.Animations)
 local AnimationTiming = require(script.Parent.AnimationTiming)
 local Damage = require(script.Parent.Damage)
 local Hitbox = require(script.Parent.Hitbox)
+local HitboxDebug = require(script.Parent.HitboxDebug)
 local Movement = require(script.Parent.Movement)
 local Overload = require(script.Parent.Overload)
 local Parry = require(script.Parent.Parry)
@@ -185,14 +188,16 @@ end
 local function catch(attacker: Model, root: BasePart, session: Session)
 	local spec = session.spec
 	local hitbox = spec.Hitbox
-	local target = Hitbox.closestInFront(attacker, root, hitbox.Size, hitbox.Offset, spec.Range, function(model)
+	local range = spec.Range + CombatConfig.Melee.DistanceTolerance
+	local target = Hitbox.closestInFront(attacker, root, hitbox.Size, hitbox.Offset, range, function(model)
 		return spec.TargetRoles[model:GetAttribute("Role") :: any] == true
 			and model:GetAttribute("Held") ~= true
 			and not Overload.isImmune(model)
-	end)
+	end, true)
 	local model = target and target.Parent
 	local victimRoot = model and model:FindFirstChild("HumanoidRootPart")
 	if not (target and model and model:IsA("Model") and victimRoot and victimRoot:IsA("BasePart")) then
+		HitboxDebug.log(`[Grab] {attacker.Name} caught nobody; {Targets.describeNearest(attacker, root.CFrame)}`)
 		return
 	end
 	session.victim = { model = model, humanoid = target, root = victimRoot, hold = nil }
