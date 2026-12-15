@@ -2,6 +2,7 @@
 -- Wendigo (Hunter). Hunters get Overload automatically.
 -- E Frenzy: speed boost. Q and R (ultimate) are not designed yet.
 
+local AnimationConfig = require(script.Parent.Parent.AnimationConfig)
 local Types = require(script.Parent.Parent.CombatTypes)
 
 local Wendigo: Types.CharacterDef = {
@@ -30,6 +31,7 @@ local Wendigo: Types.CharacterDef = {
 	Sprint = {
 		MaxStamina = 140,
 		RegenPerSecond = 10,
+		SpeedMultiplier = AnimationConfig.Wendigo.SprintMultiplier,
 	},
 
 	Abilities = {

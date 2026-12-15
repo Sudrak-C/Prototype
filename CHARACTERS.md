@@ -24,7 +24,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 - The model lives in Studio at `ServerStorage.Rigs.<Model>`. It isn't in this repo, and Rojo is set to leave that folder's contents alone.
 - It needs a `HumanoidRootPart` (pivot on the floor) holding a weld named `MeshOffset` to the mesh. Mixamo rigs also keep their `AlignMixamoAnimations` script.
-- Animation ids and settings are in `src/shared/AnimationConfig.luau`.
+- Animation ids, sprint and strafe speeds, and playback settings are in `src/shared/AnimationConfig.luau`.
 - Dev command: `/anim idle | walk | run | strafel | strafer | back | off`.
 
 ## Ability fields
