@@ -33,6 +33,7 @@ local Wendigo: Types.CharacterDef = {
 
 	Sprint = Config.Sprint,
 	Combo = Config.Combo,
+	ParryAnimation = Config.Parry,
 
 	Abilities = {
 		Q = {
@@ -70,6 +71,7 @@ local Wendigo: Types.CharacterDef = {
 		Config.Combo.Hands[2].Animation,
 		Config.Combo.Hits[4].Animation :: string,
 		Config.Scream.Animation,
+		Config.Parry.Animation,
 	},
 }
 

@@ -50,11 +50,19 @@ export type GrabDef = ClipDef & {
 	GrabStart: number,
 	Release: number,
 	CaughtSlowMultiplier: number,
+	HeadbuttRecovery: number,
 	Markers: { GrabStart: string, Release: string },
 	MaxHoldTime: number,
 	Range: number,
 	Hitbox: { Size: Vector3, Offset: number },
 	Hold: HoldDef,
+}
+
+-- Played when the character parries. WendigoConfig.Parry explains the fields.
+export type ParryClip = ClipDef & {
+	ParryFadeIn: number,
+	ParryFadeOut: number,
+	ParryStartOffset: number,
 }
 
 -- A character's own left-click combo, instead of CombatConfig.M1.Hits.
@@ -151,7 +159,8 @@ export type CharacterDef = {
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
 	Combo: ComboDef?, -- nil = the shared combo in CombatConfig.M1
 	OnOverload: ((ctx: OverloadContext) -> ())?, -- runs when it enters Overload
-	Preload: { string }?, -- animation ids whose length and markers are needed
+	ParryAnimation: ParryClip?, -- nil = no animation
+	Preload: { string }?, -- every attack, parry and Overload animation it uses
 	Rig: RigDef?, -- nil = the player's own avatar
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).
 	Sprint: {

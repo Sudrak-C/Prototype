@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterRegistry"))
 
+local AnimationPreload = require(script.Parent.AnimationPreload)
+
 local LocalState = {}
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.
@@ -41,11 +43,15 @@ function LocalState.character(): (Model?, Humanoid?, BasePart?)
 	return char, humanoid, root
 end
 
--- Alive, not stunned and not in the middle of a grab. The server checks again; this only avoids
--- sending requests that would be refused.
+-- Alive, animations loaded, not stunned and not in the middle of a grab. The
+-- server checks again; this only avoids sending requests that would be refused.
 function LocalState.canAct(): boolean
 	local char = LocalState.character()
-	return char ~= nil and char:GetAttribute("Stunned") ~= true and char:GetAttribute("Busy") ~= true
+	return char ~= nil
+		and char:GetAttribute("Stunned") ~= true
+		and char:GetAttribute("Busy") ~= true
+		and char:GetAttribute("AnimationsReady") == true
+		and AnimationPreload.isReady()
 end
 
 return LocalState

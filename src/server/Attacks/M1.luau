@@ -89,7 +89,7 @@ local function onRequest(player: Player, seq: any)
 
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) or Status.isBusy(char) then
+	if not (char and humanoid) or humanoid.Health <= 0 or not Status.canAct(char) then
 		return
 	end
 

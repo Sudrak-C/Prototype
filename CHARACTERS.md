@@ -24,7 +24,8 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 - `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack. The next hit is allowed once the current clip reaches its `ComboAdvanceFraction`.
 - `OnOverload(ctx)`: runs on the server when it enters Overload. Use `ctx.playAnimation(clip)` and `ctx.lockMovement(seconds)`.
-- `Preload`: list every animation whose hit timing matters. In Studio the server prints each one's length and event markers on start.
+- `ParryAnimation`: played on F (`CombatTypes.ParryClip`).
+- `Preload`: list every attack, parry and Overload animation. They're loaded before the character can act, so first uses don't hitch. In Studio the server prints each one's length and event markers on start.
 - An ability with a `Vignette` table darkens the user's own screen while its buff runs. The buff id must be the ability's `Name`.
 
 ## Custom bodies

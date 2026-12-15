@@ -36,7 +36,7 @@ local function onRequest(player: Player, key: any, seq: any)
 	if not (char and humanoid and root and root:IsA("BasePart")) or humanoid.Health <= 0 then
 		return
 	end
-	if Status.isStunned(char) or Status.isBusy(char) then
+	if not Status.canAct(char) then
 		return
 	end
 

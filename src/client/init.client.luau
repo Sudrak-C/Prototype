@@ -1,6 +1,7 @@
 --!strict
 -- Client entry point: starts each input and UI system.
 
+require(script.AnimationPreload).init()
 require(script.Hud).init()
 require(script.CameraLock).init()
 require(script.MoveInput).init()

@@ -126,6 +126,9 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 			end
 			ready = true
 			for _, gait in gaits do
+				-- Again, because loading can overwrite these.
+				gait.track.Priority = gait.clip.Priority
+				gait.track.Looped = gait.clip.Looped
 				leaveStart(gait)
 			end
 		end

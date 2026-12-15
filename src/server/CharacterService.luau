@@ -35,6 +35,7 @@ local function apply(player: Player, char: Model)
 		return
 	end
 
+	char:SetAttribute("AnimationsReady", nil)
 	Buffs.clear(char)
 	humanoid.MaxHealth = def.Stats.MaxHealth
 	humanoid.Health = def.Stats.MaxHealth
@@ -47,6 +48,12 @@ local function apply(player: Player, char: Model)
 
 	for _, key in ABILITY_KEYS do
 		player:SetAttribute("CD_" .. key, nil)
+	end
+
+	-- No attacks or parry until its animations have loaded.
+	Animations.prepare(humanoid, def.Preload or {})
+	if char:GetAttribute("CharacterId") == def.Id then -- not switched meanwhile
+		char:SetAttribute("AnimationsReady", true)
 	end
 end
 

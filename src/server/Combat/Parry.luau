@@ -7,6 +7,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Parry
+local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local Animations = require(script.Parent.Animations)
 local Status = require(script.Parent.Status)
 
 local Parry = {}
@@ -20,7 +22,7 @@ end
 local function onRequest(player: Player)
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) or Status.isBusy(char) then
+	if not (char and humanoid) or humanoid.Health <= 0 or not Status.canAct(char) then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
@@ -29,6 +31,15 @@ local function onRequest(player: Player)
 	end
 
 	activeUntil[char] = now + Config.Window
+
+	local clip = Registry.get(player:GetAttribute("Character")).ParryAnimation
+	if clip then
+		Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed, {
+			fadeIn = clip.ParryFadeIn,
+			fadeOut = clip.ParryFadeOut,
+			startOffset = clip.ParryStartOffset,
+		})
+	end
 	if player:GetAttribute("NoCooldowns") ~= true then -- /nocooldowns
 		player:SetAttribute("CD_F", now + Config.Cooldown)
 	end

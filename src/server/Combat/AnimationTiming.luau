@@ -1,7 +1,7 @@
 --!strict
--- Lengths and event markers of animation clips, read once from the asset.
--- Until a clip has loaded (or if it can't be read) the caller's own fallback
--- length and fraction are used, so nothing here ever waits.
+-- Lengths and event markers of animation clips, the one source for all attack
+-- timing (clients are told the result). Animations.prepare loads them before a
+-- character can attack; the config's FallbackLength is only a last resort.
 
 local AnimationClipProvider = game:GetService("AnimationClipProvider")
 local RunService = game:GetService("RunService")
@@ -14,6 +14,7 @@ export type ClipDef = { Animation: string, PlaybackSpeed: number, FallbackLength
 local AnimationTiming = {}
 
 local infos: { [string]: Info } = {}
+local attempts: { [string]: "loading" | "done" } = {}
 
 local function read(clip: Instance): Info
 	local info: Info = { length = 0, markers = {} }
@@ -40,15 +41,33 @@ local function read(clip: Instance): Info
 	return info
 end
 
+-- True once preload has finished with this clip, even if it failed.
+function AnimationTiming.isSettled(id: string): boolean
+	return attempts[id] == "done"
+end
+
+-- The length of the loaded track, which wins over the one read from the asset.
+function AnimationTiming.setLength(id: string, length: number)
+	local info = infos[id]
+	if info then
+		info.length = length
+	else
+		infos[id] = { length = length, markers = {} }
+	end
+end
+
+-- Yields.
 function AnimationTiming.preload(id: string)
-	if id == "" or infos[id] then
+	if id == "" or attempts[id] then
 		return
 	end
+	attempts[id] = "loading"
 	local ok, result = pcall(function()
 		return read(AnimationClipProvider:GetAnimationClipAsync(id))
 	end)
+	attempts[id] = "done"
 	if not ok or result.length <= 0 then
-		warn(`[AnimationTiming] couldn't read {id}, using FallbackLength: {if ok then "no keyframes" else result}`)
+		warn(`[AnimationTiming] couldn't read the markers of {id}: {if ok then "no keyframes" else result}`)
 		return
 	end
 	infos[id] = result

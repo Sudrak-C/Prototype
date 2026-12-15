@@ -26,6 +26,14 @@ function Status.setBusy(model: Model, busy: boolean)
 	model:SetAttribute("Busy", if busy then true else nil)
 end
 
+-- Whether it may attack, use abilities or parry right now. AnimationsReady is
+-- set by CharacterService once its clips have loaded.
+function Status.canAct(model: Model): boolean
+	return not Status.isStunned(model)
+		and not Status.isBusy(model)
+		and model:GetAttribute("AnimationsReady") == true
+end
+
 function Status.clearStun(model: Model)
 	stunEnds[model] = nil
 	model:SetAttribute("Stunned", nil)

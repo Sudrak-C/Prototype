@@ -57,6 +57,10 @@ local WendigoConfig = {
 		Release = 0.4156, -- clip time 1.33 s: the headbutt connects, damage, let go
 		Markers = { GrabStart = "GrabStart", Release = "Release" },
 
+		-- Real seconds after Release until M1, abilities and parry work again.
+		-- The rest of the clip plays on until the next action replaces it.
+		HeadbuttRecovery = 0.2,
+
 		MaxHoldTime = 3, -- seconds; always lets go after this
 		Range = 9, -- max studs between the two root parts
 		Hitbox = { Size = Vector3.new(7, 7, 7), Offset = 4.5 },
@@ -126,6 +130,19 @@ local WendigoConfig = {
 				Marker = "Hit",
 			},
 		},
+	},
+
+	-- Played on F. The parry itself (window, cooldown, stun) is in
+	-- CombatConfig.Parry and starts right away; none of this delays it.
+	Parry = {
+		Animation = "rbxassetid://125508117835593",
+		PlaybackSpeed = 1,
+		FallbackLength = 1.2,
+		-- The clip already starts in the guard pose, so the pose is reached
+		-- when ParryFadeIn ends.
+		ParryFadeIn = 0.06, -- seconds
+		ParryFadeOut = 0.12, -- seconds, back into idle or movement
+		ParryStartOffset = 0, -- seconds of the clip to skip
 	},
 
 	-- Played when entering Overload.

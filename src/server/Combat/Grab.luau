@@ -3,6 +3,8 @@
 --   Start      the hitbox decides who is caught; the victim is only slowed
 --   GrabStart  it is pulled into both hands and carried
 --   Release    it takes the damage and knockback and is let go
+-- The attacker can act again HeadbuttRecovery after Release. Until the clip
+-- ends it is still watched, so a stun stops it and a new action replaces it.
 --
 -- The server owns the whole thing. While carried, the victim is stunned
 -- (through Damage.apply), owned by the server and anchored. Clients only draw it between the attacker's
@@ -51,6 +53,8 @@ type Session = {
 	offset: Vector3, -- hold point, relative to the attacker's root
 	pullInTime: number, -- real seconds, like the next one
 	maxHoldTime: number,
+	recovered: boolean, -- the attacker may act again; the clip is only finishing
+	finish: (interrupted: boolean) -> (),
 	victim: Victim?,
 }
 
@@ -232,8 +236,15 @@ end
 function Grab.start(attacker: Model, spec: Types.GrabDef)
 	local foundHumanoid = attacker:FindFirstChildOfClass("Humanoid")
 	local foundRoot = attacker:FindFirstChild("HumanoidRootPart")
-	if not (foundHumanoid and foundRoot and foundRoot:IsA("BasePart")) or sessions[attacker] then
+	if not (foundHumanoid and foundRoot and foundRoot:IsA("BasePart")) then
 		return
+	end
+	local previous = sessions[attacker]
+	if previous then
+		if not previous.recovered then
+			return
+		end
+		previous.finish(false)
 	end
 	local humanoid: Humanoid, root: BasePart = foundHumanoid, foundRoot
 
@@ -246,6 +257,8 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		offset = spec.Hold.ServerOffset,
 		pullInTime = math.max(spec.Hold.PullInTime / spec.PlaybackSpeed, 0.001),
 		maxHoldTime = spec.MaxHoldTime / spec.PlaybackSpeed,
+		recovered = false,
+		finish = function() end, -- set below
 		victim = nil,
 	}
 	sessions[attacker] = session
@@ -271,6 +284,8 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		end
 	end
 
+	session.finish = finish
+
 	local function wasInterrupted(): boolean
 		return not attacker:IsDescendantOf(workspace)
 			or humanoid.Health <= 0
@@ -286,7 +301,11 @@ function Grab.start(attacker: Model, spec: Types.GrabDef)
 		local t = os.clock() - startedAt
 		local victim = session.victim
 		if not victim then
-			if t >= length then
+			if not session.recovered and t >= release + spec.HeadbuttRecovery then
+				session.recovered = true
+				Status.setBusy(attacker, false)
+			end
+			if t >= length and session.recovered then
 				finish(false)
 			end
 			return

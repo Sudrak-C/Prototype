@@ -12,6 +12,13 @@ local CombatConfig = {
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
 	},
 
+	-- A new body's attack clips are loaded and tried out invisibly before it
+	-- can attack or parry.
+	AnimationPreload = {
+		Timeout = 5, -- seconds; after this it can act anyway
+		PrimeFrames = 2, -- frames each clip plays at weight 0
+	},
+
 	AttackAnimationFade = 0.1, -- seconds attack animations blend in and out
 
 	-- Shared by all grab attacks. Each grab's own numbers are in its character.
