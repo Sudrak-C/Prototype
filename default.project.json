@@ -10,6 +10,8 @@
       "Remotes": {
         "$className": "Folder",
         "M1Request": { "$className": "RemoteEvent" },
+        "M1Swing": { "$className": "RemoteEvent" },
+        "GrabHold": { "$className": "RemoteEvent" },
         "HitReport": { "$className": "RemoteEvent" },
         "ParryRequest": { "$className": "RemoteEvent" },
         "AbilityRequest": { "$className": "RemoteEvent" },

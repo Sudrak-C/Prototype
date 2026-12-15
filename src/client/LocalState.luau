@@ -41,11 +41,11 @@ function LocalState.character(): (Model?, Humanoid?, BasePart?)
 	return char, humanoid, root
 end
 
--- Alive and not stunned. The server checks again; this only avoids
+-- Alive, not stunned and not in the middle of a grab. The server checks again; this only avoids
 -- sending requests that would be refused.
 function LocalState.canAct(): boolean
 	local char = LocalState.character()
-	return char ~= nil and char:GetAttribute("Stunned") ~= true
+	return char ~= nil and char:GetAttribute("Stunned") ~= true and char:GetAttribute("Busy") ~= true
 end
 
 return LocalState

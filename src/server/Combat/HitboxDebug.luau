@@ -16,13 +16,21 @@ local function isEnabled(): boolean
 	return ReplicatedStorage:GetAttribute("HitboxDebug") == true
 end
 
-function HitboxDebug.show(cframe: CFrame, size: Vector3)
-	if not isEnabled() then
-		return
-	end
-	local part = HitboxVisual.make(size, cframe)
+local function display(part: Part)
 	part.Parent = workspace
 	Debris:AddItem(part, Config.HitboxShowTime)
+end
+
+function HitboxDebug.show(cframe: CFrame, size: Vector3)
+	if isEnabled() then
+		display(HitboxVisual.make(size, cframe))
+	end
+end
+
+function HitboxDebug.showSphere(center: Vector3, radius: number)
+	if isEnabled() then
+		display(HitboxVisual.makeSphere(radius, center))
+	end
 end
 
 function HitboxDebug.init()

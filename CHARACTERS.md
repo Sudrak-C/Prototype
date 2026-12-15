@@ -18,6 +18,15 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 4. Edit or replace the abilities under `Abilities.Q`, `Abilities.E` and (Hunters only) `Abilities.R`. Set a slot to `nil` to leave it empty; it shows as `-` on the HUD.
 5. Sync with Rojo, then in Studio type `/char <Id>`.
 
+## Own combo, grabs and Overload
+
+`Wendigo.luau` uses all of these, with its numbers in `src/shared/WendigoConfig.luau`.
+
+- `Combo`: the character's own left-click hits and animations (`CombatTypes.ComboDef`). A hit with a `Radius` is an area attack. Cooldowns still come from `CombatConfig.M1`.
+- `OnOverload(ctx)`: runs on the server when it enters Overload. Use `ctx.playAnimation(clip)` and `ctx.lockMovement(seconds)`.
+- `Preload`: list every animation whose hit timing matters. In Studio the server prints each one's length and event markers on start.
+- An ability with a `Vignette` table darkens the user's own screen while its buff runs. The buff id must be the ability's `Name`.
+
 ## Custom bodies
 
 `Wendigo.luau` uses its own model through a `Rig` table (fields are described in `CombatTypes.RigDef`).
@@ -48,6 +57,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 Server:
 - `ctx.openAttack(attack)` tells the server to accept hits for this ability.
 - `ctx.addBuff(id, { Speed, Damage, AttackCooldown }, seconds)` adds multipliers. Using the same id again refreshes the buff.
+- `ctx.grab(grab)` grabs whoever is in front and carries them (`CombatTypes.GrabDef`).
 - `ctx.player`, `ctx.character`, `ctx.humanoid`, `ctx.root`, `ctx.ability`
 
 Client:

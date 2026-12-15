@@ -1,6 +1,7 @@
 --!strict
 -- Left click -> ask the server for an M1 and run the hitbox locally.
--- The server decides the combo step and all damage.
+-- The server decides the combo step and all damage. For characters with their
+-- own `Combo` the server also says when the hitbox runs (M1Swing).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatConfig"))
 local CameraLock = require(script.Parent.CameraLock)
 local CameraConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
+local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterRegistry"))
 local ClientHitbox = require(script.Parent.ClientHitbox)
 local LocalState = require(script.Parent.LocalState)
 
@@ -42,7 +44,23 @@ function M1Input.init()
 		end
 		local seq = LocalState.nextSeq()
 		remote:FireServer(seq)
-		ClientHitbox.run(seq, Config.M1.Hitbox, Config.M1.MaxTargets)
+		if not Registry.get(player:GetAttribute("Character")).Combo then
+			ClientHitbox.run(seq, Config.M1.Hitbox, Config.M1.MaxTargets)
+		end
+	end)
+
+	local swing = ReplicatedStorage.Remotes:WaitForChild("M1Swing") :: RemoteEvent
+	swing.OnClientEvent:Connect(function(seq: number, delay: number)
+		local char = LocalState.character()
+		local combo = Registry.get(player:GetAttribute("Character")).Combo
+		if not combo then
+			return
+		end
+		task.delay(delay, function()
+			if LocalState.character() == char and LocalState.canAct() then
+				ClientHitbox.run(seq, combo.Punch.Hitbox, combo.Punch.MaxTargets)
+			end
+		end)
 	end)
 end
 

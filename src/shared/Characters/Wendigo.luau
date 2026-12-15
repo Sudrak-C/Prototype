@@ -1,7 +1,12 @@
 --!strict
 -- Wendigo (Hunter). Hunters get Overload automatically.
--- E Frenzy: speed boost. Q and R (ultimate) are not designed yet.
+-- Left click: alternating punches, then an area Smash.
+-- Q Headbutt: grabs the target, headbutts it and lets go.
+-- E Frenzy: speed boost. R (ultimate) is not designed yet.
+-- Screams when entering Overload.
+-- All numbers and asset ids are in shared/WendigoConfig.
 
+local Config = require(script.Parent.Parent.WendigoConfig)
 local Types = require(script.Parent.Parent.CombatTypes)
 
 local Wendigo: Types.CharacterDef = {
@@ -26,27 +31,45 @@ local Wendigo: Types.CharacterDef = {
 		OverheadHeight = 6,
 	},
 
-	-- Overrides MatchConfig.Sprint: a longer but slower-recovering sprint.
-	Sprint = {
-		MaxStamina = 140,
-		RegenPerSecond = 10,
-		SpeedMultiplier = 1.15, -- sprint is only slightly faster than walking
-	},
+	Sprint = Config.Sprint,
+	Combo = Config.Combo,
 
 	Abilities = {
-		Q = nil, -- TODO
-		E = {
-			Name = "Frenzy",
-			Cooldown = 25,
-			Duration = 8,
-			SpeedMultiplier = 1.4,
+		Q = {
+			Name = "Headbutt",
+			Cooldown = Config.Headbutt.Cooldown,
 
 			Server = function(ctx: Types.ServerContext)
-				local a = ctx.ability
+				ctx.grab(Config.Headbutt)
+			end,
+		},
+		E = {
+			Name = "Frenzy",
+			Cooldown = Config.Frenzy.Cooldown,
+			Vignette = Config.Frenzy.Vignette,
+
+			Server = function(ctx: Types.ServerContext)
+				local a = Config.Frenzy
 				ctx.addBuff("Frenzy", { Speed = a.SpeedMultiplier }, a.Duration)
 			end,
 		},
 		R = nil, -- TODO: ultimate
+	},
+
+	OnOverload = function(ctx: Types.OverloadContext)
+		local a = Config.Scream
+		local length = ctx.playAnimation(a)
+		if a.LockMovementDuringScream then
+			ctx.lockMovement(length)
+		end
+	end,
+
+	Preload = {
+		Config.Headbutt.Animation,
+		Config.Combo.Hands[1].Animation,
+		Config.Combo.Hands[2].Animation,
+		Config.Combo.Hits[4].Animation :: string,
+		Config.Scream.Animation,
 	},
 }
 

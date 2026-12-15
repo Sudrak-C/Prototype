@@ -14,6 +14,8 @@ local function remember(model: Model, humanoid: Humanoid)
 	end
 end
 
+local lockCounts: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 function Movement.refresh(model: Model)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
@@ -21,7 +23,7 @@ function Movement.refresh(model: Model)
 	end
 	remember(model, humanoid)
 
-	if model:GetAttribute("Stunned") == true then
+	if model:GetAttribute("Stunned") == true or model:GetAttribute("MoveLocked") == true then
 		humanoid.WalkSpeed = 0
 		humanoid.JumpPower = 0
 		humanoid.JumpHeight = 0
@@ -32,6 +34,20 @@ function Movement.refresh(model: Model)
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number
 	end
+end
+
+-- Stops a character walking and jumping for a while, without stunning it.
+function Movement.lock(model: Model, seconds: number)
+	local count = (lockCounts[model] or 0) + 1
+	lockCounts[model] = count
+	model:SetAttribute("MoveLocked", true)
+	Movement.refresh(model)
+	task.delay(seconds, function()
+		if lockCounts[model] == count then
+			model:SetAttribute("MoveLocked", nil)
+			Movement.refresh(model)
+		end
+	end)
 end
 
 return Movement

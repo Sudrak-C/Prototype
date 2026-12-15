@@ -5,10 +5,20 @@ local CombatConfig = {
 	-- Validation for client-reported melee hits.
 	Melee = {
 		LatencyTolerance = 0.35, -- seconds a hit may arrive after its hitbox ended
+		EarlyTolerance = 0.1, -- seconds a hit may arrive before its delayed hitbox opens
 		DistanceTolerance = 4, -- extra studs allowed over an attack's Range
 		MinFacingDot = -0.2, -- target must be roughly in front (1 = straight ahead, 0 = side)
 		FacingCheckMinDistance = 3, -- skip the facing check when closer than this
 		ClientThrottleScale = 0.9, -- client waits this fraction of a cooldown before re-sending
+	},
+
+	AttackAnimationFade = 0.1, -- seconds attack animations blend in and out
+
+	-- Shared by all grab attacks. Each grab's own numbers are in its character.
+	Grab = {
+		ReportInterval = 0.05, -- seconds between hand position reports
+		CollisionGrace = 0.75, -- seconds the two can't collide after letting go
+		WallGap = 2, -- studs kept from a wall when letting go next to one
 	},
 
 	-- Applied by Damage.apply for any attack with Knockback > 0.
@@ -18,7 +28,8 @@ local CombatConfig = {
 		MaxForce = 1e6,
 	},
 
-	-- Left-click combo. One entry per hit; the last entry is the finisher.
+	-- Left-click combo. Characters can have their own hits (`Combo`), but
+	-- always use these cooldowns. One entry per hit; the last entry is the finisher.
 	-- Stun: seconds. Knockback: studs/second (0 = none).
 	-- Animation: "rbxassetid://123" or "" for none.
 	M1 = {
@@ -79,6 +90,7 @@ local CombatConfig = {
 		MaxHealth = 100,
 		HunterMaxHealth = 400, -- while /hunterdummy is on
 		RespawnTime = 3,
+		Role = "Dummy", -- lets attacks that pick targets by role include it
 	},
 
 	-- /dummyattack: the dummy turns to the nearest player and punches.

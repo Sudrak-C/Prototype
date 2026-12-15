@@ -1,7 +1,7 @@
 --!strict
 -- Timed buffs on a character. The combined multipliers are mirrored to
 -- attributes (Buff_Speed, Buff_Damage, Buff_AttackCooldown) which Movement,
--- Damage, M1 and the client read.
+-- Damage, M1 and the client read. Each running buff also sets Active_<id>.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -37,11 +37,13 @@ function Buffs.add(model: Model, id: string, mods: Types.BuffMods, duration: num
 	end
 	local buff: Buff = { mods = mods }
 	list[id] = buff
+	model:SetAttribute("Active_" .. id, true)
 	recompute(model)
 
 	task.delay(duration, function()
 		if list[id] == buff then
 			list[id] = nil
+			model:SetAttribute("Active_" .. id, nil)
 			if model.Parent then
 				recompute(model)
 			end
@@ -50,6 +52,13 @@ function Buffs.add(model: Model, id: string, mods: Types.BuffMods, duration: num
 end
 
 function Buffs.clear(model: Model)
+	local list = active[model]
+	if list then
+		for id in list do
+			model:SetAttribute("Active_" .. id, nil)
+		end
+		table.clear(list) -- so old timers don't end a newer buff
+	end
 	active[model] = nil
 	recompute(model)
 end

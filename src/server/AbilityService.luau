@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Buffs = require(script.Parent.Combat.Buffs)
+local Grab = require(script.Parent.Combat.Grab)
 local Melee = require(script.Parent.Combat.Melee)
 local Status = require(script.Parent.Combat.Status)
 local CharacterService = require(script.Parent.CharacterService)
@@ -35,7 +36,7 @@ local function onRequest(player: Player, key: any, seq: any)
 	if not (char and humanoid and root and root:IsA("BasePart")) or humanoid.Health <= 0 then
 		return
 	end
-	if Status.isStunned(char) then
+	if Status.isStunned(char) or Status.isBusy(char) then
 		return
 	end
 
@@ -58,6 +59,9 @@ local function onRequest(player: Player, key: any, seq: any)
 		end,
 		addBuff = function(id, mods, duration)
 			Buffs.add(char, id, mods, duration)
+		end,
+		grab = function(grab)
+			Grab.start(char, grab)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

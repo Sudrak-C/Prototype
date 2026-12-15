@@ -1,6 +1,14 @@
 --!strict
 -- Shared shapes for attacks, abilities and characters.
 
+-- An animation and when things happen in it (see server/Combat/AnimationTiming).
+--   HitTime is a fraction of the clip; a marker with that name wins over it.
+export type ClipDef = {
+	Animation: string,
+	PlaybackSpeed: number,
+	FallbackLength: number, -- seconds, if the clip can't be read
+}
+
 export type HitboxDef = {
 	Size: Vector3,
 	Offset: number, -- studs in front of the attacker's root part
@@ -18,6 +26,61 @@ export type AttackDef = {
 	Hitbox: HitboxDef,
 }
 
+-- Where a grabbed character is held.
+export type HoldDef = {
+	LeftBone: string,
+	RightBone: string,
+	Offset: Vector3,
+	MaxHandGap: number,
+	NudgeToChest: number,
+	PullInTime: number,
+	ServerOffset: Vector3,
+	ReportTolerance: number,
+}
+
+-- A grab attack (server/Combat/Grab). WendigoConfig.Headbutt explains each field.
+export type GrabDef = ClipDef & {
+	Damage: number,
+	Knockback: number,
+	ReleaseStun: number,
+	Parryable: boolean,
+	LockMovement: boolean,
+	TargetRoles: { [string]: boolean },
+	GrabStart: number,
+	HitTime: number,
+	Release: number,
+	Markers: { GrabStart: string, HitTime: string, Release: string },
+	GrabWindow: number,
+	MaxHoldTime: number,
+	Range: number,
+	Hitbox: { Size: Vector3, Offset: number },
+	Hold: HoldDef,
+}
+
+-- A character's own left-click combo, instead of CombatConfig.M1.Hits.
+-- Cooldowns and the reset rule stay in CombatConfig.M1.
+export type ComboDef = {
+	-- Hits without their own Animation alternate between these two clips,
+	-- starting with a random one.
+	Hands: { ClipDef & { HitTime: number, Marker: string } },
+	-- Hits without a Radius use this hitbox.
+	Punch: { Range: number, MaxTargets: number, Parryable: boolean, Hitbox: HitboxDef },
+	Hits: {
+		{
+			Damage: number,
+			Stun: number?,
+			Knockback: number?,
+			Parryable: boolean?, -- area hits only
+			Radius: number?, -- hits everyone this close instead
+			Animation: string?, -- with the four fields below
+			PlaybackSpeed: number?,
+			FallbackLength: number?,
+			HitTime: number?,
+			Marker: string?,
+		}
+	},
+}
+
 -- Buff modifiers: multipliers, combined by multiplying.
 --   Speed: WalkSpeed   Damage: damage dealt   AttackCooldown: M1 cooldowns
 export type BuffMods = { Speed: number?, Damage: number?, AttackCooldown: number? }
@@ -33,6 +96,15 @@ export type ServerContext = {
 	seq: number,
 	openAttack: (attack: AttackDef) -> (), -- accept hits from the client hitbox
 	addBuff: (id: string, mods: BuffMods, duration: number) -> (),
+	grab: (grab: GrabDef) -> (),
+}
+
+-- Passed to OnOverload (server).
+export type OverloadContext = {
+	character: Model,
+	humanoid: Humanoid,
+	playAnimation: (clip: ClipDef) -> number, -- returns its length in seconds
+	lockMovement: (seconds: number) -> (),
 }
 
 -- Passed to an ability's Client function (runs right away on the user's
@@ -74,6 +146,9 @@ export type CharacterDef = {
 	Role: Role,
 	Stats: { MaxHealth: number, WalkSpeed: number },
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
+	Combo: ComboDef?, -- nil = the shared combo in CombatConfig.M1
+	OnOverload: ((ctx: OverloadContext) -> ())?, -- runs when it enters Overload
+	Preload: { string }?, -- animation ids whose length and markers are needed
 	Rig: RigDef?, -- nil = the player's own avatar
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).
 	Sprint: {

@@ -17,6 +17,15 @@ function Status.isStunned(model: Model): boolean
 	return model:GetAttribute("Stunned") == true
 end
 
+-- Busy = in the middle of an attack that can't be mixed with others (a grab).
+function Status.isBusy(model: Model): boolean
+	return model:GetAttribute("Busy") == true
+end
+
+function Status.setBusy(model: Model, busy: boolean)
+	model:SetAttribute("Busy", if busy then true else nil)
+end
+
 function Status.clearStun(model: Model)
 	stunEnds[model] = nil
 	model:SetAttribute("Stunned", nil)

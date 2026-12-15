@@ -29,4 +29,12 @@ function HitboxVisual.make(size: Vector3, cframe: CFrame): Part
 	return part
 end
 
+-- Same, as a ball.
+function HitboxVisual.makeSphere(radius: number, center: Vector3): Part
+	local part = HitboxVisual.make(Vector3.one * radius * 2, CFrame.new(center))
+	part.Shape = Enum.PartType.Ball
+	part:ClearAllChildren() -- no box outline
+	return part
+end
+
 return HitboxVisual

@@ -35,6 +35,7 @@ local function setup(dummy: Model)
 		return
 	end
 	current = dummy
+	dummy:SetAttribute("Role", Config.Role)
 	applyMode(dummy)
 	Overhead.attach(dummy)
 

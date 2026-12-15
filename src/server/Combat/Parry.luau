@@ -20,7 +20,7 @@ end
 local function onRequest(player: Player)
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) then
+	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) or Status.isBusy(char) then
 		return
 	end
 	local now = workspace:GetServerTimeNow()

@@ -36,6 +36,7 @@ local UiConfig = {
 		Abilities = { -- keyed by ability Name
 			Pounce = "",
 			Frenzy = "",
+			Headbutt = "",
 			Parry = "",
 		},
 		Portrait = "", -- teammate card portrait

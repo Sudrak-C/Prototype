@@ -1,12 +1,19 @@
 --!strict
 -- M1 combo: the server picks the combo step and opens a melee window;
 -- the client's hitbox reports targets into it (see Combat/Melee).
+-- Characters with their own `Combo` hit partway through each animation, so
+-- the server tells the client when to run its hitbox (M1Swing). Hits with a
+-- Radius run on the server (Combat/AreaAttack).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).M1
+local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Animations = require(script.Parent.Parent.Combat.Animations)
+local AnimationTiming = require(script.Parent.Parent.Combat.AnimationTiming)
+local AreaAttack = require(script.Parent.Parent.Combat.AreaAttack)
 local Melee = require(script.Parent.Parent.Combat.Melee)
 local Status = require(script.Parent.Parent.Combat.Status)
 
@@ -16,6 +23,7 @@ type ComboState = {
 	step: number, -- last hit done (0 = none)
 	lastHit: number, -- server time of last hit
 	readyAt: number, -- server time when the next hit is allowed
+	hand: number, -- which hand this combo started with (0 or 1)
 }
 
 local states: { [Player]: ComboState } = {}
@@ -23,10 +31,45 @@ local states: { [Player]: ComboState } = {}
 local function getState(player: Player): ComboState
 	local state = states[player]
 	if not state then
-		state = { step = 0, lastHit = -math.huge, readyAt = 0 }
+		state = { step = 0, lastHit = -math.huge, readyAt = 0, hand = 0 }
 		states[player] = state
 	end
 	return state
+end
+
+local swingRemote: RemoteEvent
+
+-- One hit of a character's own combo.
+local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef)
+	local hit = combo.Hits[state.step]
+	local clip: any = if hit.Animation then hit else combo.Hands[(state.hand + state.step) % 2 + 1]
+	Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed)
+	local delay = AnimationTiming.at(clip, clip.Marker, clip.HitTime)
+
+	if hit.Radius then
+		AreaAttack.schedule(char, {
+			Id = "M1",
+			Damage = hit.Damage,
+			Stun = hit.Stun,
+			Knockback = hit.Knockback,
+			Parryable = hit.Parryable,
+			Radius = hit.Radius,
+		}, delay)
+		return
+	end
+
+	local punch = combo.Punch
+	Melee.open(player, seq, {
+		Id = "M1",
+		Damage = hit.Damage,
+		Stun = hit.Stun,
+		Knockback = hit.Knockback,
+		Parryable = punch.Parryable,
+		Range = punch.Range,
+		MaxTargets = punch.MaxTargets,
+		Hitbox = punch.Hitbox,
+	}, delay)
+	swingRemote:FireClient(player, seq, delay)
 end
 
 local function onRequest(player: Player, seq: any)
@@ -41,14 +84,16 @@ local function onRequest(player: Player, seq: any)
 
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) then
+	if not (char and humanoid) or humanoid.Health <= 0 or Status.isStunned(char) or Status.isBusy(char) then
 		return
 	end
 
 	-- Pick the combo step. Too slow -> restart; after the finisher -> restart.
-	local hitCount = #Config.Hits
+	local combo = Registry.get(player:GetAttribute("Character")).Combo
+	local hitCount = if combo then #combo.Hits else #Config.Hits
 	if now - state.lastHit > Config.ComboResetTime or state.step >= hitCount then
 		state.step = 0
+		state.hand = math.random(0, 1)
 	end
 	state.step += 1
 	state.lastHit = now
@@ -58,6 +103,11 @@ local function onRequest(player: Player, seq: any)
 	local cooldownMult = (char:GetAttribute("Buff_AttackCooldown") :: number?) or 1 -- set by Buffs
 	state.readyAt = now + cooldown * cooldownMult
 	player:SetAttribute("M1ReadyAt", state.readyAt)
+
+	if combo then
+		swing(player, char, humanoid, seq, state, combo)
+		return
+	end
 
 	local hit = Config.Hits[state.step] :: any
 	Animations.play(humanoid, hit.Animation)
@@ -78,6 +128,7 @@ end
 function M1.init()
 	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("M1Request") :: RemoteEvent
 	remote.OnServerEvent:Connect(onRequest)
+	swingRemote = ReplicatedStorage.Remotes:WaitForChild("M1Swing") :: RemoteEvent
 
 	local function watch(player: Player)
 		player.CharacterAdded:Connect(function()

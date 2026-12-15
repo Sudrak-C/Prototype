@@ -69,7 +69,10 @@ local function uiOpen(): boolean
 end
 
 local function canTurn(b: Body): boolean
-	return b.humanoid.Health > 0 and not b.humanoid.Sit and not b.humanoid.PlatformStand
+	return b.humanoid.Health > 0
+		and not b.humanoid.Sit
+		and not b.humanoid.PlatformStand
+		and not b.root.Anchored -- being carried
 end
 
 -- True while the body is held to the camera, so it can strafe and back up.

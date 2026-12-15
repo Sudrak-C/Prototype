@@ -8,6 +8,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
+local Animations = require(script.Parent.Combat.Animations)
+local AnimationTiming = require(script.Parent.Combat.AnimationTiming)
 local Buffs = require(script.Parent.Combat.Buffs)
 local Movement = require(script.Parent.Combat.Movement)
 local Overload = require(script.Parent.Combat.Overload)
@@ -48,6 +50,28 @@ local function apply(player: Player, char: Model)
 	end
 end
 
+-- Runs the character's own OnOverload each time it enters Overload.
+local function watchOverload(player: Player, char: Model)
+	char:GetAttributeChangedSignal("OverloadActive"):Connect(function()
+		local onOverload = CharacterService.getDef(player).OnOverload
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		if not onOverload or not humanoid or humanoid.Health <= 0 or not Overload.isImmune(char) then
+			return
+		end
+		onOverload({
+			character = char,
+			humanoid = humanoid,
+			playAnimation = function(clip)
+				Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed)
+				return AnimationTiming.length(clip)
+			end,
+			lockMovement = function(seconds)
+				Movement.lock(char, seconds)
+			end,
+		})
+	end)
+end
+
 -- Switches the player's character. Returns false for an unknown id.
 function CharacterService.set(player: Player, id: string): boolean
 	local def = Registry.find(id)
@@ -62,11 +86,19 @@ function CharacterService.set(player: Player, id: string): boolean
 end
 
 function CharacterService.init()
+	for _, id in Registry.ids() do
+		for _, animation in Registry.get(id).Preload or {} do
+			task.spawn(AnimationTiming.preload, animation)
+		end
+	end
+
 	local function watch(player: Player)
 		player.CharacterAdded:Connect(function(char)
+			watchOverload(player, char)
 			apply(player, char)
 		end)
 		if player.Character then
+			watchOverload(player, player.Character)
 			task.spawn(apply, player, player.Character)
 		end
 	end

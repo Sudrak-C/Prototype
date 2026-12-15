@@ -37,17 +37,19 @@ local function aliveParts(model: Model): (Humanoid?, BasePart?)
 end
 
 -- Called by the server when it accepts an attack. seq comes from the client
--- and ties its hit reports to this window.
-function Melee.open(player: Player, seq: number, attack: Types.AttackDef)
+-- and ties its hit reports to this window. With `delay`, the window opens
+-- that many seconds from now (the moment the swing connects).
+function Melee.open(player: Player, seq: number, attack: Types.AttackDef, delay: number?)
+	local opensIn = delay or 0
 	local list = windows[player]
 	if not list then
 		list = {}
 		windows[player] = list
 	end
-	local window: Window = { attack = attack, openedAt = now(), hits = {}, count = 0 }
+	local window: Window = { attack = attack, openedAt = now() + opensIn, hits = {}, count = 0 }
 	list[seq] = window
 
-	task.delay(attack.Hitbox.ActiveTime + Config.LatencyTolerance + 1, function()
+	task.delay(opensIn + attack.Hitbox.ActiveTime + Config.LatencyTolerance + 1, function()
 		local current = windows[player]
 		if current and current[seq] == window then
 			current[seq] = nil
@@ -78,7 +80,8 @@ local function onHit(player: Player, seq: any, target: any, reportedLook: any)
 	end
 
 	local attack = window.attack
-	if now() - window.openedAt > attack.Hitbox.ActiveTime + Config.LatencyTolerance then
+	local age = now() - window.openedAt
+	if age < -Config.EarlyTolerance or age > attack.Hitbox.ActiveTime + Config.LatencyTolerance then
 		return
 	end
 	if window.hits[target] or window.count >= (attack.MaxTargets or 1) then
