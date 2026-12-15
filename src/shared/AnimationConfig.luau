@@ -3,12 +3,11 @@
 -- A character file picks its set with `Rig.Animations`.
 --
 -- Clip fields:
---   Speed        playback multiplier. Movement clips already follow the real
---                move speed, so 1 = feet don't slide. Negative = reversed.
+--   Speed        playback speed. 1 = as made, negative = reversed.
 --   GroundSpeed  studs/s the feet travel at Speed 1 (measured from the clip).
---   Phase        0-1, where in the clip the right foot is planted. Keeps the
---                steps of blended clips in sync.
---   DiagonalBias share of this clip in diagonals (1 = exact foot match).
+--                With MatchGround on, playback is also multiplied by
+--                move speed / GroundSpeed, kept within MinMatch and MaxMatch.
+--   DiagonalBias share of this clip in diagonals (higher = more of it).
 -- Keep every clip here on the same Priority, or they can't blend. Attacks play
 -- on Action (server/Combat/Animations), which overrides Movement.
 
@@ -18,7 +17,6 @@ export type Clip = {
 	Looped: boolean,
 	Priority: Enum.AnimationPriority,
 	GroundSpeed: number?,
-	Phase: number?,
 	DiagonalBias: number?,
 }
 
@@ -27,8 +25,10 @@ export type AnimationSet = {
 	FadeTime: number, -- seconds to blend between clips
 	FullMoveSpeed: number, -- studs/s at which Idle is fully blended out
 	StrafeMultiplier: number, -- sideways speed, as a multiple of forward speed
-	MaxStepsPerSecond: number, -- caps how fast the legs can go (full left+right cycles)
-	AirSpeed: number, -- leg speed multiplier while in the air
+	MatchGround: boolean, -- false = every clip just plays at its own Speed
+	MinMatch: number, -- limits for the move speed / GroundSpeed multiplier
+	MaxMatch: number,
+	SpeedSmoothing: number, -- seconds for playback to follow a change of speed
 	TurnResponsiveness: number, -- how fast the body turns to the camera (5-200)
 	Clips: {
 		Idle: Clip,
@@ -48,8 +48,10 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		FadeTime = 0.2,
 		FullMoveSpeed = 4,
 		StrafeMultiplier = 0.5,
-		MaxStepsPerSecond = 3,
-		AirSpeed = 0.3,
+		MatchGround = true,
+		MinMatch = 0.5,
+		MaxMatch = 1.5,
+		SpeedSmoothing = 0.15,
 		TurnResponsiveness = 25,
 
 		Clips = {
@@ -65,7 +67,6 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 8.25,
-				Phase = 0.02,
 			},
 			Run = {
 				Id = "rbxassetid://85251828051010",
@@ -73,7 +74,6 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 22.3,
-				Phase = 0.1,
 				DiagonalBias = 2.5, -- keep diagonal sprints looking like a run
 			},
 			StrafeLeft = {
@@ -82,7 +82,6 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 4.18,
-				Phase = 0.49,
 			},
 			StrafeRight = {
 				Id = "rbxassetid://82542348974540",
@@ -90,7 +89,6 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 4.18,
-				Phase = 0.99,
 			},
 			-- Walk, played backwards.
 			Back = {
@@ -99,7 +97,6 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 8.25,
-				Phase = 0.02,
 			},
 		},
 	},

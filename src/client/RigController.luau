@@ -3,9 +3,8 @@
 -- camera, turning to face the camera, and blended movement animations.
 -- Animations played here replicate to everyone through the Animator.
 --
--- How the feet stay planted: every movement clip runs on one shared step
--- cycle. Clips are weighted so the blended step points where the body is
--- really moving, and the cycle runs at (real speed / blended step length).
+-- Each clip's playback speed depends only on its own config and how fast the
+-- body moves, never on the other clips or their weights.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,11 +25,9 @@ local RigController = {}
 
 local WEIGHT_STEP = 0.03 -- ignore smaller weight changes (they replicate)
 local SPEED_STEP = 0.03 -- same for playback speed (fraction)
-local PHASE_SLACK = 0.03 -- allowed step mismatch between clips (fraction of a cycle)
 -- "Off" for a clip. Never use 0: a track at weight 0 ends, and AdjustWeight
 -- can't bring an ended track back, which leaves the body in its rest pose.
 local MIN_WEIGHT = 0.001
-local HIDDEN = 0.02 -- below this weight a clip can jump in time unseen
 
 -- Turns the body to the camera's direction. Returns the per-frame update.
 local function makeFacing(root: BasePart, responsiveness: number): (boolean) -> ()
@@ -110,8 +107,6 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 		gaits[name] = { clip = clip, track = track, target = weight, speed = track.Speed }
 	end
 
-	local cycle = 0 -- shared step cycle, 0-1; 0 = right foot planted
-
 	-- Studs the body travels in one full step cycle of this clip.
 	local function stride(gait: Gait): number
 		return (gait.clip.GroundSpeed or 0) * scale * gait.track.Length
@@ -134,14 +129,11 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 		end
 	end
 
-	-- Never exactly 0: a reversed clip starting at 0 ends instead of looping.
-	local function seek(gait: Gait, phase: number)
-		gait.track.TimePosition = math.max(phase * gait.track.Length, 0.001)
-	end
-
-	-- Where this clip should be right now to step in time with the others.
-	local function phaseNow(gait: Gait): number
-		return ((gait.clip.Phase or 0) + math.sign(gait.clip.Speed) * cycle) % 1
+	-- A reversed clip starting at time 0 ends instead of looping.
+	local function leaveStart(gait: Gait)
+		if gait.clip.Speed < 0 then
+			gait.track.TimePosition = gait.track.Length / 2
+		end
 	end
 
 	-- Every clip must keep playing. If anything ended one, start it again.
@@ -149,29 +141,20 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 		if not gait.track.IsPlaying then
 			gait.speed = 0
 			gait.track:Play(set.FadeTime, gait.target, 0)
-			seek(gait, phaseNow(gait))
+			leaveStart(gait)
 		end
 	end
 
-	-- Plays a movement clip at `cadence` cycles/second, in step with the rest.
-	local function follow(gait: Gait, cadence: number)
-		local length = gait.track.Length
-		local direction = math.sign(gait.clip.Speed)
-		local wanted = phaseNow(gait)
-		local off = (wanted - gait.track.TimePosition / length + 0.5) % 1 - 0.5
-
-		local speed = cadence * length * gait.clip.Speed
-		if math.abs(off) > PHASE_SLACK then
-			if gait.track.WeightCurrent < HIDDEN then
-				seek(gait, wanted)
-			else
-				-- Visible: catch up gently instead of jumping.
-				speed *= 1 + math.clamp(off * direction * 2, -0.25, 0.25)
-			end
+	-- THE playback formula, used by every clip.
+	local function playbackSpeed(gait: Gait, moveSpeed: number): number
+		local ground = gait.clip.GroundSpeed
+		if not (set.MatchGround and ground) then
+			return gait.clip.Speed
 		end
-		setSpeed(gait, speed)
+		return gait.clip.Speed * math.clamp(moveSpeed / (ground * scale), set.MinMatch, set.MaxMatch)
 	end
 
+	local smoothedSpeed = 0
 	local ready = false
 	return function(dt: number)
 		if not ready then
@@ -182,17 +165,19 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 			end
 			ready = true
 			for _, gait in gaits do
-				seek(gait, gait.clip.Phase or 0)
+				leaveStart(gait)
 			end
 		end
 
 		local weights: { [string]: number } = {}
-		local cadence = 0
+
+		-- How fast the body moves, in any direction.
+		local flat = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+		smoothedSpeed += (flat.Magnitude - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
 
 		local forced = char:GetAttribute("ForceAnim")
 		if typeof(forced) == "string" and gaits[forced] then
 			weights[forced] = 1
-			cadence = 1 / gaits[forced].track.Length
 		else
 			local velocity = root.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity)
 			local forward, side = -velocity.Z, velocity.X
@@ -222,25 +207,16 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 				mainWeight /= total
 				strafeWeight /= total
 
-				local step = Vector2.new(mainWeight * mainStride, strafeWeight * strafeStride).Magnitude
-				cadence = math.min(speed / step, set.MaxStepsPerSecond)
-				if humanoid.FloorMaterial == Enum.Material.Air then
-					cadence *= set.AirSpeed
-				end
 				weights[main] = mainWeight * moving
 				weights[strafe] = strafeWeight * moving
 			end
 		end
 
-		cycle = (cycle + cadence * dt) % 1
 		for name, gait in gaits do
 			setWeight(gait, weights[name] or 0)
 			keepPlaying(gait)
-			if name == "Idle" then
-				setSpeed(gait, gait.clip.Speed)
-			else
-				follow(gait, cadence)
-			end
+			-- /anim shows clips exactly as configured.
+			setSpeed(gait, if forced then gait.clip.Speed else playbackSpeed(gait, smoothedSpeed))
 		end
 	end
 end
