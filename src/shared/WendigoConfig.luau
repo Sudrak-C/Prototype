@@ -89,16 +89,16 @@ local WendigoConfig = {
 		Hands = {
 			{ -- left
 				Animation = "rbxassetid://80180706525134",
-				PlaybackSpeed = 1.67,
+				PlaybackSpeed = 1.24,
 				FallbackLength = 2.733,
-				HitTime = 0.35, -- just before full reach (0.39); 0.57 s after the click
+				HitTime = 0.35, -- just before full reach (0.39); 0.77 s after the click
 				Marker = "Hit",
 			},
 			{ -- right
 				Animation = "rbxassetid://91842988172634",
-				PlaybackSpeed = 1.67,
+				PlaybackSpeed = 1.24,
 				FallbackLength = 2.733,
-				HitTime = 0.35, -- just before full reach (0.39); 0.57 s after the click
+				HitTime = 0.35, -- just before full reach (0.39); 0.77 s after the click
 				Marker = "Hit",
 			},
 		},
