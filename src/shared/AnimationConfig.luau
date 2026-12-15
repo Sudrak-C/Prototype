@@ -26,7 +26,7 @@ export type AnimationSet = {
 	MeasuredScale: number, -- model scale the GroundSpeed values were measured at
 	FadeTime: number, -- seconds to blend between clips
 	FullMoveSpeed: number, -- studs/s at which Idle is fully blended out
-	RunAboveSpeed: number, -- also use Run above this speed (e.g. Frenzy without sprint)
+	StrafeMultiplier: number, -- sideways speed, as a multiple of forward speed
 	MaxStepsPerSecond: number, -- caps how fast the legs can go (full left+right cycles)
 	AirSpeed: number, -- leg speed multiplier while in the air
 	TurnResponsiveness: number, -- how fast the body turns to the camera (5-200)
@@ -47,7 +47,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		MeasuredScale = 5.524,
 		FadeTime = 0.2,
 		FullMoveSpeed = 4,
-		RunAboveSpeed = 20,
+		StrafeMultiplier = 0.5,
 		MaxStepsPerSecond = 3,
 		AirSpeed = 0.3,
 		TurnResponsiveness = 25,

@@ -56,6 +56,43 @@ local function makeFacing(root: BasePart, responsiveness: number): (boolean) -> 
 	end
 end
 
+-- Where the player is steering, relative to the camera: side (right = +) and
+-- forward, length 0-1. Uses input only, so turning doesn't change it.
+local function steering(humanoid: Humanoid): (number, number)
+	local camera = workspace.CurrentCamera
+	local look = if camera then camera.CFrame.LookVector * Vector3.new(1, 0, 1) else Vector3.zero
+	if look.Magnitude < 0.01 then
+		return 0, 0
+	end
+	look = look.Unit
+	local move = humanoid.MoveDirection
+	return move:Dot(look:Cross(Vector3.yAxis)), move:Dot(look)
+end
+
+-- Slows sideways movement. The server still decides the full speed (through
+-- the attributes below, see server/Combat/Movement); this only lowers it.
+local function updateStrafeSpeed(char: Model, humanoid: Humanoid, strafeMultiplier: number)
+	local base = char:GetAttribute("BaseWalkSpeed") :: number?
+	if not base then
+		return
+	end
+	local full = base
+		* ((char:GetAttribute("Buff_Speed") :: number?) or 1)
+		* ((char:GetAttribute("SprintMultiplier") :: number?) or 1)
+	if char:GetAttribute("Stunned") == true then
+		full = 0
+	end
+
+	local side, forward = steering(humanoid)
+	local length = math.sqrt(side * side + forward * forward)
+	local sideways = if length > 0.01 then math.abs(side) / length else 0
+	-- Squared, so small steering errors while turning barely matter.
+	local speed = full * (1 - (1 - strafeMultiplier) * sideways * sideways)
+	if math.abs(humanoid.WalkSpeed - speed) > 0.05 then
+		humanoid.WalkSpeed = speed
+	end
+end
+
 local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, set: AnimationConfig.AnimationSet)
 	local animator = humanoid:WaitForChild("Animator") :: Animator
 	local scale = char:GetScale() / set.MeasuredScale
@@ -171,7 +208,9 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 			weights.Idle = 1 - moving
 
 			if moving > 0 then
-				local sprinting = char:GetAttribute("SprintMultiplier") ~= nil or speed > set.RunAboveSpeed
+				-- Sprint and Frenzy both use Run.
+				local sprinting = char:GetAttribute("SprintMultiplier") ~= nil
+					or ((char:GetAttribute("Buff_Speed") :: number?) or 1) > 1
 				local main = if forward < 0 then "Back" elseif sprinting then "Run" else "Walk"
 				local strafe = if side < 0 then "StrafeLeft" else "StrafeRight"
 				local mainStride, strafeStride = stride(gaits[main]), stride(gaits[strafe])
@@ -243,6 +282,7 @@ local function start(char: Model)
 		local alive = humanoid.Health > 0
 		updateFacing(alive and not humanoid.Sit and not humanoid.PlatformStand)
 		if alive then
+			updateStrafeSpeed(char, humanoid, set.StrafeMultiplier)
 			updateLocomotion(dt)
 		end
 	end)
