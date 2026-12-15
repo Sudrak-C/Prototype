@@ -108,7 +108,9 @@ local CombatConfig = {
 			DummyAttack = "/dummyattack",
 			Char = "/char", -- /char <id>, e.g. /char rake
 			Anim = "/anim", -- /anim idle|walk|run|strafel|strafer|back|off
+			Speed = "/speed", -- shows your real speed on screen
 		},
+		SpeedReadoutInterval = 0.25, -- seconds each /speed reading is averaged over
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's
 		-- owner and a group owner's rank (255) are always allowed.

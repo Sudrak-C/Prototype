@@ -42,7 +42,7 @@ local function makeHumanoid(rig: Model, settings: Types.RigDef, from: Humanoid?)
 	humanoid.AutomaticScalingEnabled = false
 	humanoid.RequiresNeck = false
 	humanoid.BreakJointsOnDeath = false
-	humanoid.AutoRotate = false -- the client turns it to the camera (RigController)
+	humanoid.AutoRotate = false -- the client turns it (CameraLock)
 	humanoid.HipHeight = settings.HipHeight
 	humanoid.CameraOffset = Vector3.new(0, settings.CameraHeight, 0)
 	if from then

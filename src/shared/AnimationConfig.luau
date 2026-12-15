@@ -6,7 +6,8 @@
 --   Speed        playback speed. 1 = as made, negative = reversed.
 --   GroundSpeed  studs/s the feet travel at Speed 1 (measured from the clip).
 --                With MatchGround on, playback is also multiplied by
---                move speed / GroundSpeed, kept within MinMatch and MaxMatch.
+--                state speed (WalkSpeed) / GroundSpeed, kept within MinMatch
+--                and MaxMatch. This never changes how fast the body moves.
 --   DiagonalBias share of this clip in diagonals (higher = more of it).
 -- Keep every clip here on the same Priority, or they can't blend. Attacks play
 -- on Action (server/Combat/Animations), which overrides Movement.
@@ -24,12 +25,11 @@ export type AnimationSet = {
 	MeasuredScale: number, -- model scale the GroundSpeed values were measured at
 	FadeTime: number, -- seconds to blend between clips
 	FullMoveSpeed: number, -- studs/s at which Idle is fully blended out
-	StrafeMultiplier: number, -- sideways speed, as a multiple of forward speed
+	StrafeSpeedMultiplier: number, -- sideways speed in lock mode, 0.1-1 (1 = off)
 	MatchGround: boolean, -- false = every clip just plays at its own Speed
 	MinMatch: number, -- limits for the move speed / GroundSpeed multiplier
 	MaxMatch: number,
 	SpeedSmoothing: number, -- seconds for playback to follow a change of speed
-	TurnResponsiveness: number, -- how fast the body turns to the camera (5-200)
 	Clips: {
 		Idle: Clip,
 		Walk: Clip,
@@ -47,12 +47,11 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		MeasuredScale = 5.524,
 		FadeTime = 0.2,
 		FullMoveSpeed = 4,
-		StrafeMultiplier = 0.5,
+		StrafeSpeedMultiplier = 1,
 		MatchGround = true,
 		MinMatch = 0.5,
-		MaxMatch = 1.5,
+		MaxMatch = 2,
 		SpeedSmoothing = 0.15,
-		TurnResponsiveness = 25,
 
 		Clips = {
 			Idle = {

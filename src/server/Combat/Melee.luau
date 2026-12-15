@@ -55,7 +55,19 @@ function Melee.open(player: Player, seq: number, attack: Types.AttackDef)
 	end)
 end
 
-local function onHit(player: Player, seq: any, target: any)
+-- Flat direction the attacker faced when it hit. Uses the client's own report,
+-- because the server's copy of the body turns a moment later than the client's.
+local function attackLook(reported: any, root: BasePart): Vector3
+	if typeof(reported) == "Vector3" then
+		local flat = reported * Vector3.new(1, 0, 1)
+		if flat.Magnitude > 0.1 and flat.Magnitude < 2 then -- also refuses NaN
+			return flat
+		end
+	end
+	return root.CFrame.LookVector * Vector3.new(1, 0, 1)
+end
+
+local function onHit(player: Player, seq: any, target: any, reportedLook: any)
 	if typeof(seq) ~= "number" or typeof(target) ~= "Instance" or not target:IsA("Model") then
 		return
 	end
@@ -96,7 +108,7 @@ local function onHit(player: Player, seq: any, target: any)
 	-- Facing: target must be roughly in front (ignored when very close).
 	if dist > Config.FacingCheckMinDistance then
 		local flat = offset * Vector3.new(1, 0, 1)
-		local look = attackerRoot.CFrame.LookVector * Vector3.new(1, 0, 1)
+		local look = attackLook(reportedLook, attackerRoot)
 		if flat.Magnitude > 0 and look.Magnitude > 0 and flat.Unit:Dot(look.Unit) < Config.MinFacingDot then
 			return
 		end

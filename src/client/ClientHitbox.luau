@@ -53,7 +53,7 @@ function ClientHitbox.run(seq: number, hitbox: Types.HitboxDef, maxTargets: numb
 				if humanoid and humanoid.Health > 0 then
 					hit[model] = true
 					count += 1
-					remote:FireServer(seq, model)
+					remote:FireServer(seq, model, root.CFrame.LookVector)
 				end
 			end
 		end

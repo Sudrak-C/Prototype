@@ -1,11 +1,14 @@
 --!strict
 -- Drives your own character when it uses a custom rig (attribute "Rig"):
--- camera, turning to face the camera, and blended movement animations.
+-- camera subject and blended movement animations. Turning is in CameraLock.
 -- Animations played here replicate to everyone through the Animator.
 --
--- Each clip's playback speed depends only on its own config and how fast the
--- body is meant to move (input x WalkSpeed). Physics velocity and the way the
--- body faces aren't used, so turning can't change the animation.
+-- Free camera uses Idle, Walk and Run. Strafe and Back are only used while the
+-- body is held to the camera (lock mode or first person).
+--
+-- Each clip's playback speed depends only on its own config and WalkSpeed.
+-- Direction, physics velocity and the way the body faces aren't used, so
+-- turning can't change it. Nothing here changes how fast the body moves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +17,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AnimationConfig = require(Shared:WaitForChild("AnimationConfig"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
+local CameraLock = require(script.Parent.CameraLock)
+local MoveInput = require(script.Parent.MoveInput)
 
 type Gait = {
 	clip: AnimationConfig.Clip,
@@ -29,67 +34,6 @@ local SPEED_STEP = 0.03 -- same for playback speed (fraction)
 -- "Off" for a clip. Never use 0: a track at weight 0 ends, and AdjustWeight
 -- can't bring an ended track back, which leaves the body in its rest pose.
 local MIN_WEIGHT = 0.001
-
--- Turns the body to the camera's direction. Returns the per-frame update.
-local function makeFacing(root: BasePart, responsiveness: number): (boolean) -> ()
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "FacingAttachment"
-	attachment.Parent = root
-	local align = Instance.new("AlignOrientation")
-	align.Name = "FaceCamera"
-	align.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	align.Attachment0 = attachment
-	align.MaxTorque = math.huge
-	align.Responsiveness = responsiveness
-	align.CFrame = root.CFrame.Rotation
-	align.Parent = root
-
-	return function(enabled: boolean)
-		align.Enabled = enabled
-		local camera = workspace.CurrentCamera
-		local look = if camera then camera.CFrame.LookVector * Vector3.new(1, 0, 1) else Vector3.zero
-		if look.Magnitude > 0.01 then
-			align.CFrame = CFrame.lookAlong(Vector3.zero, look.Unit)
-		end
-	end
-end
-
--- Where the player is steering, relative to the camera: side (right = +) and
--- forward, length 0-1. Uses input only, so turning doesn't change it.
-local function steering(humanoid: Humanoid): (number, number)
-	local camera = workspace.CurrentCamera
-	local look = if camera then camera.CFrame.LookVector * Vector3.new(1, 0, 1) else Vector3.zero
-	if look.Magnitude < 0.01 then
-		return 0, 0
-	end
-	look = look.Unit
-	local move = humanoid.MoveDirection
-	return move:Dot(look:Cross(Vector3.yAxis)), move:Dot(look)
-end
-
--- Slows sideways movement. The server still decides the full speed (through
--- the attributes below, see server/Combat/Movement); this only lowers it.
-local function updateStrafeSpeed(char: Model, humanoid: Humanoid, strafeMultiplier: number)
-	local base = char:GetAttribute("BaseWalkSpeed") :: number?
-	if not base then
-		return
-	end
-	local full = base
-		* ((char:GetAttribute("Buff_Speed") :: number?) or 1)
-		* ((char:GetAttribute("SprintMultiplier") :: number?) or 1)
-	if char:GetAttribute("Stunned") == true then
-		full = 0
-	end
-
-	local side, forward = steering(humanoid)
-	local length = math.sqrt(side * side + forward * forward)
-	local sideways = if length > 0.01 then math.abs(side) / length else 0
-	-- Squared, so small steering errors while turning barely matter.
-	local speed = full * (1 - (1 - strafeMultiplier) * sideways * sideways)
-	if math.abs(humanoid.WalkSpeed - speed) > 0.05 then
-		humanoid.WalkSpeed = speed
-	end
-end
 
 local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationConfig.AnimationSet)
 	local animator = humanoid:WaitForChild("Animator") :: Animator
@@ -167,18 +111,22 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 
 		local weights: { [string]: number } = {}
 
-		-- How fast the body is meant to move. WalkSpeed is 0 while stunned.
-		local wantedSpeed = humanoid.WalkSpeed * math.min(humanoid.MoveDirection.Magnitude, 1)
-		smoothedSpeed += (wantedSpeed - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
+		-- The speed of the current state (walk, sprint, Frenzy), set by the
+		-- server. 0 while stunned.
+		local stateSpeed = humanoid.WalkSpeed
+		smoothedSpeed += (stateSpeed - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
 
 		local forced = char:GetAttribute("ForceAnim")
 		if typeof(forced) == "string" and gaits[forced] then
 			weights[forced] = 1
 		else
-			local side, forward = steering(humanoid)
-			local moving = math.clamp(wantedSpeed / set.FullMoveSpeed, 0, 1)
-			if math.abs(side) + math.abs(forward) < 0.01 then
-				moving = 0
+			local side, forward = MoveInput.steering()
+			local moving = 0
+			if math.abs(side) + math.abs(forward) > 0.01 then
+				moving = math.clamp(stateSpeed / set.FullMoveSpeed, 0, 1)
+			end
+			if not CameraLock.isFacingCamera() then
+				side, forward = 0, 1 -- the body faces the way it moves
 			end
 			weights.Idle = 1 - moving
 
@@ -200,8 +148,12 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 		for name, gait in gaits do
 			setWeight(gait, weights[name] or 0)
 			keepPlaying(gait)
+			local speed = smoothedSpeed
+			if name == "StrafeLeft" or name == "StrafeRight" then
+				speed *= set.StrafeSpeedMultiplier
+			end
 			-- /anim shows clips exactly as configured.
-			setSpeed(gait, if forced then gait.clip.Speed else playbackSpeed(gait, smoothedSpeed))
+			setSpeed(gait, if forced then gait.clip.Speed else playbackSpeed(gait, speed))
 		end
 	end
 end
@@ -231,7 +183,6 @@ local function start(char: Model)
 		return
 	end
 
-	local updateFacing = makeFacing(root, set.TurnResponsiveness)
 	local updateLocomotion = makeLocomotion(char, humanoid, set)
 
 	local connection: RBXScriptConnection
@@ -240,10 +191,7 @@ local function start(char: Model)
 			connection:Disconnect()
 			return
 		end
-		local alive = humanoid.Health > 0
-		updateFacing(alive and not humanoid.Sit and not humanoid.PlatformStand)
-		if alive then
-			updateStrafeSpeed(char, humanoid, set.StrafeMultiplier)
+		if humanoid.Health > 0 then
 			updateLocomotion(dt)
 		end
 	end)

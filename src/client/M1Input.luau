@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatConfig"))
+local CameraLock = require(script.Parent.CameraLock)
 local ClientHitbox = require(script.Parent.ClientHitbox)
 local LocalState = require(script.Parent.LocalState)
 
@@ -35,6 +36,7 @@ function M1Input.init()
 		end
 		lastSent = os.clock()
 
+		CameraLock.faceCamera(Config.M1.Hitbox.ActiveTime)
 		local seq = LocalState.nextSeq()
 		remote:FireServer(seq)
 		ClientHitbox.run(seq, Config.M1.Hitbox, Config.M1.MaxTargets)

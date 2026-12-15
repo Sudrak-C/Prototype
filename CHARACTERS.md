@@ -27,6 +27,12 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 - Animation ids and settings are in `src/shared/AnimationConfig.luau`.
 - Dev command: `/anim idle | walk | run | strafel | strafer | back | off`.
 
+## Movement and camera (all characters)
+
+- Speed is `WalkSpeed` × sprint × buffs, set only by the server. Direction never changes it. `/speed` (developers) shows your real speed.
+- `CameraConfig.luau` holds the Ctrl camera lock, dot, phone button and turning settings.
+- A new menu must call `CameraLock.setMenuOpen("Name", true)` when it opens and `false` when it closes, so the mouse is released.
+
 ## Ability fields
 
 | Field | Required | What it does |
