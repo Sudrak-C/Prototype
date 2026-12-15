@@ -3,10 +3,9 @@
 -- camera, turning to face the camera, and blended movement animations.
 -- Animations played here replicate to everyone through the Animator.
 --
--- Animation speed comes from the INTENDED movement (input x WalkSpeed), never
--- from physics velocity: while turning, velocity lags behind the body and
--- looks like strafing. All movement clips share one step cycle so they blend
--- in time with each other.
+-- How the feet stay planted: every movement clip runs on one shared step
+-- cycle. Clips are weighted so the blended step points where the body is
+-- really moving, and the cycle runs at (real speed / blended step length).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,11 +23,6 @@ type Gait = {
 }
 
 local RigController = {}
-
--- The rigged character being controlled, and where it is asked to go:
--- X = right, Y = forward, relative to the camera; length 0-1.
-local moving: { humanoid: Humanoid, strafe: number }? = nil
-local intent = Vector2.zero
 
 local WEIGHT_STEP = 0.03 -- ignore smaller weight changes (they replicate)
 local SPEED_STEP = 0.03 -- same for playback speed (fraction)
@@ -62,7 +56,7 @@ local function makeFacing(root: BasePart, responsiveness: number): (boolean) -> 
 	end
 end
 
-local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationConfig.AnimationSet)
+local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, set: AnimationConfig.AnimationSet)
 	local animator = humanoid:WaitForChild("Animator") :: Animator
 	local scale = char:GetScale() / set.MeasuredScale
 
@@ -81,10 +75,9 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 
 	local cycle = 0 -- shared step cycle, 0-1; 0 = right foot planted
 
-	-- THE speed formula: step cycles/second that make this clip's feet match
-	-- the ground at `speed` studs/s. Playback speed = cadence * Length.
-	local function cadenceFor(gait: Gait, speed: number): number
-		return speed / ((gait.clip.GroundSpeed :: number) * scale) / gait.track.Length
+	-- Studs the body travels in one full step cycle of this clip.
+	local function stride(gait: Gait): number
+		return (gait.clip.GroundSpeed or 0) * scale * gait.track.Length
 	end
 
 	local function setWeight(gait: Gait, weight: number)
@@ -136,14 +129,13 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 				seek(gait, wanted)
 			else
 				-- Visible: catch up gently instead of jumping.
-				speed *= 1 + math.clamp(off * direction * 2, -set.MaxSyncCorrection, set.MaxSyncCorrection)
+				speed *= 1 + math.clamp(off * direction * 2, -0.25, 0.25)
 			end
 		end
 		setSpeed(gait, speed)
 	end
 
 	local ready = false
-	local smoothed = Vector2.zero -- intended velocity, studs/s (X right, Y forward)
 	return function(dt: number)
 		if not ready then
 			for _, gait in gaits do
@@ -165,41 +157,39 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 			weights[forced] = 1
 			cadence = 1 / gaits[forced].track.Length
 		else
-			local wanted = intent * humanoid.WalkSpeed -- WalkSpeed is 0 while stunned
-			smoothed = smoothed:Lerp(wanted, 1 - math.exp(-dt / set.SpeedSmoothing))
-			local side, forward = smoothed.X, smoothed.Y
-			local speed = smoothed.Magnitude
+			local velocity = root.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity)
+			local forward, side = -velocity.Z, velocity.X
+			local speed = math.sqrt(forward * forward + side * side)
+			if char:GetAttribute("Stunned") == true then
+				speed = 0 -- knockback isn't walking
+			end
 
-			local amount = if speed < 0.1 then 0 else math.clamp(speed / set.FullMoveSpeed, 0, 1)
-			weights.Idle = 1 - amount
+			local moving = math.clamp(speed / set.FullMoveSpeed, 0, 1)
+			if speed < 0.1 then
+				moving = 0
+			end
+			weights.Idle = 1 - moving
 
-			if amount > 0 then
-				-- Sprint and Frenzy both use Run.
-				local running = char:GetAttribute("SprintMultiplier") ~= nil
-					or ((char:GetAttribute("Buff_Speed") :: number?) or 1) > 1
-				local main = if forward < 0 then "Back" elseif running then "Run" else "Walk"
+			if moving > 0 then
+				local sprinting = char:GetAttribute("SprintMultiplier") ~= nil or speed > set.RunAboveSpeed
+				local main = if forward < 0 then "Back" elseif sprinting then "Run" else "Walk"
 				local strafe = if side < 0 then "StrafeLeft" else "StrafeRight"
-				local mainGait, strafeGait = gaits[main], gaits[strafe]
+				local mainStride, strafeStride = stride(gaits[main]), stride(gaits[strafe])
 
-				local mainCadence = cadenceFor(mainGait, math.abs(forward))
-				local strafeCadence = cadenceFor(strafeGait, math.abs(side))
+				-- Longer steps need less weight to cover the same ground.
+				local mainWeight = math.abs(forward) / mainStride * (gaits[main].clip.DiagonalBias or 1)
+				local strafeWeight = math.abs(side) / strafeStride * (gaits[strafe].clip.DiagonalBias or 1)
+				local total = mainWeight + strafeWeight
+				mainWeight /= total
+				strafeWeight /= total
 
-				-- Weights choose the pose; for speed they only set the cap below.
-				local mainPart = mainCadence * (mainGait.clip.DiagonalBias or 1)
-				local strafePart = strafeCadence * (strafeGait.clip.DiagonalBias or 1)
-				local mainWeight = mainPart / (mainPart + strafePart)
-				local strafeWeight = 1 - mainWeight
-				weights[main] = mainWeight * amount
-				weights[strafe] = strafeWeight * amount
-
-				-- Straight = that clip's own cadence; diagonals land in between.
-				cadence = math.sqrt(mainCadence * mainCadence + strafeCadence * strafeCadence)
-				local limit = set.MaxPlaybackSpeed
-					* (mainWeight / mainGait.track.Length + strafeWeight / strafeGait.track.Length)
-				cadence = math.min(cadence, limit)
+				local step = Vector2.new(mainWeight * mainStride, strafeWeight * strafeStride).Magnitude
+				cadence = math.min(speed / step, set.MaxStepsPerSecond)
 				if humanoid.FloorMaterial == Enum.Material.Air then
 					cadence *= set.AirSpeed
 				end
+				weights[main] = mainWeight * moving
+				weights[strafe] = strafeWeight * moving
 			end
 		end
 
@@ -242,17 +232,12 @@ local function start(char: Model)
 	end
 
 	local updateFacing = makeFacing(root, set.TurnResponsiveness)
-	local updateLocomotion = makeLocomotion(char, humanoid, set)
-	local control = { humanoid = humanoid, strafe = math.clamp(set.StrafeMultiplier, 0, 1) }
-	moving = control
+	local updateLocomotion = makeLocomotion(char, humanoid, root, set)
 
 	local connection: RBXScriptConnection
 	connection = RunService.PreAnimation:Connect(function(dt)
 		if not char:IsDescendantOf(workspace) then
 			connection:Disconnect()
-			if moving == control then
-				moving = nil
-			end
 			return
 		end
 		local alive = humanoid.Health > 0
@@ -263,31 +248,8 @@ local function start(char: Model)
 	end)
 end
 
--- Runs right after Roblox's own control script each frame and repeats its move
--- request with the sideways part slowed down. Works for keyboard, gamepad and
--- touch. Humanoids move slower when the move vector is shorter than 1.
-local function bindMovement(player: Player)
-	local playerModule = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: any
-	local controls = require(playerModule):GetControls()
-
-	RunService:BindToRenderStep("RigMovement", Enum.RenderPriority.Input.Value + 1, function()
-		local current = moving
-		if not current or current.humanoid.Health <= 0 then
-			intent = Vector2.zero
-			return
-		end
-		local input: Vector3 = controls:GetMoveVector()
-		if input.Magnitude > 1 then
-			input = input.Unit
-		end
-		intent = Vector2.new(input.X * current.strafe, -input.Z)
-		current.humanoid:Move(Vector3.new(intent.X, 0, -intent.Y), true)
-	end)
-end
-
 function RigController.init()
 	local player = Players.LocalPlayer
-	task.spawn(bindMovement, player)
 	player.CharacterAdded:Connect(start)
 	if player.Character then
 		task.spawn(start, player.Character)

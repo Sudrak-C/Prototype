@@ -1,11 +1,6 @@
 --!strict
--- Movement speeds, animation ids and settings for characters with their own
--- rig. A character file picks its set with `Rig.Animations`.
---
--- One formula sets every movement clip's playback speed:
---   playback = intended move speed / GroundSpeed * Speed
--- Intended move speed = WalkSpeed (character file, x sprint, x Frenzy),
--- x StrafeMultiplier when moving sideways.
+-- Animation ids and settings for characters with their own rig.
+-- A character file picks its set with `Rig.Animations`.
 --
 -- Clip fields:
 --   Speed        playback multiplier. Movement clips already follow the real
@@ -13,7 +8,7 @@
 --   GroundSpeed  studs/s the feet travel at Speed 1 (measured from the clip).
 --   Phase        0-1, where in the clip the right foot is planted. Keeps the
 --                steps of blended clips in sync.
---   DiagonalBias share of this clip in diagonals (higher = more of it).
+--   DiagonalBias share of this clip in diagonals (1 = exact foot match).
 -- Keep every clip here on the same Priority, or they can't blend. Attacks play
 -- on Action (server/Combat/Animations), which overrides Movement.
 
@@ -31,11 +26,8 @@ export type AnimationSet = {
 	MeasuredScale: number, -- model scale the GroundSpeed values were measured at
 	FadeTime: number, -- seconds to blend between clips
 	FullMoveSpeed: number, -- studs/s at which Idle is fully blended out
-	SprintMultiplier: number, -- sprint speed, as a multiple of walk speed
-	StrafeMultiplier: number, -- sideways speed, as a multiple of forward speed (max 1)
-	SpeedSmoothing: number, -- seconds for the animation to follow a change of speed
-	MaxPlaybackSpeed: number, -- no movement clip plays faster than this
-	MaxSyncCorrection: number, -- extra speed allowed to bring blended clips back in step (0.1 = 10%)
+	RunAboveSpeed: number, -- also use Run above this speed (e.g. Frenzy without sprint)
+	MaxStepsPerSecond: number, -- caps how fast the legs can go (full left+right cycles)
 	AirSpeed: number, -- leg speed multiplier while in the air
 	TurnResponsiveness: number, -- how fast the body turns to the camera (5-200)
 	Clips: {
@@ -55,11 +47,8 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		MeasuredScale = 5.524,
 		FadeTime = 0.2,
 		FullMoveSpeed = 4,
-		SprintMultiplier = 1.15,
-		StrafeMultiplier = 0.5,
-		SpeedSmoothing = 0.12,
-		MaxPlaybackSpeed = 3,
-		MaxSyncCorrection = 0.1,
+		RunAboveSpeed = 20,
+		MaxStepsPerSecond = 3,
 		AirSpeed = 0.3,
 		TurnResponsiveness = 25,
 
