@@ -4,7 +4,8 @@
 -- Animations played here replicate to everyone through the Animator.
 --
 -- Each clip's playback speed depends only on its own config and how fast the
--- body moves, never on the other clips or their weights.
+-- body is meant to move (input x WalkSpeed). Physics velocity and the way the
+-- body faces aren't used, so turning can't change the animation.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -90,7 +91,7 @@ local function updateStrafeSpeed(char: Model, humanoid: Humanoid, strafeMultipli
 	end
 end
 
-local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, set: AnimationConfig.AnimationSet)
+local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationConfig.AnimationSet)
 	local animator = humanoid:WaitForChild("Animator") :: Animator
 	local scale = char:GetScale() / set.MeasuredScale
 
@@ -105,11 +106,6 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 		local weight = if name == "Idle" then 1 else MIN_WEIGHT
 		track:Play(0, weight, if name == "Idle" then clip.Speed else 0)
 		gaits[name] = { clip = clip, track = track, target = weight, speed = track.Speed }
-	end
-
-	-- Studs the body travels in one full step cycle of this clip.
-	local function stride(gait: Gait): number
-		return (gait.clip.GroundSpeed or 0) * scale * gait.track.Length
 	end
 
 	local function setWeight(gait: Gait, weight: number)
@@ -171,23 +167,17 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 
 		local weights: { [string]: number } = {}
 
-		-- How fast the body moves, in any direction.
-		local flat = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
-		smoothedSpeed += (flat.Magnitude - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
+		-- How fast the body is meant to move. WalkSpeed is 0 while stunned.
+		local wantedSpeed = humanoid.WalkSpeed * math.min(humanoid.MoveDirection.Magnitude, 1)
+		smoothedSpeed += (wantedSpeed - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
 
 		local forced = char:GetAttribute("ForceAnim")
 		if typeof(forced) == "string" and gaits[forced] then
 			weights[forced] = 1
 		else
-			local velocity = root.CFrame:VectorToObjectSpace(root.AssemblyLinearVelocity)
-			local forward, side = -velocity.Z, velocity.X
-			local speed = math.sqrt(forward * forward + side * side)
-			if char:GetAttribute("Stunned") == true then
-				speed = 0 -- knockback isn't walking
-			end
-
-			local moving = math.clamp(speed / set.FullMoveSpeed, 0, 1)
-			if speed < 0.1 then
+			local side, forward = steering(humanoid)
+			local moving = math.clamp(wantedSpeed / set.FullMoveSpeed, 0, 1)
+			if math.abs(side) + math.abs(forward) < 0.01 then
 				moving = 0
 			end
 			weights.Idle = 1 - moving
@@ -198,15 +188,10 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, root: BasePart, s
 					or ((char:GetAttribute("Buff_Speed") :: number?) or 1) > 1
 				local main = if forward < 0 then "Back" elseif sprinting then "Run" else "Walk"
 				local strafe = if side < 0 then "StrafeLeft" else "StrafeRight"
-				local mainStride, strafeStride = stride(gaits[main]), stride(gaits[strafe])
-
-				-- Longer steps need less weight to cover the same ground.
-				local mainWeight = math.abs(forward) / mainStride * (gaits[main].clip.DiagonalBias or 1)
-				local strafeWeight = math.abs(side) / strafeStride * (gaits[strafe].clip.DiagonalBias or 1)
-				local total = mainWeight + strafeWeight
-				mainWeight /= total
-				strafeWeight /= total
-
+				local mainPart = math.abs(forward) * (gaits[main].clip.DiagonalBias or 1)
+				local strafePart = math.abs(side) * (gaits[strafe].clip.DiagonalBias or 1)
+				local mainWeight = mainPart / (mainPart + strafePart)
+				local strafeWeight = 1 - mainWeight
 				weights[main] = mainWeight * moving
 				weights[strafe] = strafeWeight * moving
 			end
@@ -247,7 +232,7 @@ local function start(char: Model)
 	end
 
 	local updateFacing = makeFacing(root, set.TurnResponsiveness)
-	local updateLocomotion = makeLocomotion(char, humanoid, root, set)
+	local updateLocomotion = makeLocomotion(char, humanoid, set)
 
 	local connection: RBXScriptConnection
 	connection = RunService.PreAnimation:Connect(function(dt)
