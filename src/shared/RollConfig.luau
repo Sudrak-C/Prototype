@@ -1,0 +1,148 @@
+--!strict
+-- Everything about the role roll screen: the demo lobby, entities, layout,
+-- timings and sounds. Colours and fonts come from UiConfig.
+--   server/RollService   picks the results
+--   client/RollScreen    animates towards them
+
+export type Member = {
+	Name: string,
+	UserId: number, -- whose headshot to show; 0 = none
+	Image: string, -- shown instead of a headshot, if not ""
+	Fake: boolean,
+	Protectors: { string }, -- unlocked entities
+	Hunters: { string },
+}
+-- Member is a position in Lobby.
+export type Pick = { Member: number, Entity: string? }
+export type Results = { Lobby: { Member }, Survivor: Pick, Protectors: { Pick }, Hunter: Pick }
+
+local RollConfig = {
+	Command = "/roll",
+	ProtectorCount = 5,
+
+	-- Entity icons: "rbxassetid://..." or "" for a blank square.
+	Entities = {
+		-- Protectors
+		["Rake"] = { Icon = "" },
+		["El Silbon"] = { Icon = "" },
+		["Mothman"] = { Icon = "" },
+		["Placeholder A"] = { Icon = "" },
+		["Placeholder B"] = { Icon = "" },
+		-- Hunters
+		["Wendigo"] = { Icon = "" },
+		["Grim Reaper"] = { Icon = "" },
+		["The Glitch"] = { Icon = "" },
+	} :: { [string]: { Icon: string } },
+
+	-- What real players have unlocked, until that is saved somewhere.
+	RealPlayers = {
+		Protectors = { "Rake", "El Silbon", "Mothman" },
+		Hunters = { "Wendigo", "Grim Reaper", "The Glitch" },
+	},
+
+	-- Fill the lobby up when there aren't enough real players.
+	-- Optional per fake: FaceUserId or FaceImage instead of FakeFace's.
+	FakeLobby = {
+		{ Name = "Ghoulwick", Protectors = { "Rake", "Mothman" }, Hunters = { "Wendigo" } },
+		{ Name = "Mara_Vex", Protectors = { "El Silbon" }, Hunters = { "Wendigo", "The Glitch" } },
+		{ Name = "Nightjar", Protectors = { "Mothman", "Placeholder A" }, Hunters = { "Grim Reaper" } },
+		{ Name = "OldBriar", Protectors = { "Rake", "El Silbon" }, Hunters = { "Wendigo", "Grim Reaper" } },
+		{ Name = "Sable_Finch", Protectors = { "Placeholder B", "Rake" }, Hunters = { "The Glitch" } },
+		{ Name = "Crowmarsh", Protectors = { "El Silbon", "Mothman" }, Hunters = { "Grim Reaper", "The Glitch" } },
+		{ Name = "Hollis", Protectors = { "Placeholder A", "Placeholder B" }, Hunters = { "Wendigo" } },
+	} :: { { Name: string, Protectors: { string }, Hunters: { string }, FaceUserId: number?, FaceImage: string? } },
+
+	-- The placeholder face of the fakes: this user's headshot (1 = the Roblox
+	-- account), or Image if it isn't "", tinted dark.
+	FakeFace = {
+		UserId = 1,
+		Image = "",
+		Color = Color3.fromRGB(78, 74, 70),
+	},
+
+	Labels = {
+		Survivor = "SURVIVOR",
+		Protectors = "PROTECTORS",
+		Hunter = "HUNTER",
+		Hidden = "???", -- the Hunter's name before the reveal
+	},
+
+	Background = {
+		Opacity = 0.9, -- black over the game
+		SmokeOpacity = 0.12, -- UiConfig.GrungeTextureId
+		SmokeScale = 1.9, -- x the screen's longest side
+		VignetteImage = "", -- "rbxassetid://..."; "" = plain darker edges
+		VignetteOpacity = 0.85,
+		VignetteSize = 0.3, -- plain edges: how far in, as a share of the screen
+	},
+
+	-- In pixels on a UiConfig.Scale.ReferenceSize screen; scaled to fit.
+	Layout = {
+		Card = Vector2.new(190, 188),
+		CardGap = 16,
+		RowGap = 12,
+		LabelHeight = 28,
+		LabelTextSize = 24,
+		NameTextSize = 21,
+		EntityTextSize = 17,
+		FaceSize = 92, -- Protectors and the Hunter
+		FaceSizeAlone = 122, -- the Survivor, who has no entity
+		IconSize = 24,
+	},
+
+	SilhouetteBack = Color3.fromRGB(112, 14, 18), -- behind the black silhouettes
+
+	Reel = {
+		SwapsPerSecond = 14, -- on average; with Quad it starts twice as fast
+		EasingStyle = Enum.EasingStyle.Quad, -- Cubic or Quart = faster start, slower end
+		EasingDirection = Enum.EasingDirection.Out,
+		Overshoot = 0.14, -- of a card, past the result
+		SettleTime = 0.16, -- seconds to snap back
+		-- Motion blur: a faint copy trailing behind.
+		BlurOpacity = 0.35, -- 0 = off
+		BlurTime = 0.014, -- seconds of movement it trails by...
+		BlurMax = 0.4, -- ...up to this much of a card
+	},
+
+	-- Seconds.
+	Timing = {
+		FadeIn = 0.4,
+		FaceTimeout = 2.5, -- longest wait for the headshots to load
+		SurvivorRoll = 4.2,
+		AfterSurvivor = 0.7,
+		ProtectorRoll = 2.4, -- the leftmost one
+		ProtectorGap = 0.3, -- each next one locks in this much later
+		AfterProtectors = 0.8,
+		HunterRoll = 3.4,
+		HunterHold = 1.5, -- landed, still a silhouette
+		RevealFlash = 0.12, -- fully white outline before the reveal
+		EndHold = 3,
+		FadeOut = 0.8,
+	},
+
+	Landing = {
+		Pop = 0.08, -- how much bigger the card gets
+		PopTime = 0.3,
+		FlashHold = 0.06, -- seconds the outline stays white
+		FlashFade = 0.35,
+		FlashThickness = 3,
+		RevealPop = 0.14, -- the Hunter's reveal
+	},
+
+	Heartbeat = {
+		Interval = 0.72, -- seconds between beats while the Hunter holds
+		Shake = 5, -- pixels, at each beat
+		ShakeDecay = 7, -- higher = dies down faster
+	},
+
+	-- Id = "" for no sound.
+	Sounds = {
+		Tick = { Id = "", Volume = 0.4, PlaybackSpeed = 1 },
+		Thunk = { Id = "", Volume = 0.8, PlaybackSpeed = 1 },
+		Heartbeat = { Id = "", Volume = 1, PlaybackSpeed = 1 },
+		Reveal = { Id = "", Volume = 1, PlaybackSpeed = 1 },
+	} :: { [string]: { Id: string, Volume: number, PlaybackSpeed: number } },
+	TickMinGap = 0.035, -- seconds; faster ticks are skipped
+}
+
+return RollConfig

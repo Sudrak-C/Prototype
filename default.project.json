@@ -16,7 +16,8 @@
         "HitReport": { "$className": "RemoteEvent" },
         "ParryRequest": { "$className": "RemoteEvent" },
         "AbilityRequest": { "$className": "RemoteEvent" },
-        "SprintRequest": { "$className": "RemoteEvent" }
+        "SprintRequest": { "$className": "RemoteEvent" },
+        "RollPlay": { "$className": "RemoteEvent" }
       }
     },
 
