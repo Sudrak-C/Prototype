@@ -7,11 +7,17 @@ local CameraConfig = {
 		Keys = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- toggle
 		-- Extra camera offset while locked. X = right, Y = up, Z = back.
 		CameraOffset = Vector3.new(0, 0, 0),
+		OffsetTime = 0.25, -- seconds to slide to and from CameraOffset
+		-- Seconds for mouse look to ease in after entering or leaving lock.
+		EaseTime = 0.25,
 	},
 
-	Dot = {
+	-- Shown in the centre while locked. Set Image to "rbxassetid://..." to
+	-- replace the dot with your own crosshair (and raise Size to fit it).
+	Crosshair = {
+		Image = "", -- "" = plain round dot
 		Size = 4, -- pixels
-		Color = Color3.fromRGB(255, 255, 255),
+		Color = Color3.fromRGB(255, 255, 255), -- tints the image too
 		Transparency = 0.15,
 	},
 
@@ -27,14 +33,21 @@ local CameraConfig = {
 		Transparency = 0.4,
 	},
 
-	-- How fast the body turns (5 = slow, 200 = instant).
+	-- How the body turns.
 	Turn = {
-		Free = 25, -- towards the movement direction
-		Locked = 50, -- towards the camera
+		Free = 25, -- towards the movement direction (5 = slow, 200 = instant)
+		LockedTime = 0.1, -- seconds to catch up with the camera (higher = softer)
+		LockedMaxSpeed = 720, -- fastest turn towards the camera, degrees/s
 	},
-	-- Free camera: seconds the body keeps facing the camera after an attack or
-	-- ability. Longer hitboxes keep it facing until they end.
+
+	-- Free camera only: turn the body to the camera when attacking? Off = the
+	-- attack goes where the body already faces.
+	FaceCameraOnM1 = false,
+	FaceCameraOnAbility = false,
+	-- With those on: seconds the body keeps facing the camera afterwards.
+	-- Longer hitboxes keep it facing until they end.
 	AttackFaceTime = 0.4,
+
 	-- Zoomed in closer than this counts as first person, where the body faces
 	-- the camera like in lock mode.
 	FirstPersonDistance = 0.75,

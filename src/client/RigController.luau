@@ -9,6 +9,8 @@
 -- Each clip's playback speed depends only on its own config and WalkSpeed.
 -- Direction, physics velocity and the way the body faces aren't used, so
 -- turning can't change it. Nothing here changes how fast the body moves.
+-- The exception is turning on the spot, which plays a strafe clip quietly at a
+-- speed that follows the turn (TurnInPlace in the config).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -52,12 +54,12 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 		gaits[name] = { clip = clip, track = track, target = weight, speed = track.Speed }
 	end
 
-	local function setWeight(gait: Gait, weight: number)
+	local function setWeight(gait: Gait, weight: number, fadeTime: number)
 		weight = math.max(weight, MIN_WEIGHT)
 		local settled = weight == MIN_WEIGHT or weight == 1
 		if math.abs(weight - gait.target) > WEIGHT_STEP or (settled and weight ~= gait.target) then
 			gait.target = weight
-			gait.track:AdjustWeight(weight, set.FadeTime)
+			gait.track:AdjustWeight(weight, fadeTime)
 		end
 	end
 
@@ -87,11 +89,30 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 
 	-- THE playback formula, used by every clip.
 	local function playbackSpeed(gait: Gait, moveSpeed: number): number
-		local ground = gait.clip.GroundSpeed
-		if not (set.MatchGround and ground) then
-			return gait.clip.Speed
+		local clip = gait.clip
+		local speed = clip.Speed
+		if set.MatchGround and clip.GroundSpeed then
+			speed *= math.clamp(moveSpeed / (clip.GroundSpeed * scale), set.MinMatch, set.MaxMatch)
 		end
-		return gait.clip.Speed * math.clamp(moveSpeed / (ground * scale), set.MinMatch, set.MaxMatch)
+		return speed * (clip.PlaybackScale or 1)
+	end
+
+	local turn = set.TurnInPlace
+	local turning = false -- stepping round on the spot
+	local turnSpeed: number? = nil -- strafe playback for that, kept while it fades out
+
+	-- Standing still: start or stop stepping round. Returns the turn rate.
+	local function updateTurning(standing: boolean): number
+		local rate = CameraLock.turnRate()
+		local needed = if turning then turn.StopRate else turn.StartRate
+		turning = standing and humanoid.FloorMaterial ~= Enum.Material.Air and math.abs(rate) > needed
+		if turning then
+			local speed = math.clamp(math.abs(rate) / turn.FullRate, turn.MinSpeed, turn.MaxSpeed)
+			turnSpeed = math.round(speed * 10) / 10 -- in steps, because changes replicate
+		elseif not standing then
+			turnSpeed = nil
+		end
+		return rate
 	end
 
 	local smoothedSpeed = 0
@@ -116,6 +137,7 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 		local stateSpeed = humanoid.WalkSpeed
 		smoothedSpeed += (stateSpeed - smoothedSpeed) * (1 - math.exp(-dt / set.SpeedSmoothing))
 
+		local fadeTime = set.FadeTime
 		local forced = char:GetAttribute("ForceAnim")
 		if typeof(forced) == "string" and gaits[forced] then
 			weights[forced] = 1
@@ -129,6 +151,16 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 				side, forward = 0, 1 -- the body faces the way it moves
 			end
 			weights.Idle = 1 - moving
+
+			local wasTurning = turning
+			local rate = updateTurning(moving == 0)
+			if turning then
+				weights.Idle = 1 - turn.Weight
+				weights[if rate > 0 then "StrafeRight" else "StrafeLeft"] = turn.Weight
+			end
+			if moving == 0 and (turning or wasTurning) then
+				fadeTime = turn.FadeTime
+			end
 
 			if moving > 0 then
 				-- Sprint and Frenzy both use Run.
@@ -146,14 +178,19 @@ local function makeLocomotion(char: Model, humanoid: Humanoid, set: AnimationCon
 		end
 
 		for name, gait in gaits do
-			setWeight(gait, weights[name] or 0)
+			setWeight(gait, weights[name] or 0, fadeTime)
 			keepPlaying(gait)
-			local speed = smoothedSpeed
-			if name == "StrafeLeft" or name == "StrafeRight" then
-				speed *= set.StrafeSpeedMultiplier
+			local speed
+			if forced then
+				speed = gait.clip.Speed -- /anim shows clips exactly as made
+			elseif name == "StrafeLeft" or name == "StrafeRight" then
+				speed = if turnSpeed
+					then gait.clip.Speed * turnSpeed * (gait.clip.PlaybackScale or 1)
+					else playbackSpeed(gait, smoothedSpeed * set.StrafeSpeedMultiplier)
+			else
+				speed = playbackSpeed(gait, smoothedSpeed)
 			end
-			-- /anim shows clips exactly as configured.
-			setSpeed(gait, if forced then gait.clip.Speed else playbackSpeed(gait, speed))
+			setSpeed(gait, speed)
 		end
 	end
 end

@@ -8,6 +8,8 @@
 --                With MatchGround on, playback is also multiplied by
 --                state speed (WalkSpeed) / GroundSpeed, kept within MinMatch
 --                and MaxMatch. This never changes how fast the body moves.
+--   PlaybackScale  your own tuning, multiplied on last (0.8 = 20% slower).
+--                Only the animation changes, not how fast the body moves.
 --   DiagonalBias share of this clip in diagonals (higher = more of it).
 -- Keep every clip here on the same Priority, or they can't blend. Attacks play
 -- on Action (server/Combat/Animations), which overrides Movement.
@@ -18,6 +20,7 @@ export type Clip = {
 	Looped: boolean,
 	Priority: Enum.AnimationPriority,
 	GroundSpeed: number?,
+	PlaybackScale: number?, -- default 1
 	DiagonalBias: number?,
 }
 
@@ -30,6 +33,17 @@ export type AnimationSet = {
 	MinMatch: number, -- limits for the move speed / GroundSpeed multiplier
 	MaxMatch: number,
 	SpeedSmoothing: number, -- seconds for playback to follow a change of speed
+	-- Standing still while the body turns with the camera: some strafe clip is
+	-- mixed into Idle so the feet step round.
+	TurnInPlace: {
+		Weight: number, -- share of the strafe clip (0 = off, 1 = no Idle)
+		StartRate: number, -- degrees/s of turning before it starts
+		StopRate: number, -- and below which it stops (keep under StartRate)
+		FullRate: number, -- degrees/s at which the clip plays at Speed 1
+		MinSpeed: number, -- playback limits
+		MaxSpeed: number,
+		FadeTime: number, -- seconds to blend in and out
+	},
 	Clips: {
 		Idle: Clip,
 		Walk: Clip,
@@ -52,6 +66,15 @@ local AnimationConfig: { [string]: AnimationSet } = {
 		MinMatch = 0.5,
 		MaxMatch = 2,
 		SpeedSmoothing = 0.15,
+		TurnInPlace = {
+			Weight = 0.4,
+			StartRate = 60,
+			StopRate = 25,
+			FullRate = 180,
+			MinSpeed = 0.5,
+			MaxSpeed = 1.5,
+			FadeTime = 0.25,
+		},
 
 		Clips = {
 			Idle = {
@@ -66,6 +89,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 8.25,
+				PlaybackScale = 0.8,
 			},
 			Run = {
 				Id = "rbxassetid://85251828051010",
@@ -73,6 +97,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 22.3,
+				PlaybackScale = 1.1,
 				DiagonalBias = 2.5, -- keep diagonal sprints looking like a run
 			},
 			StrafeLeft = {
@@ -81,6 +106,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 4.18,
+				PlaybackScale = 1,
 			},
 			StrafeRight = {
 				Id = "rbxassetid://82542348974540",
@@ -88,6 +114,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 4.18,
+				PlaybackScale = 1,
 			},
 			-- Walk, played backwards.
 			Back = {
@@ -96,6 +123,7 @@ local AnimationConfig: { [string]: AnimationSet } = {
 				Looped = true,
 				Priority = MOVEMENT,
 				GroundSpeed = 8.25,
+				PlaybackScale = 0.8,
 			},
 		},
 	},

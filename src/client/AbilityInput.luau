@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CameraConfig = require(Shared:WaitForChild("CameraConfig"))
 local Config = require(Shared:WaitForChild("CombatConfig"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
@@ -86,7 +87,9 @@ function AbilityInput.init()
 		end
 		localReadyAt[key] = now + ability.Cooldown
 
-		CameraLock.faceCamera()
+		if CameraConfig.FaceCameraOnAbility then
+			CameraLock.faceCamera()
+		end
 		local seq = LocalState.nextSeq()
 		remote:FireServer(key, seq)
 
@@ -99,7 +102,9 @@ function AbilityInput.init()
 				ability = ability,
 				seq = seq,
 				startHitbox = function(attack)
-					CameraLock.faceCamera(attack.Hitbox.ActiveTime)
+					if CameraConfig.FaceCameraOnAbility then
+						CameraLock.faceCamera(attack.Hitbox.ActiveTime)
+					end
 					ClientHitbox.run(seq, attack.Hitbox, attack.MaxTargets)
 				end,
 				leap = makeLeap(root, humanoid),

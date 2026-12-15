@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatConfig"))
 local CameraLock = require(script.Parent.CameraLock)
+local CameraConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
 local ClientHitbox = require(script.Parent.ClientHitbox)
 local LocalState = require(script.Parent.LocalState)
 
@@ -36,7 +37,9 @@ function M1Input.init()
 		end
 		lastSent = os.clock()
 
-		CameraLock.faceCamera(Config.M1.Hitbox.ActiveTime)
+		if CameraConfig.FaceCameraOnM1 then
+			CameraLock.faceCamera(Config.M1.Hitbox.ActiveTime)
+		end
 		local seq = LocalState.nextSeq()
 		remote:FireServer(seq)
 		ClientHitbox.run(seq, Config.M1.Hitbox, Config.M1.MaxTargets)

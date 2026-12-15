@@ -3,7 +3,8 @@
 --   Free (default): orbit freely; the body faces the way it moves.
 --   Locked (Ctrl, or the button on phones): mouse held in the centre; the body
 --   faces the camera. Paused while a menu, chat or text box is open.
--- Attacks call faceCamera() so hits go where you look in free mode too.
+-- In free mode attacks go where the body faces, unless FaceCameraOnM1 or
+-- FaceCameraOnAbility is on in CameraConfig.
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
 local GuiService = game:GetService("GuiService")
@@ -11,6 +12,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
@@ -31,10 +33,16 @@ local wanted = false -- what the player chose
 local locked = false -- wanted, and nothing is pausing it
 local firstPerson = false
 local holdingMouse = false
+local hidingCursor = false
+local easeStart = -math.huge -- when lock was last entered or left
+local lastLook: Vector3? = nil -- camera direction on the last frame
+local yaw: number? = nil -- smoothed body yaw while held to the camera
+local yawVelocity = 0 -- radians/s, left = +
+local offset, offsetVelocity = Vector3.zero, Vector3.zero -- smoothed, camera space
 local attackUntil = 0
 local openMenus: { [string]: boolean } = {}
 
-local dot: Frame
+local crosshair: ImageLabel
 local button: TextButton
 
 local function cameraLook(): Vector3?
@@ -69,88 +77,171 @@ function CameraLock.isFacingCamera(): boolean
 	return locked or firstPerson
 end
 
+-- How fast the body is turning with the camera, degrees/s. Right = +.
+-- 0 in free mode.
+function CameraLock.turnRate(): number
+	return -math.deg(yawVelocity)
+end
+
 -- Call when a menu opens or closes. The lock comes back once all are closed.
 function CameraLock.setMenuOpen(name: string, isOpen: boolean)
 	openMenus[name] = if isOpen then true else nil
 end
 
--- Turns the body to the camera at once, and keeps it there for `seconds`
--- (at least AttackFaceTime). Call before starting an attack.
+-- Free mode: turns the body to the camera at once, and keeps it there for
+-- `seconds` (at least AttackFaceTime). Does nothing while locked, where the
+-- body already follows the camera.
 function CameraLock.faceCamera(seconds: number?)
 	local b = body
 	local look = cameraLook()
-	if not (b and look) or not canTurn(b) then
+	if not (b and look) or not canTurn(b) or CameraLock.isFacingCamera() then
 		return
 	end
 	attackUntil = math.max(attackUntil, os.clock() + math.max(Config.AttackFaceTime, seconds or 0))
 	b.align.CFrame = CFrame.lookAlong(Vector3.zero, look)
-	if not CameraLock.isFacingCamera() then
-		b.root.CFrame = CFrame.lookAlong(b.root.Position, look)
-	end
+	b.root.CFrame = CFrame.lookAlong(b.root.Position, look)
 end
 
-local function updateBody(b: Body)
-	if not canTurn(b) then
-		b.align.Enabled = false
+local function yawOf(look: Vector3): number
+	return math.atan2(-look.X, -look.Z)
+end
+
+-- Held to the camera: follow its yaw on a spring.
+local function followCamera(b: Body, dt: number)
+	local look = cameraLook()
+	if not look then
 		return
 	end
-	if not b.align.Enabled then
+	local from = yaw or yawOf(b.root.CFrame.LookVector)
+	local difference = (yawOf(look) - from + math.pi) % (2 * math.pi) - math.pi -- shortest way
+	local value, velocity = TweenService:SmoothDamp(
+		from,
+		from + difference,
+		yawVelocity,
+		Config.Turn.LockedTime,
+		math.rad(Config.Turn.LockedMaxSpeed),
+		dt
+	)
+	yaw, yawVelocity = value, velocity
+	b.align.Responsiveness = 200 -- the spring above does the smoothing
+	b.align.CFrame = CFrame.Angles(0, value, 0)
+end
+
+local function updateBody(b: Body, dt: number)
+	local turning = canTurn(b)
+	if turning and not b.align.Enabled then
 		-- Start again from where it faces now.
-		local facing = b.root.CFrame.LookVector * FLAT
-		if facing.Magnitude > 0.01 then
-			b.align.CFrame = CFrame.lookAlong(Vector3.zero, facing.Unit)
-		end
-		b.align.Enabled = true
+		b.align.CFrame = CFrame.Angles(0, yawOf(b.root.CFrame.LookVector), 0)
+	end
+	b.align.Enabled = turning
+
+	if turning and CameraLock.isFacingCamera() then
+		followCamera(b, dt)
+		return
+	end
+	yaw, yawVelocity = nil, 0
+	if not turning then
+		return
 	end
 
-	local toCamera = CameraLock.isFacingCamera() or os.clock() < attackUntil
 	local direction: Vector3?
-	if toCamera then
+	if os.clock() < attackUntil then
 		direction = cameraLook()
 	else
 		local move = b.humanoid.MoveDirection * FLAT
 		direction = if move.Magnitude > 0.01 then move.Unit else nil -- idle: stay as it is
 	end
-	b.align.Responsiveness = if toCamera then Config.Turn.Locked else Config.Turn.Free
+	b.align.Responsiveness = Config.Turn.Free
 	if direction then
 		b.align.CFrame = CFrame.lookAlong(Vector3.zero, direction)
 	end
 end
 
--- Runs just after Roblox's camera script, so our mouse setting wins.
-local function update()
-	local b = body
-	local alive = b ~= nil and b.humanoid.Health > 0
-	locked = wanted and alive and not uiOpen()
-	firstPerson = isFirstPerson()
+-- Catching or freeing the mouse can make it jump, which would twist the camera.
+-- So mouse look eases from nothing to full strength after each change.
+local function easeCamera()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local t = (os.clock() - easeStart) / Config.Lock.EaseTime
+	if t < 1 and lastLook and camera.CameraType == Enum.CameraType.Custom then
+		local eased = lastLook:Lerp(look, t * t * (3 - 2 * t))
+		if eased.Magnitude > 0.1 then
+			look = eased.Unit
+			local focus = camera.Focus.Position
+			local distance = (camera.CFrame.Position - focus).Magnitude
+			camera.CFrame = CFrame.lookAlong(focus - look * distance, look)
+		end
+	end
+	lastLook = look
+end
 
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	if locked and not touch then
+local function updateOffset(b: Body, dt: number)
+	local target = if locked then Config.Lock.CameraOffset else Vector3.zero
+	if target == Vector3.zero and offset == Vector3.zero then
+		return
+	end
+	offset, offsetVelocity =
+		TweenService:SmoothDamp(offset, target, offsetVelocity, Config.Lock.OffsetTime, math.huge, dt)
+	if target == Vector3.zero and offset.Magnitude < 0.005 then
+		offset, offsetVelocity = Vector3.zero, Vector3.zero
+	end
+	-- CameraOffset is relative to the body. Convert, so the camera doesn't
+	-- swing while the body is still turning.
+	local look = cameraLook()
+	local world = if look then CFrame.lookAlong(Vector3.zero, look) * offset else offset
+	b.humanoid.CameraOffset = b.baseOffset + b.root.CFrame:VectorToObjectSpace(world)
+end
+
+local function updateMouse()
+	-- Phones have no mouse to hold.
+	if locked and UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
 		holdingMouse = true
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = false
 	elseif holdingMouse then
 		holdingMouse = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		UserInputService.MouseIconEnabled = true
 	end
 
-	dot.Visible = locked
-	button.Visible = touch
+	if locked then
+		hidingCursor = true
+		UserInputService.MouseIconEnabled = false
+	elseif hidingCursor then
+		hidingCursor = false
+		UserInputService.MouseIconEnabled = true
+	end
+end
+
+-- Runs just after Roblox's camera script, so our settings win.
+local function update(dt: number)
+	local b = body
+	local wasLocked = locked
+	locked = wanted and b ~= nil and b.humanoid.Health > 0 and not uiOpen()
+	firstPerson = isFirstPerson()
+	if locked ~= wasLocked then
+		easeStart = os.clock()
+	end
+
+	easeCamera()
+	updateMouse()
+
+	crosshair.Visible = locked
+	button.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	button.Text = if wanted then Config.TouchButton.TextOn else Config.TouchButton.TextOff
 
 	if b then
-		if Config.Lock.CameraOffset ~= Vector3.zero then
-			local extra = if locked then Config.Lock.CameraOffset else Vector3.zero
-			b.humanoid.CameraOffset = b.baseOffset + extra
-		end
-		updateBody(b)
+		updateOffset(b, dt)
+		updateBody(b, dt)
 	end
 end
 
 local function onCharacter(char: Model)
 	body = nil
 	attackUntil = 0
+	yaw, yawVelocity = nil, 0
+	offset, offsetVelocity = Vector3.zero, Vector3.zero
 	local humanoid = char:WaitForChild("Humanoid", 10)
 	local root = char:WaitForChild("HumanoidRootPart", 10)
 	if not (humanoid and humanoid:IsA("Humanoid") and root and root:IsA("BasePart")) then
@@ -190,17 +281,25 @@ local function makeGui()
 	local round = Instance.new("UICorner")
 	round.CornerRadius = UDim.new(0.5, 0)
 
-	dot = Instance.new("Frame")
-	dot.Name = "Dot"
-	dot.AnchorPoint = Vector2.new(0.5, 0.5)
-	dot.Position = UDim2.fromScale(0.5, 0.5)
-	dot.Size = UDim2.fromOffset(Config.Dot.Size, Config.Dot.Size)
-	dot.BackgroundColor3 = Config.Dot.Color
-	dot.BackgroundTransparency = Config.Dot.Transparency
-	dot.BorderSizePixel = 0
-	dot.Visible = false
-	round:Clone().Parent = dot
-	dot.Parent = gui
+	local look = Config.Crosshair
+	crosshair = Instance.new("ImageLabel")
+	crosshair.Name = "Crosshair"
+	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
+	crosshair.Position = UDim2.fromScale(0.5, 0.5)
+	crosshair.Size = UDim2.fromOffset(look.Size, look.Size)
+	crosshair.BorderSizePixel = 0
+	crosshair.Visible = false
+	if look.Image ~= "" then
+		crosshair.Image = look.Image
+		crosshair.ImageColor3 = look.Color
+		crosshair.ImageTransparency = look.Transparency
+		crosshair.BackgroundTransparency = 1
+	else
+		crosshair.BackgroundColor3 = look.Color
+		crosshair.BackgroundTransparency = look.Transparency
+		round:Clone().Parent = crosshair
+	end
+	crosshair.Parent = gui
 
 	local touch = Config.TouchButton
 	button = Instance.new("TextButton")
@@ -226,6 +325,13 @@ end
 
 function CameraLock.init()
 	makeGui()
+
+	-- Keep the cursor hidden if another script turns it back on while locked.
+	UserInputService:GetPropertyChangedSignal("MouseIconEnabled"):Connect(function()
+		if hidingCursor and UserInputService.MouseIconEnabled then
+			UserInputService.MouseIconEnabled = false
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if not gameProcessed and table.find(Config.Lock.Keys, input.KeyCode) then
