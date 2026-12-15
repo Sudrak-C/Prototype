@@ -17,6 +17,28 @@ export type Pick = { Member: number, Entity: string? }
 export type Results = { Lobby: { Member }, Survivor: Pick, Protectors: { Pick }, Hunter: Pick }
 
 local RollConfig = {
+	-- In pixels. Only the proportions matter: the whole layout is scaled as one
+	-- to fit the part of the screen clear of Roblox's top bar and notches.
+	Layout = {
+		Card = Vector2.new(183, 180), -- every card: width, height
+		CardGap = 16, -- between the Protectors
+		RowGap = 12,
+		LabelHeight = 28,
+		LabelTextSize = 24,
+		Margin = 20, -- kept free all round, also for the pop on landing
+		ImageInset = 1, -- keeps the picture inside the border
+	},
+
+	-- The dark strip with the names, along the bottom of every card.
+	Strip = {
+		Height = 44,
+		Color = Color3.fromRGB(10, 10, 10),
+		Padding = 6,
+		NameTextSize = 20, -- at most; long names shrink to fit
+		EntityTextSize = 16,
+		IconSize = 32,
+	},
+
 	Command = "/roll",
 	ProtectorCount = 5,
 
@@ -74,28 +96,6 @@ local RollConfig = {
 		VignetteImage = "", -- "rbxassetid://..."; "" = plain darker edges
 		VignetteOpacity = 0.85,
 		VignetteSize = 0.3, -- plain edges: how far in, as a share of the screen
-	},
-
-	-- In pixels. Only the proportions matter: the whole layout is scaled to fit
-	-- the part of the screen that is clear of Roblox's top bar and notches.
-	Layout = {
-		Card = Vector2.new(168, 224), -- 3:4
-		CardGap = 16,
-		RowGap = 12,
-		LabelHeight = 28,
-		LabelTextSize = 24,
-		Margin = 20, -- kept free all round, also for the pop on landing
-		ImageInset = 1, -- keeps the picture inside the border
-	},
-
-	-- The dark strip with the names, along the bottom of every card.
-	Strip = {
-		Height = 48,
-		Color = Color3.fromRGB(10, 10, 10),
-		Padding = 7,
-		NameTextSize = 20, -- at most; long names shrink to fit
-		EntityTextSize = 16,
-		IconSize = 34,
 	},
 
 	FaceBack = Color3.fromRGB(44, 42, 40), -- behind the headshots
