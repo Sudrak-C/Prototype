@@ -8,7 +8,9 @@ local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 
 local AnimationPreload = require(script.Parent.AnimationPreload)
 
-local LocalState = {}
+local LocalState = {
+	menuOpen = false, -- a full-screen menu (Shop) is open: no attacks or parry
+}
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.
 function LocalState.role(): string
@@ -47,7 +49,9 @@ end
 -- again; this only avoids sending requests that would be refused.
 function LocalState.blockedBy(): string?
 	local char = LocalState.character()
-	if not char then
+	if LocalState.menuOpen then
+		return "a menu is open"
+	elseif not char then
 		return "no living character"
 	elseif char:GetAttribute("Stunned") == true then
 		return "stunned"

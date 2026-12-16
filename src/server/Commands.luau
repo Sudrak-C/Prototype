@@ -1,6 +1,7 @@
 --!strict
 -- Developer chat commands ("/name arg1 arg2"). Only Studio, the place owner,
 -- a group owner (rank 255) and CombatConfig.Debug.DeveloperUserIds can use them.
+-- Commands made with registerPublic are for everyone.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,7 @@ type Handler = (player: Player, args: { string }) -> ()
 local Commands = {}
 
 local handlers: { [string]: Handler } = {}
+local public: { [string]: boolean } = {}
 
 local function usesTextChatService(): boolean
 	return TextChatService.ChatVersion == Enum.ChatVersion.TextChatService
@@ -40,8 +42,9 @@ local function run(player: Player, text: string)
 			table.insert(words, string.lower(word))
 		end
 	end
-	local handler = handlers[words[1] or ""]
-	if not handler or not Commands.isDeveloper(player) then
+	local name = words[1] or ""
+	local handler = handlers[name]
+	if not handler or not (public[name] or Commands.isDeveloper(player)) then
 		return
 	end
 	table.remove(words, 1)
@@ -64,6 +67,11 @@ function Commands.register(name: string, handler: Handler)
 		end)
 		command.Parent = TextChatService:FindFirstChild("TextChatCommands") or TextChatService
 	end
+end
+
+function Commands.registerPublic(name: string, handler: Handler)
+	public[string.lower(name)] = true
+	Commands.register(name, handler)
 end
 
 -- Legacy chat fallback. Call once.
