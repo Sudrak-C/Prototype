@@ -134,6 +134,79 @@ local AnimationConfig: { [string]: AnimationSet } = {
 			},
 		},
 	},
+	-- The Rake. Rig: ServerStorage.Rigs.Rake ("Nightmare Creature 4" by Kolbaca, CC-BY),
+	-- scaled x3. Clips were converted straight from the model's glTF file, because
+	-- Roblox's import of its built-in animations is broken (bones flipped 180 degrees).
+	-- GroundSpeed values measured from his feet in Studio.
+	-- Moving uses his standing run; sprinting drops him to the crawl.
+	-- Strafes are his run with the body turned 55 degrees toward the side; back is the run reversed.
+	-- Unused for now: walk 96788340464747, crawl idle 124165251273500.
+	Rake = {
+		MeasuredScale = 3,
+		FadeTime = 0.2,
+		FullMoveSpeed = 4,
+		StrafeSpeedMultiplier = 1,
+		MatchGround = true,
+		MinMatch = 0.5,
+		MaxMatch = 2,
+		FrenzySprintAnimScale = 0.8,
+		WalkStrafeAnimScale = 0.65,
+		SprintStrafeAnimScale = 1.09,
+		SpeedSmoothing = 0.15,
+		TurnInPlace = {
+			Weight = 0.4,
+			StartRate = 60,
+			StopRate = 25,
+			FullRate = 180,
+			MinSpeed = 0.5,
+			MaxSpeed = 1.5,
+			FadeTime = 0.25,
+		},
+
+		Clips = {
+			Idle = {
+				Id = "rbxassetid://127503564462333",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+			},
+			Walk = {
+				Id = "rbxassetid://138891983162651",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 6.9,
+			},
+			Run = {
+				Id = "rbxassetid://132269697716827",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 7.9,
+			},
+			StrafeLeft = {
+				Id = "rbxassetid://78973191797282",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 6.9,
+			},
+			StrafeRight = {
+				Id = "rbxassetid://140023848448185",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 6.9,
+			},
+			Back = {
+				Id = "rbxassetid://138891983162651",
+				Speed = -1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 6.9,
+			},
+		},
+	},
 }
 
 return AnimationConfig
