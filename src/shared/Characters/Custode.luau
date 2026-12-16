@@ -1,11 +1,12 @@
 --!strict
 -- Custode (Hunter): the white guy with the scythe. Hunters get Overload automatically.
 -- Only reachable with /char custode for now.
--- Left click: scythe swing (his own combo). Q, E and R are not designed yet.
+-- Left click: alternates his scythe swing and a big two-handed slash. Q, E and R are not designed yet.
 
 local Types = require(script.Parent.Parent.CombatTypes)
 
 local SWING = "rbxassetid://135449902880341" -- scythe swing, 1.03 s
+local SLASH = "rbxassetid://70566949142390" -- Mixamo Great Sword Slash: bones fixed, blade turned, left hand on the bottom grip, 1.83 s
 
 local Custode: Types.CharacterDef = {
 	Id = "custode",
@@ -28,13 +29,15 @@ local Custode: Types.CharacterDef = {
 		OverheadHeight = 1.5,
 	},
 
-	-- Every hit uses the scythe swing for now. HitTime is a guess
-	-- (about when the blade comes down); add a "Hit" marker to tune it.
+	-- Hits alternate between the scythe swing and the slash. HitTime is a
+	-- fraction of the clip; add a "Hit" marker to tune it.
+	-- The slash hits at about 55% (blade moving fastest). PlaybackSpeed 1.4
+	-- makes it about 1.3 s so it isn't much slower than the swing.
 	Combo = {
 		SmashHitLead = 0.08,
 		Hands = {
 			{ Animation = SWING, PlaybackSpeed = 1, FallbackLength = 1.033, HitTime = 0.5, Marker = "Hit" },
-			{ Animation = SWING, PlaybackSpeed = 1, FallbackLength = 1.033, HitTime = 0.5, Marker = "Hit" },
+			{ Animation = SLASH, PlaybackSpeed = 1.4, FallbackLength = 1.833, HitTime = 0.53, Marker = "Hit" },
 		},
 		Punch = {
 			Range = 8, -- a bit longer than a punch: he has a scythe
@@ -52,6 +55,7 @@ local Custode: Types.CharacterDef = {
 
 	Preload = {
 		SWING,
+		SLASH,
 	},
 
 	Abilities = {
