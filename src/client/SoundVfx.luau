@@ -3,7 +3,8 @@
 -- an attack starts and stops (server/Combat/Channel) over the Effects remote;
 -- everything here runs only on this client and only looks.
 -- What an attack looks like is a list of layers in shared/VfxConfig, which
--- explains them. KINDS below has one function per Kind of layer. How far the
+-- explains them. KINDS below has one function per Kind of layer. The bubbles that
+-- bend the view between them are in client/DistortionBubble. How far the
 -- waves go comes from the attacks in shared/SirenHeadConfig.
 -- The waves come from a bone as the animation moves it, every frame.
 
@@ -15,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SirenHeadConfig = require(Shared:WaitForChild("SirenHeadConfig"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local VFX = require(Shared:WaitForChild("VfxConfig"))
+local DistortionBubble = require(script.Parent.DistortionBubble)
 local SoundWave = require(script.Parent.SoundWave)
 local VfxPool = require(script.Parent.VfxPool)
 
@@ -47,7 +49,7 @@ type Session = {
 	startedAt: number,
 	endsAt: number, -- it stops here even if the server's message never comes
 	nextPulse: number,
-	nextGlass: number,
+	nextBubble: number,
 	beats: number, -- how many have been
 	nextAt: { [any]: number }, -- of each Stream layer
 	state: "running" | "ended" | "cut",
@@ -156,12 +158,16 @@ local function floorUnder(session: Session, point: Vector3): Vector3?
 	return hit and hit.Position
 end
 
--- Where rings lie on the floor, around the middle of the body like the hitbox.
--- Unless told how high, it differs a little each time, so two rings never flicker.
-local function floorCentre(session: Session, height: number?): Vector3
+-- The floor under the middle of the body, where the hitbox is.
+local function feetOf(session: Session): Vector3
 	local root = session.root
-	local floor = floorUnder(session, root.Position) or root.Position - Vector3.new(0, root.Size.Y, 0)
-	return floor + Vector3.new(0, height or VFX.GroundGap * (1 + math.random()), 0)
+	return floorUnder(session, root.Position) or root.Position - Vector3.new(0, root.Size.Y, 0)
+end
+
+-- Where rings lie on it. The height differs a little each time, so two rings never
+-- flicker.
+local function floorCentre(session: Session): Vector3
+	return feetOf(session) + Vector3.new(0, VFX.GroundGap * (1 + math.random()), 0)
 end
 
 -- Layers --------------------------------------------------------------------
@@ -182,39 +188,8 @@ end
 -- Where it is, from the time and how much it has grown, both 0 to 1.
 type Place = (t: number, grown: number) -> CFrame
 
--- A stack of glass: ShellCount shells around each other, each bigger than the last
--- and a little later. They fade in, push out, slow down and melt away. Nothing here
--- depends on which wave it is, so they're all the same.
-local function showShells(session: Session, layer: any, place: Place)
-	local glass = VFX.Glass
-	local count = layer.ShellCount or glass.ShellCount
-	local big = layer.EndSize or session.width * layer.EndScale
-	local thick = layer.Thickness or glass.Thickness
-	local startedAt = os.clock()
-	for i = 1, count do
-		-- The outermost one ends at the real size.
-		local share = glass.ShellSizeStep ^ (i - count)
-		later(session, (i - 1) * glass.ShellDelay, function()
-			VfxPool.glass(layer.Glass, glass.GlassLife, function(t)
-				local grown = VfxPool.smooth(t ^ glass.Drift)
-				local seen = VfxPool.visibility(t, glass.FadeIn, glass.FadeOut)
-				-- Where the first one is by now, so the stack flies together.
-				local stacked = math.min((os.clock() - startedAt) / glass.GlassLife, 1)
-				return place(stacked, VfxPool.smooth(stacked ^ glass.Drift)),
-					lerp(layer.StartSize, big, grown) * share,
-					lerp(1, glass.ShellTransparency, seen),
-					lerp(glass.EndThickness, thick, seen)
-			end)
-		end)
-	end
-end
-
--- Shows one image, or one set of glass shells, of this layer.
+-- Shows one image of this layer.
 local function show(session: Session, layer: any, place: Place)
-	if layer.Glass then
-		showShells(session, layer, place)
-		return
-	end
 	local texture = VfxPool.pick(layer.Textures)
 	if not texture then
 		return
@@ -281,18 +256,7 @@ function KINDS.Skid(session, layer)
 end
 
 function KINDS.Ground(session, layer)
-	-- Glass lies lower than every ring, so it never hides them.
-	local centre = if layer.Glass then floorCentre(session, VFX.Glass.GroundGap) else floorCentre(session)
-	local place = CFrame.new(centre) * LIE
-	show(session, layer, function()
-		return place
-	end)
-end
-
--- Only its top sticks out of the floor, which bends the floor in a ring where it
--- goes in. With its middle down there it also never hides the rings.
-function KINDS.Dome(session, layer)
-	local place = CFrame.new(floorCentre(session, -layer.Depth))
+	local place = CFrame.new(floorCentre(session)) * LIE
 	show(session, layer, function()
 		return place
 	end)
@@ -329,6 +293,21 @@ function KINDS.Smoke(session, layer)
 			end
 		end)
 	end
+end
+
+-- One more of the attack's bubbles.
+local function blowBubble(session: Session)
+	local bubble = session.settings.Bubble
+	local from: Vector3, to: Vector3
+	if bubble.Reach then
+		local origin = originOf(session)
+		from = origin.Position
+		to = from:Lerp(endOf(session, origin), bubble.Reach)
+	else
+		from = feetOf(session) - Vector3.new(0, bubble.Depth, 0)
+		to = from
+	end
+	DistortionBubble.create(from, to, session.width * bubble.EndScale, bubble.Time)
 end
 
 local function play(session: Session, layer: any)
@@ -472,9 +451,9 @@ local function step(dt: number)
 			SoundWave.kick(session.feel, "PulseKick")
 			playAll(session, settings.Pulse)
 		end
-		if now >= session.nextGlass then
-			session.nextGlass = math.max(session.nextGlass + VFX.Glass.GlassLife / VFX.Glass.Overlap, now)
-			playAll(session, settings.Glass)
+		if now >= session.nextBubble then
+			session.nextBubble = math.max(session.nextBubble + settings.Bubble.Interval, now)
+			blowBubble(session)
 		end
 		for _, layer in settings.Stream do
 			if now >= session.nextAt[layer] then
@@ -530,7 +509,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		startedAt = now,
 		endsAt = now + seconds,
 		nextPulse = now + settings.PulseInterval,
-		nextGlass = now + VFX.Glass.GlassLife / VFX.Glass.Overlap,
+		nextBubble = now + settings.Bubble.Interval,
 		beats = 0,
 		nextAt = {},
 		state = "running",
@@ -557,7 +536,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 
 	SoundWave.add(session.feel)
 	playAll(session, settings.Release)
-	playAll(session, settings.Glass) -- the first wave; step makes the same one again
+	blowBubble(session) -- the first one; step makes the same one again and again
 	if not connection then
 		connection = RunService.RenderStepped:Connect(step)
 	end

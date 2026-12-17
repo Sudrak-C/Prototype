@@ -1,6 +1,5 @@
 --!strict
--- Draws short-lived flat images ("planes") and glass shapes in the world, only
--- on this client. Each one has a pose function that says where it is, how big
+-- Draws short-lived flat images ("planes") in the world, only on this client. Each one has a pose function that says where it is, how big
 -- and how see-through at any moment of its life. Parts are reused while
 -- anything is showing, and destroyed once nothing is.
 -- Textures, tint and limits are in shared/VfxConfig.
@@ -13,13 +12,11 @@ local VFX = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxCo
 
 export type Texture = { Id: string, Fill: number }
 -- t goes from 0 to 1. Returns the place (its front is the flat side), the size
--- in studs across, the transparency and, for a glass disc, its thickness.
-export type Pose = (t: number) -> (CFrame, number, number, number?)
-export type GlassShape = "Disc" | "Ball"
+-- in studs across and the transparency.
+export type Pose = (t: number) -> (CFrame, number, number)
 
 type Item = {
 	kind: string, -- what it can be reused as
-	isGlass: boolean,
 	part: Part,
 	startedAt: number,
 	life: number,
@@ -29,10 +26,7 @@ type Item = {
 
 local VfxPool = {}
 
-local FLAT = Vector3.new(1, 0, 1)
-
 local live: { Item } = {}
-local planes, glasses = 0, 0
 local tint = VFX.Tint
 local bright = Color3.new(tint.R * VFX.Brightness, tint.G * VFX.Brightness, tint.B * VFX.Brightness)
 local free: { [string]: { Part } } = {}
@@ -99,13 +93,6 @@ local function take(kind: string): (Part, boolean)
 end
 
 local function release(item: Item)
-	if item.isGlass then
-		-- Never reused: every shell starts as fresh as the very first one.
-		glasses -= 1
-		item.part:Destroy()
-		return
-	end
-	planes -= 1
 	item.part.Parent = nil
 	local list = free[item.kind] or {}
 	free[item.kind] = list
@@ -153,7 +140,7 @@ local function makeRoom()
 	local oldest, furthest = 0, -1
 	for i, item in live do
 		local t = (now - item.startedAt) / item.life
-		if not item.isGlass and t > furthest then
+		if t > furthest then
 			oldest, furthest = i, t
 		end
 	end
@@ -167,10 +154,9 @@ end
 
 -- Shows a texture on both sides of a thin, invisible part.
 function VfxPool.plane(texture: Texture, life: number, pose: Pose)
-	if planes >= VFX.MaxPlanes then
+	if #live >= VFX.MaxPlanes then
 		makeRoom()
 	end
-	planes += 1
 	local part, isNew = take(texture.Id)
 	if isNew then
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
@@ -184,7 +170,6 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 	local decals = part:GetChildren()
 	add({
 		kind = texture.Id,
-		isGlass = false,
 		part = part,
 		startedAt = os.clock(),
 		life = life,
@@ -196,47 +181,6 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 			for _, decal in decals do
 				(decal :: Decal).Transparency = transparency
 			end
-		end,
-		isOver = false,
-	})
-end
-
--- A glass ball, or a disc whose flat side is the front. Glass hides see-through
--- things behind it, also other glass. So it's moved away from the camera, sideways,
--- and further the bigger it is: rings show on top of it, and small shells on top of
--- big ones, whichever wave they're from.
--- Left out without a word when there's too much glass already.
-function VfxPool.glass(shape: GlassShape, life: number, pose: Pose)
-	if not VFX.Glass.Enabled or glasses >= VFX.Glass.MaxGlass then
-		return
-	end
-	glasses += 1
-	local part = VfxPool.makePart()
-	part.Shape = if shape == "Disc" then Enum.PartType.Cylinder else Enum.PartType.Ball
-	part.Material = Enum.Material.Glass
-	part.Color = tint
-	add({
-		kind = shape,
-		isGlass = true,
-		part = part,
-		startedAt = os.clock(),
-		life = life,
-		update = function(t)
-			local place, size, transparency, thickness = pose(t)
-			local camera = workspace.CurrentCamera
-			local away = if camera then (place.Position - camera.CFrame.Position) * FLAT else Vector3.zero
-			if away.Magnitude > 0.01 then
-				place += away.Unit * (VFX.Glass.PushBack + size * VFX.Glass.PushPerStud)
-			end
-			if shape == "Disc" then
-				-- A cylinder's flat sides are left and right.
-				part.Size = Vector3.new(thickness or 1, size, size)
-				part.CFrame = place * CFrame.Angles(0, math.pi / 2, 0)
-			else
-				part.Size = Vector3.one * size
-				part.CFrame = place
-			end
-			part.Transparency = transparency
 		end,
 		isOver = false,
 	})
