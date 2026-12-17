@@ -78,8 +78,8 @@ local function attack(look: Vector3?): string?
 	end
 	local combo = Registry.get(player:GetAttribute("Character")).Combo
 	local seq = LocalState.nextSeq()
-	-- Free camera only: while the body is held to the camera, the hit simply
-	-- goes where it faces.
+	-- Free camera only: in lock mode the hit goes to whoever the dot is on when it
+	-- lands, or else where the body faces (AimInput.frame).
 	local free = not CameraLock.isFacingCamera() and not CameraConfig.FaceCameraOnM1
 	lastSeq = seq
 	lastAim = if combo and free then AimInput.start(char, root, nextAim(combo), look, true, attackSpeed(char)) else nil

@@ -16,6 +16,10 @@ local WendigoConfig = {
 	-- down are before this is applied (at the end of this file).
 	WendigoHitboxScale = 1.3,
 
+	-- How much further the locked camera moves to the side (and up) than for a
+	-- normal avatar. See CameraConfig.Lock.
+	LockOffsetScale = 2,
+
 	-- Overrides MatchConfig.Sprint.
 	Sprint = {
 		MaxStamina = 140,

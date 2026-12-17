@@ -14,7 +14,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CameraConfig = require(Shared:WaitForChild("CameraConfig"))
 local Config = require(Shared:WaitForChild("CombatConfig"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
-local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
 local AimInput = require(script.Parent.AimInput)
 local CameraLock = require(script.Parent.CameraLock)
@@ -32,7 +31,7 @@ local KEYS: { [Enum.KeyCode]: string } = {
 
 local function makeLeap(char: Model, root: BasePart, humanoid: Humanoid, aim: Types.AimState?)
 	return function(forwardSpeed: number, upSpeed: number, duration: number)
-		local look = Targets.hitFrame(char, root, aim).LookVector * Vector3.new(1, 0, 1)
+		local look = AimInput.frame(char, root, aim).LookVector * Vector3.new(1, 0, 1)
 		local dir = if look.Magnitude > 0 then look.Unit else Vector3.zAxis
 
 		local attachment = Instance.new("Attachment")
@@ -64,8 +63,8 @@ local remote: RemoteEvent
 -- Stops double presses running the client part twice.
 local sentAt: { [string]: number } = {}
 
--- Returns why not, or nil if the ability started. `look` is the camera's
--- direction at the key press.
+-- Returns why not, or nil if the ability started. `look` is
+-- CameraLock.aimLook() at the key press.
 local function use(key: string, ability: any, look: Vector3?): string?
 	local char, humanoid, root = LocalState.character()
 	if not (char and humanoid and root) then
@@ -142,7 +141,7 @@ function AbilityInput.init()
 		if not ability or not ability.Server or (key == "R" and def.Role ~= "Hunter") then
 			return
 		end
-		local look = CameraLock.cameraLook()
+		local look = CameraLock.aimLook()
 		buffers[key](function()
 			return use(key, ability, look)
 		end)

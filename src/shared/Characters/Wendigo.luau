@@ -31,6 +31,7 @@ local Wendigo: Types.CharacterDef = {
 		OverheadHeight = 6,
 	},
 
+	LockOffsetScale = Config.LockOffsetScale,
 	Sprint = Config.Sprint,
 	Combo = Config.Combo,
 	ParryAnimation = Config.Parry,

@@ -5,9 +5,19 @@
 local CameraConfig = {
 	Lock = {
 		Keys = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- toggle
-		-- Extra camera offset while locked. X = right, Y = up, Z = back.
-		CameraOffset = Vector3.new(0, 0, 0),
-		OffsetTime = 0.25, -- seconds to slide to and from CameraOffset
+		-- While locked the camera looks over the character's shoulder, so the dot
+		-- has a clear view. In studs, along the camera's own right and up, and
+		-- multiplied by the character's LockOffsetScale (default 1).
+		LockShoulderOffsetX = 2,
+		LockShoulderOffsetY = 0.5,
+		LockShoulderSide = "Right", -- or "Left"; /lockside flips it live
+		LockOffsetBlendTime = 0.2, -- seconds to slide in, out and to the other side
+		LockWallGap = 0.5, -- studs the shifted camera keeps from walls beside you
+
+		-- While locked, attacks go from the body to whoever the dot is on: the
+		-- first one within this many studs to each side of the dot's line...
+		LockAimWidth = 2.5,
+		LockAimRange = 30, -- ...and this close. Nobody there = straight ahead.
 		-- Seconds for mouse look to ease in after entering or leaving lock.
 		EaseTime = 0.25,
 	},

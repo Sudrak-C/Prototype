@@ -40,7 +40,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 ## Movement and camera (all characters)
 
 - Speed is `WalkSpeed` × sprint × buffs, set only by the server. Direction never changes it. `/speed` (developers) shows your real speed.
-- `CameraConfig.luau` holds the Ctrl camera lock, crosshair, phone button and turning settings. Set `Crosshair.Image` to use your own crosshair.
+- `CameraConfig.luau` holds the Ctrl camera lock, crosshair, phone button and turning settings. While locked the camera looks over the right shoulder; a character's optional `LockOffsetScale` (default 1) multiplies that offset for big bodies, and `/lockside` (developers) switches shoulders. Set `Crosshair.Image` to use your own crosshair.
 - A new menu must call `CameraLock.setMenuOpen("Name", true)` when it opens and `false` when it closes, so the mouse is released.
 
 ## Ability fields

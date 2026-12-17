@@ -13,13 +13,14 @@ local HitShape = require(Shared:WaitForChild("HitShape"))
 local HitboxVisual = require(Shared:WaitForChild("HitboxVisual"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
+local AimInput = require(script.Parent.AimInput)
 local LocalState = require(script.Parent.LocalState)
 
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("HitReport") :: RemoteEvent
 
 local ClientHitbox = {}
 
--- With `aim` the hit goes towards the aimed target instead of straight ahead.
+-- The hit goes where AimInput.frame says.
 function ClientHitbox.run(
 	seq: number,
 	hitbox: Types.HitboxDef,
@@ -37,7 +38,7 @@ function ClientHitbox.run(
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { char }
 
-	local frame = Targets.hitFrame(char, root, aim)
+	local frame = AimInput.frame(char, root, aim)
 
 	local debugBox: Part? = nil
 	local debugCone: Model? = nil
@@ -114,7 +115,7 @@ function ClientHitbox.run(
 			end)
 			return
 		end
-		frame = Targets.hitFrame(char, root, aim)
+		frame = AimInput.frame(char, root, aim)
 		if debugBox then
 			debugBox.CFrame = HitShape.box(frame, hitbox)
 		end

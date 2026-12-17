@@ -187,6 +187,7 @@ export type CharacterDef = {
 	ParryAnimation: ParryClip?, -- nil = no animation
 	Preload: { string }?, -- every attack, parry and Overload animation it uses
 	Rig: RigDef?, -- nil = the player's own avatar
+	LockOffsetScale: number?, -- x CameraConfig.Lock's shoulder offset; default 1
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).
 	Sprint: {
 		MaxStamina: number?,

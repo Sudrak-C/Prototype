@@ -2,7 +2,8 @@
 -- Our own shift lock, and the only thing that turns your character.
 --   Free (default): orbit freely; the body faces the way it moves.
 --   Locked (Ctrl, or the button on phones): mouse held in the centre; the body
---   faces the camera. Paused while a menu, chat or text box is open.
+--   faces the camera, which looks over its shoulder. Paused while a menu, chat
+--   or text box is open.
 -- In free mode attacks go where the body faces, unless FaceCameraOnM1 or
 -- FaceCameraOnAbility is on in CameraConfig. A click can also turn the body to
 -- its target for a moment (turnTo).
@@ -16,8 +17,11 @@ local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
-local Types = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatTypes"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("CameraConfig"))
+local Registry = require(Shared:WaitForChild("CharacterRegistry"))
+local Targets = require(Shared:WaitForChild("Targets"))
+local Types = require(Shared:WaitForChild("CombatTypes"))
 
 type Body = {
 	humanoid: Humanoid,
@@ -40,7 +44,12 @@ local easeStart = -math.huge -- when lock was last entered or left
 local lastLook: Vector3? = nil -- camera direction on the last frame
 local yaw: number? = nil -- smoothed body yaw while held to the camera
 local yawVelocity = 0 -- radians/s, left = +
-local offset, offsetVelocity = Vector3.zero, Vector3.zero -- smoothed, camera space
+-- The shoulder offset.
+local blend = 0 -- 0 = none, 1 = all of it
+local side: number? = nil -- 1 = right, -1 = left, in between while it changes
+local room = 1 -- the share of it that fits before a wall
+local shift = Vector3.zero -- in the world, as last given to the camera
+local focusFromRoot: Vector3? = nil -- what the camera orbits without it
 local attackUntil = 0
 -- Turning to a target, in free mode.
 local aimTurn: {
@@ -62,6 +71,35 @@ function CameraLock.cameraLook(): Vector3?
 	local camera = workspace.CurrentCamera
 	local look = if camera then camera.CFrame.LookVector * FLAT else Vector3.zero
 	return if look.Magnitude > 0.01 then look.Unit else nil
+end
+
+-- The flat direction an attack should go. Locked: from the body to whoever the
+-- dot is on, because the camera is beside the body, so its own direction would
+-- pass next to them. Otherwise the camera's direction.
+function CameraLock.aimLook(): Vector3?
+	local look = CameraLock.cameraLook()
+	return CameraLock.dotLook() or look
+end
+
+-- Only the first part of aimLook: nil when not locked or the dot is on nobody.
+function CameraLock.dotLook(): Vector3?
+	local b, look, camera = body, CameraLock.cameraLook(), workspace.CurrentCamera
+	if not (locked and b and look and camera) then
+		return nil
+	end
+	local right = look:Cross(Vector3.yAxis)
+	local best: BasePart? = nil
+	local nearest = Config.Lock.LockAimRange
+	for _, target in Targets.list(b.root.Parent :: Model) do
+		-- The focus is on the dot's line, next to the body.
+		local away = target.root.Position - camera.Focus.Position
+		local ahead = away:Dot(look)
+		if ahead > 0 and ahead < nearest and math.abs(away:Dot(right)) <= Config.Lock.LockAimWidth then
+			best, nearest = target.root, ahead
+		end
+	end
+	local direction = if best then (best.Position - b.root.Position) * FLAT else Vector3.zero
+	return if direction.Magnitude > 0.01 then direction.Unit else nil
 end
 
 local function isFirstPerson(): boolean
@@ -255,21 +293,80 @@ local function easeCamera()
 	lastLook = look
 end
 
-local function updateOffset(b: Body, dt: number)
-	local target = if locked then Config.Lock.CameraOffset else Vector3.zero
-	if target == Vector3.zero and offset == Vector3.zero then
+local function approach(value: number, goal: number, step: number): number
+	return if value < goal then math.min(value + step, goal) else math.max(value - step, goal)
+end
+
+local function smooth(t: number): number
+	return t * t * (3 - 2 * t)
+end
+
+-- 1 = right, -1 = left. /lockside (server/LockSideDev) sets the attribute.
+local function wantedSide(): number
+	local name = Players.LocalPlayer:GetAttribute("LockSide") or Config.Lock.LockShoulderSide
+	return if name == "Left" then -1 else 1
+end
+
+-- How much of `move` fits before something solid, 0 to 1. Roblox's camera only
+-- keeps walls out from between its focus and itself, so the focus must never be
+-- moved into or through one.
+local function roomFor(b: Body, move: Vector3): number
+	local ignore: { Instance } = { b.root.Parent :: Instance }
+	for _, target in Targets.list() do
+		table.insert(ignore, target.model)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local from = b.root.Position + (focusFromRoot or b.root.CFrame:VectorToWorldSpace(b.baseOffset))
+	local wall = workspace:Spherecast(from, Config.Lock.LockWallGap, move, params)
+	return if wall then math.clamp(wall.Distance / move.Magnitude, 0, 1) else 1
+end
+
+-- Slides the camera over the shoulder. Runs just before Roblox's camera script,
+-- which then orbits the shifted point with its usual distance and collision.
+local function updateOffset(dt: number)
+	local b, camera = body, workspace.CurrentCamera
+	if not (b and camera) then
 		return
 	end
-	offset, offsetVelocity =
-		TweenService:SmoothDamp(offset, target, offsetVelocity, Config.Lock.OffsetTime, math.huge, dt)
-	if target == Vector3.zero and offset.Magnitude < 0.005 then
-		offset, offsetVelocity = Vector3.zero, Vector3.zero
+	local settings = Config.Lock
+	local step = dt / math.max(settings.LockOffsetBlendTime, 0.001)
+	local newSide = approach(side or wantedSide(), wantedSide(), step * 2)
+	side = newSide
+	blend = approach(blend, if locked and not firstPerson then 1 else 0, step)
+	if blend == 0 then
+		if shift ~= Vector3.zero then
+			shift, room = Vector3.zero, 1
+			b.humanoid.CameraOffset = b.baseOffset
+		end
+		return
 	end
-	-- CameraOffset is relative to the body. Convert, so the camera doesn't
+
+	local scale = Registry.get(Players.LocalPlayer:GetAttribute("Character")).LockOffsetScale or 1
+	local sideways = smooth((newSide + 1) / 2) * 2 - 1
+	local move = camera.CFrame:VectorToWorldSpace(
+		Vector3.new(settings.LockShoulderOffsetX * sideways, settings.LockShoulderOffsetY, 0)
+	) * scale * smooth(blend)
+	if move.Magnitude > 0.01 then
+		-- Gives way to a wall at once, and comes back smoothly.
+		local free = roomFor(b, move)
+		room = if free < room then free else room + (free - room) * (1 - math.exp(-step))
+		move *= room
+	end
+	shift = move
+	-- CameraOffset is relative to the body. Converted, so the camera doesn't
 	-- swing while the body is still turning.
-	local look = CameraLock.cameraLook()
-	local world = if look then CFrame.lookAlong(Vector3.zero, look) * offset else offset
-	b.humanoid.CameraOffset = b.baseOffset + b.root.CFrame:VectorToObjectSpace(world)
+	b.humanoid.CameraOffset = b.baseOffset + b.root.CFrame:VectorToObjectSpace(move)
+end
+
+-- Runs after Roblox's camera script: where its focus is without our shift.
+local function rememberFocus(b: Body)
+	local camera = workspace.CurrentCamera
+	if camera and camera.CameraType == Enum.CameraType.Custom and camera.CameraSubject == b.humanoid then
+		focusFromRoot = camera.Focus.Position - b.root.Position - shift
+	end
 end
 
 local function updateMouse()
@@ -309,7 +406,7 @@ local function update(dt: number)
 	button.Text = if wanted then Config.TouchButton.TextOn else Config.TouchButton.TextOff
 
 	if b then
-		updateOffset(b, dt)
+		rememberFocus(b)
 		updateBody(b, dt)
 	end
 end
@@ -319,7 +416,7 @@ local function onCharacter(char: Model)
 	attackUntil = 0
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0
-	offset, offsetVelocity = Vector3.zero, Vector3.zero
+	blend, room, shift, focusFromRoot = 0, 1, Vector3.zero, nil
 	local humanoid = char:WaitForChild("Humanoid", 10)
 	local root = char:WaitForChild("HumanoidRootPart", 10)
 	if not (humanoid and humanoid:IsA("Humanoid") and root and root:IsA("BasePart")) then
@@ -423,6 +520,7 @@ function CameraLock.init()
 		task.spawn(onCharacter, player.Character)
 	end
 
+	RunService:BindToRenderStep("CameraLockOffset", Enum.RenderPriority.Camera.Value - 1, updateOffset)
 	RunService:BindToRenderStep("CameraLock", Enum.RenderPriority.Camera.Value + 1, update)
 end
 
