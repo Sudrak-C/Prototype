@@ -99,6 +99,40 @@ function Hitbox.closestInShape(
 	return best
 end
 
+-- Every living humanoid (not the attacker) inside the box or the cone, now or
+-- within the last HitLatencyForgiveness seconds, closest first. `frame` comes
+-- from Targets.hitFrame.
+function Hitbox.inCone(
+	attackerChar: Model,
+	frame: CFrame,
+	hitbox: { Size: Vector3, Offset: number, Height: number? },
+	cone: Types.ConeDef
+): { Humanoid }
+	local box = HitShape.box(frame, hitbox)
+	HitboxDebug.show(box, hitbox.Size)
+	HitboxDebug.showCone(frame, cone)
+	local found: { Targets.Target } = {}
+	for _, target in Targets.list(attackerChar) do
+		for _, position in PositionHistory.of(target.model, target.root) do
+			if
+				HitShape.inCone(frame, cone, position)
+				or HitShape.inBox(box, hitbox.Size, position, target.root.Size / 2)
+			then
+				table.insert(found, target)
+				break
+			end
+		end
+	end
+	table.sort(found, function(a, b)
+		return (a.root.Position - frame.Position).Magnitude < (b.root.Position - frame.Position).Magnitude
+	end)
+	local humanoids: { Humanoid } = {}
+	for _, target in found do
+		table.insert(humanoids, target.humanoid)
+	end
+	return humanoids
+end
+
 -- Every living humanoid (not the attacker) within radius of center, now or
 -- within the last HitLatencyForgiveness seconds.
 function Hitbox.inRadius(attackerChar: Model, center: Vector3, radius: number): { Humanoid }

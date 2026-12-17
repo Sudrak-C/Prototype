@@ -2,6 +2,7 @@
 -- Every number and asset id for Siren Head (shared/Characters/SirenHead),
 -- except the movement clips, which are in AnimationConfig. Works like
 -- WendigoConfig, which explains the shared fields (Aim, Hitbox, Cone, Combo).
+-- How Sonic Blast and Deafening Cry look is in VfxConfig.
 --
 -- Attack timings are fractions of the animation: 0 = start, 1 = end. An event
 -- marker with the name given wins over them.
@@ -9,9 +10,9 @@
 
 local SirenHeadConfig = {
 	-- Make one attack's hit shapes bigger or smaller: boxes (with their Offset,
-	-- Height and Range), cone and area radius, AimAssistRange, and the radius
-	-- its sound wave reaches. The numbers further down are before this is
-	-- applied (at the end of this file).
+	-- Height and Range), cone and area radius, and AimAssistRange. The visible
+	-- waves follow. The numbers further down are before this is applied (at the
+	-- end of this file).
 	HitboxScale = {
 		Punch = 1.3,
 		SonicBlast = 1.2,
@@ -80,8 +81,9 @@ local SirenHeadConfig = {
 
 	SonicBlast = {
 		Cooldown = 12,
-		Sound = true, -- a sound attack: shows Distortion to everyone it reaches
 
+		-- Can't move for the whole clip (4.0 s). The sound starts at HitTime and
+		-- lasts until the clip ends, or it dies, is stunned or is parried.
 		Cast = {
 			Animation = "rbxassetid://93901318490773",
 			SoundId = "", -- plays when the cast starts
@@ -90,9 +92,12 @@ local SirenHeadConfig = {
 			-- Both arms are thrust out at 0.21. 0.22 = 0.89 s after the key press.
 			HitTime = 0.22,
 			Marker = "Hit",
-			RecoverTime = 0.5, -- 2.0 s: can act again, and the clip blends out
-			EndFade = 0.3, -- seconds that takes
-			MoveMultiplier = 0.4, -- x speed until then
+			RecoverTime = 1, -- fraction of the clip where the sound stops
+			EndFade = 0.3, -- seconds the clip blends out
+			LockMovement = true,
+			-- Seconds between checks of who is in the cone. Everyone is hit once,
+			-- also if they walk in later.
+			TickInterval = 0.2,
 		},
 		Attack = {
 			Id = "SonicBlast",
@@ -110,15 +115,14 @@ local SirenHeadConfig = {
 			AimAssistRange = 25,
 			AimTurnTime = 0.2,
 			AimTurnMaxAngle = 120,
-			AimHoldTime = 1.1, -- covers the hit plus network delay
+			AimHoldTime = 4.2, -- covers the whole clip plus network delay
 		},
-		-- Only looks: see SoundWaveConfig. Reaches this far within the Cone.
-		Distortion = { Duration = 0.8, Intensity = 0.4, Radius = 25 },
+		-- On the screen of everyone in the cone (VfxConfig.Screen). 0 to 1.
+		Distortion = { Intensity = 0.4 },
 	},
 
 	DeafeningCry = {
 		Cooldown = 22,
-		Sound = true,
 
 		Cast = {
 			Animation = "rbxassetid://129754722581873",
@@ -129,9 +133,10 @@ local SirenHeadConfig = {
 			-- at 0.5 = 1.2 s after the key press.
 			HitTime = 0.5,
 			Marker = "Hit",
-			RecoverTime = 0.8, -- 1.9 s
+			RecoverTime = 1, -- 2.4 s
 			EndFade = 0.3,
-			MoveMultiplier = 0.3,
+			LockMovement = true,
+			TickInterval = 0.2,
 		},
 		Attack = {
 			Id = "DeafeningCry",
@@ -140,9 +145,10 @@ local SirenHeadConfig = {
 			Knockback = 0,
 			Parryable = false,
 			Radius = 20, -- studs, from the middle of the body, all the way round
-			Slow = { Multiplier = 0.5, Duration = 3 }, -- x speed, seconds
+			-- x speed, seconds. Survivors only get the sound wave on their screen.
+			Slow = { Multiplier = 0.5, Duration = 3, ImmuneRoles = { Survivor = true } },
 		},
-		Distortion = { Duration = 2.4, Intensity = 1, Radius = 20 },
+		Distortion = { Intensity = 1 },
 	},
 
 	-- Played on F. The parry itself is in CombatConfig.Parry.
@@ -186,11 +192,8 @@ local function scaleShapes(scales: { Punch: number, SonicBlast: number, Deafenin
 	scaleBox(blast.Attack, scales.SonicBlast)
 	blast.Attack.Cone.Radius *= scales.SonicBlast
 	blast.Aim.AimAssistRange *= scales.SonicBlast
-	blast.Distortion.Radius *= scales.SonicBlast
 
-	local cry = SirenHeadConfig.DeafeningCry
-	cry.Attack.Radius *= scales.DeafeningCry
-	cry.Distortion.Radius *= scales.DeafeningCry
+	SirenHeadConfig.DeafeningCry.Attack.Radius *= scales.DeafeningCry
 end
 scaleShapes(SirenHeadConfig.HitboxScale)
 

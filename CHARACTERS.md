@@ -7,7 +7,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 1. Copy the closest existing file:
    - `Rake.luau`: a Protector with an attack ability (Pounce) and a buff (Frenzy).
    - `Wendigo.luau`: a Hunter with its own body, combo, a grab and a buff.
-   - `SirenHead.luau`: a Protector with its own body, combo and two wind-up abilities (a cone and an area).
+   - `SirenHead.luau`: a Protector with its own body, combo and two channelled abilities (a cone and an area).
 2. Rename the copy, e.g. `Ghoul.luau`, and change the variable name inside it.
 3. Set:
    - `Id`: lowercase and unique. You switch to it with `/char <Id>`.
@@ -30,9 +30,24 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 - `Preload`: list every attack, parry, death and Overload animation. They're loaded before the character can act, so first uses don't hitch. In Studio the server prints each one's length and event markers on start.
 - An ability with a `Vignette` table darkens the user's own screen while its buff runs. The buff id must be the ability's `Name`.
 
-## Sound attacks
+## Channelled and sound attacks
 
-An ability with `Sound = true` and `Distortion = { Duration, Intensity, Radius }` shows a sound wave (rings, a wobbling view, a little blur) on the screen of everyone it reaches, never on the attacker's own. It needs `ctx.cast`, and shows when the cast hits. If the ability has an `Attack` with a `Cone`, only that slice counts; otherwise everyone within `Radius`. It's only looks. `src/shared/SoundWaveConfig.luau` sets how strong `Intensity` 1 is.
+`ctx.channel(cast, attack)` plays a clip and keeps hitting until it ends. Siren Head's Sonic Blast and Deafening Cry use it.
+
+- `cast` is a `CombatTypes.ChannelDef`. The sound starts at `HitTime` and stops at `RecoverTime` (1 = the end of the clip). With `LockMovement = true` the user can't walk or jump the whole time, but can still turn.
+- `attack` with a `Cone` hits that slice (and its `Hitbox`); with a `Radius` it hits everyone around. Who is in reach is checked again every `TickInterval` seconds, with the same forgiveness as other hits. Everyone is hit once, also if they walk in later.
+- Dying, being stunned or being parried stops it at once.
+- `Slow.ImmuneRoles` lists roles the slow doesn't work on. Deafening Cry doesn't slow Survivors.
+- An ability with `Distortion = { Intensity }` (0 to 1) also shows a sound wave on the screen of everyone in reach, for as long as they're in it. Survivors only get the rings and blur; for Saviors and the Hunter the view also pulses and shakes, 1.25 times as strong for the Hunter (`VfxConfig.Screen.Roles`).
+
+### How they look
+
+Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Glass.MaxGlass`), and one group of numbers per ability. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
+
+- `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` is the screen effect. The server only sends the start and the stop (remote `Effects`).
+- Another character's channel gets its own waves with a function under its `Attack.Id` in `EFFECTS` (`client/SoundVfx.luau`) and a group with the same name in `VfxConfig`.
+- For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
+- `Glass` bends the view behind each wave. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
 
 ## Custom bodies
 
@@ -58,7 +73,7 @@ An ability with `Sound = true` and `Distortion = { Duration, Intensity, Radius }
 | `Aim` | no | Aim assist (`CombatTypes.AimDef`): the attack goes towards whoever the camera looks at, and the body turns to them. Never moves the camera. Used by `openAttack`, `startHitbox`, `grab` and `leap`. |
 | `Server(ctx)` | yes | Runs on the server after it has checked key, cooldown, alive and not stunned. Without it the slot counts as empty. |
 | `Client(ctx)` | no | Runs on the user's client straight away, for movement and hitboxes. |
-| `Sound`, `Distortion` | no | See Sound attacks. |
+| `Distortion` | no | See Channelled and sound attacks. |
 | anything else | no | Your own numbers (damage, speeds, durations). Keep them in the ability table so the file holds all the tuning. |
 
 ### What `ctx` gives you
@@ -67,8 +82,9 @@ Server:
 - `ctx.openAttack(attack)` tells the server to accept hits for this ability.
 - `ctx.addBuff(id, { Speed, Damage, AttackCooldown, AttackSpeed }, seconds)` adds multipliers. `AttackSpeed` speeds up the whole left-click combo, animations included. Using the same id again refreshes the buff.
 - `ctx.grab(grab)` grabs whoever is in front and carries them (`CombatTypes.GrabDef`).
-- `ctx.cast(cast, onHit)` plays a wind-up (`CombatTypes.CastDef`) and calls `onHit` at its `HitTime`. Until `RecoverTime` the user is slower and can't do anything else. Being stunned cancels it. Inside `onHit`, use `openAttack` with a `Cone`, or `hitArea`.
+- `ctx.cast(cast, onHit)` plays a wind-up (`CombatTypes.CastDef`) and calls `onHit` at its `HitTime`. Until `RecoverTime` the user is slower (`MoveMultiplier`) or can't move (`LockMovement`), and can't do anything else. Being stunned cancels it. Inside `onHit`, use `openAttack` with a `Cone`, or `hitArea`.
 - `ctx.hitArea(attack)` hits everyone around right now (`CombatTypes.AreaDef`).
+- `ctx.channel(cast, attack)` keeps hitting until the clip ends. See Channelled and sound attacks.
 - `ctx.player`, `ctx.character`, `ctx.humanoid`, `ctx.root`, `ctx.ability`
 
 Client:
@@ -85,6 +101,6 @@ Client = function(ctx) ctx.startHitbox(ctx.ability.Attack) end,
 Server = function(ctx) ctx.openAttack(ctx.ability.Attack) end,
 ```
 
-`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback and Overload all apply automatically.
+`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration, ImmuneRoles }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback and Overload all apply automatically.
 
 Shared rules, such as M1, parry, Overload and knockback, stay in `src/shared/CombatConfig.luau`.

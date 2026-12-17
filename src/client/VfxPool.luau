@@ -1,0 +1,222 @@
+--!strict
+-- Draws short-lived flat images ("planes") and glass shapes in the world, only
+-- on this client. Each one has a pose function that says where it is, how big
+-- and how see-through at any moment of its life. Parts are reused while
+-- anything is showing, and destroyed once nothing is.
+-- Textures, tint and limits are in shared/VfxConfig.
+
+local ContentProvider = game:GetService("ContentProvider")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local VFX = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxConfig"))
+
+export type Texture = { Id: string, Fill: number }
+-- t goes from 0 to 1. Returns the place (its front is the flat side), the size
+-- in studs across, and the transparency.
+export type Pose = (t: number) -> (CFrame, number, number)
+export type GlassShape = "Disc" | "Sphere"
+
+type Item = {
+	kind: string, -- what it can be reused as
+	isGlass: boolean,
+	part: Part,
+	startedAt: number,
+	life: number,
+	update: (t: number) -> (),
+}
+
+local VfxPool = {}
+
+local live: { Item } = {}
+local planes, glasses = 0, 0
+local free: { [string]: { Part } } = {}
+local folder: Folder? = nil
+local connection: RBXScriptConnection? = nil
+
+local failed: { [string]: boolean } = {} -- ids that couldn't be loaded
+local warned: { [string]: boolean } = {}
+
+-- One of these textures at random, or nil (and one warning) if none is usable.
+function VfxPool.pick(names: { string }): Texture?
+	local usable: { Texture } = {}
+	for _, name in names do
+		local texture = VFX.Textures[name]
+		if texture and texture.Id ~= "" and not failed[texture.Id] then
+			table.insert(usable, texture)
+		elseif not warned[name] then
+			warned[name] = true
+			warn(`[Vfx] texture "{name}" is missing or didn't load, so it's left out`)
+		end
+	end
+	return if #usable > 0 then usable[math.random(#usable)] else nil
+end
+
+-- An invisible part that nothing can touch, already in the world.
+function VfxPool.makePart(): Part
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	local home = folder
+	if not home then
+		home = Instance.new("Folder")
+		home.Name = "Vfx"
+		home.Parent = workspace
+		folder = home
+	end
+	part.Parent = home
+	return part
+end
+
+local function take(kind: string): (Part, boolean)
+	local list = free[kind]
+	local part = list and table.remove(list)
+	if part then
+		part.Parent = folder
+		return part, false
+	end
+	return VfxPool.makePart(), true
+end
+
+local function release(item: Item)
+	if item.isGlass then
+		glasses -= 1
+	else
+		planes -= 1
+	end
+	item.part.Parent = nil
+	local list = free[item.kind] or {}
+	free[item.kind] = list
+	table.insert(list, item.part)
+end
+
+local function step()
+	local now = os.clock()
+	for i = #live, 1, -1 do
+		local item = live[i]
+		local t = (now - item.startedAt) / item.life
+		if t >= 1 then
+			live[i] = live[#live]
+			live[#live] = nil
+			release(item)
+		else
+			item.update(t)
+		end
+	end
+	if #live == 0 and connection then
+		connection:Disconnect()
+		connection = nil
+		for _, list in free do
+			for _, part in list do
+				part:Destroy()
+			end
+		end
+		table.clear(free)
+	end
+end
+
+local function add(item: Item)
+	item.update(0)
+	table.insert(live, item)
+	if not connection then
+		connection = RunService.RenderStepped:Connect(step)
+	end
+end
+
+-- Shows a texture on both sides of a thin, invisible part.
+function VfxPool.plane(texture: Texture, life: number, pose: Pose)
+	if planes >= VFX.MaxPlanes then
+		return
+	end
+	planes += 1
+	local part, isNew = take(texture.Id)
+	if isNew then
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+			local decal = Instance.new("Decal")
+			decal.Face = face
+			decal.Texture = texture.Id
+			decal.Color3 = VFX.Tint
+			decal.Parent = part
+		end
+	end
+	local decals = part:GetChildren()
+	add({
+		kind = texture.Id,
+		isGlass = false,
+		part = part,
+		startedAt = os.clock(),
+		life = life,
+		update = function(t)
+			local place, size, transparency = pose(t)
+			local width = size / texture.Fill -- the image has an empty margin
+			part.Size = Vector3.new(width, width, VFX.PlaneThickness)
+			part.CFrame = place
+			for _, decal in decals do
+				(decal :: Decal).Transparency = transparency
+			end
+		end,
+	})
+end
+
+-- A glass ball, or a disc of this thickness whose flat side is the front.
+function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose: Pose)
+	if not VFX.Glass.Enabled or glasses >= VFX.Glass.MaxGlass then
+		return
+	end
+	glasses += 1
+	local part, isNew = take(shape)
+	if isNew then
+		part.Shape = if shape == "Disc" then Enum.PartType.Cylinder else Enum.PartType.Ball
+		part.Material = Enum.Material.Glass
+		part.Color = VFX.Tint
+	end
+	add({
+		kind = shape,
+		isGlass = true,
+		part = part,
+		startedAt = os.clock(),
+		life = life,
+		update = function(t)
+			local place, size, transparency = pose(t)
+			local camera = workspace.CurrentCamera
+			local away = if camera then place.Position - camera.CFrame.Position else Vector3.zero
+			if away.Magnitude > 0.01 then
+				place += away.Unit * VFX.Glass.PushBack
+			end
+			if shape == "Disc" then
+				-- A cylinder's flat sides are left and right.
+				part.Size = Vector3.new(thickness, size, size)
+				part.CFrame = place * CFrame.Angles(0, math.pi / 2, 0)
+			else
+				part.Size = Vector3.one * size
+				part.CFrame = place
+			end
+			part.Transparency = transparency
+		end,
+	})
+end
+
+-- Loads every texture, so the first attack doesn't pop in.
+function VfxPool.init()
+	task.spawn(function()
+		local decals: { Instance } = {}
+		for _, texture in VFX.Textures do
+			if texture.Id ~= "" then
+				local decal = Instance.new("Decal")
+				decal.Texture = texture.Id
+				table.insert(decals, decal)
+			end
+		end
+		ContentProvider:PreloadAsync(decals, function(id: string, status: Enum.AssetFetchStatus)
+			if status == Enum.AssetFetchStatus.Failure then
+				failed[id] = true
+			end
+		end)
+	end)
+end
+
+return VfxPool

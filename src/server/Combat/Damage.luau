@@ -28,6 +28,9 @@ local function applyCrowdControl(info: DamageInfo, model: Model)
 	local stun = info.stun or 0
 	local knockback = info.knockback or 0
 	local slow = info.slow
+	if slow and slow.ImmuneRoles and slow.ImmuneRoles[model:GetAttribute("Role") :: any] then
+		slow = nil
+	end
 	if stun <= 0 and knockback <= 0 and not slow then
 		return
 	end

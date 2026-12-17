@@ -50,17 +50,20 @@ function Movement.slow(model: Model, multiplier: number?, name: string?)
 end
 
 -- Stops a character walking and jumping for a while, without stunning it.
-function Movement.lock(model: Model, seconds: number)
+-- Returns a function that ends it early.
+function Movement.lock(model: Model, seconds: number): () -> ()
 	local count = (lockCounts[model] or 0) + 1
 	lockCounts[model] = count
 	model:SetAttribute("MoveLocked", true)
 	Movement.refresh(model)
-	task.delay(seconds, function()
-		if lockCounts[model] == count then
+	local function unlock()
+		if lockCounts[model] == count and model:GetAttribute("MoveLocked") then
 			model:SetAttribute("MoveLocked", nil)
 			Movement.refresh(model)
 		end
-	end)
+	end
+	task.delay(seconds, unlock)
+	return unlock
 end
 
 return Movement

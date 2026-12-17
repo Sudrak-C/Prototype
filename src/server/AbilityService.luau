@@ -11,10 +11,10 @@ local AimCheck = require(script.Parent.Combat.AimCheck)
 local AreaAttack = require(script.Parent.Combat.AreaAttack)
 local Buffs = require(script.Parent.Combat.Buffs)
 local Cast = require(script.Parent.Combat.Cast)
+local Channel = require(script.Parent.Combat.Channel)
 local Grab = require(script.Parent.Combat.Grab)
 local HitboxDebug = require(script.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Combat.Melee)
-local SoundWave = require(script.Parent.Combat.SoundWave)
 local Status = require(script.Parent.Combat.Status)
 local CharacterService = require(script.Parent.CharacterService)
 
@@ -77,13 +77,13 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 			Grab.start(char, grab, aim)
 		end,
 		cast = function(cast, onHit)
-			Cast.start(char, humanoid, root, cast, function()
-				SoundWave.emit(char, root, key, ability, aim)
-				onHit()
-			end)
+			Cast.start(char, humanoid, root, cast, onHit)
 		end,
 		hitArea = function(attack)
 			AreaAttack.schedule(char, attack, 0)
+		end,
+		channel = function(cast, attack)
+			Channel.start(char, humanoid, root, cast, attack, ability.Distortion, aim)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

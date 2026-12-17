@@ -200,7 +200,9 @@ local function followTarget(b: Body): boolean
 	-- Once it's carried it follows the body instead (server/Combat/Grab).
 	local model = turn.target.Parent
 	local carried = model ~= nil and model:FindFirstChild("HeldBy") ~= nil
-	if now >= turn.endsAt or carried or not turn.target:IsDescendantOf(workspace) then
+	local char = b.root.Parent
+	local stunned = char ~= nil and char:GetAttribute("Stunned") == true -- which ends the attack
+	if now >= turn.endsAt or carried or stunned or not turn.target:IsDescendantOf(workspace) then
 		aimTurn = nil
 		return false
 	end

@@ -36,8 +36,9 @@ export type AimDef = {
 -- One attack's aim: the camera's flat direction, and who that picked.
 export type AimState = { look: Vector3, config: AimDef, target: Model? }
 
--- Slows the target to Multiplier of its speed for Duration seconds.
-export type SlowDef = { Multiplier: number, Duration: number }
+-- Slows the target to Multiplier of its speed for Duration seconds, except
+-- these roles.
+export type SlowDef = { Multiplier: number, Duration: number, ImmuneRoles: { [string]: boolean }? }
 
 export type AttackDef = {
 	Id: string,
@@ -69,11 +70,17 @@ export type CastDef = ClipDef & {
 	Marker: string,
 	RecoverTime: number, -- can act again, and the clip blends out
 	EndFade: number, -- seconds that takes
-	MoveMultiplier: number, -- x speed until then
+	MoveMultiplier: number?, -- x speed until then
+	LockMovement: boolean?, -- or: can't walk or jump until then
 }
 
--- The sound wave a sound ability shows its victims (shared/SoundWaveConfig).
-export type DistortionDef = { Duration: number, Intensity: number, Radius: number }
+-- A cast that keeps hitting from HitTime until RecoverTime (server/Combat/Channel).
+export type ChannelDef = CastDef & {
+	TickInterval: number, -- seconds between two checks of who is in reach
+}
+
+-- The sound wave a channel shows everyone in reach (VfxConfig.Screen). 0 to 1.
+export type DistortionDef = { Intensity: number }
 
 -- Played when the character dies (server/Combat/Death).
 export type DeathClip = ClipDef & {
@@ -169,6 +176,9 @@ export type ServerContext = {
 	-- Plays a wind-up and calls onHit partway through, unless it's interrupted.
 	cast: (cast: CastDef, onHit: () -> ()) -> (),
 	hitArea: (attack: AreaDef) -> (), -- hits everyone around, right now
+	-- Hits everyone who is or comes in reach (the Cone, or the Radius) once each,
+	-- and shows the waves named after attack.Id.
+	channel: (cast: ChannelDef, attack: AttackDef | AreaDef) -> (),
 }
 
 -- Passed to OnOverload (server).
@@ -196,8 +206,7 @@ export type AbilityDef = {
 	Name: string,
 	Cooldown: number,
 	Aim: AimDef?, -- aim assist for its attack (openAttack, startHitbox, grab, leap)
-	Sound: boolean?, -- a sound attack: its cast shows Distortion to everyone it reaches
-	Distortion: DistortionDef?,
+	Distortion: DistortionDef?, -- shown to everyone its channel reaches
 	Client: ((ctx: ClientContext) -> ())?,
 	Server: ((ctx: ServerContext) -> ())?,
 }

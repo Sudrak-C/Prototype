@@ -3,8 +3,9 @@
 -- Left click: slow right and left swings with a very long reach.
 -- Q Sonic Blast: a cone in front that throws everyone back.
 -- E Deafening Cry: slows everyone around it.
--- Everyone caught by Q or E sees a sound wave on their screen.
--- All numbers and asset ids are in shared/SirenHeadConfig.
+-- Both are channelled: it stands still until the clip ends, and everyone in
+-- reach sees a sound wave on their screen.
+-- All numbers and asset ids are in shared/SirenHeadConfig; looks in VfxConfig.
 
 local Config = require(script.Parent.Parent.SirenHeadConfig)
 local Types = require(script.Parent.Parent.CombatTypes)
@@ -42,26 +43,20 @@ local SirenHead: Types.CharacterDef = {
 			Name = "Sonic Blast",
 			Cooldown = Blast.Cooldown,
 			Aim = Blast.Aim,
-			Sound = Blast.Sound,
 			Distortion = Blast.Distortion,
 			Attack = Blast.Attack,
 
 			Server = function(ctx: Types.ServerContext)
-				ctx.cast(Blast.Cast, function()
-					ctx.openAttack(Blast.Attack)
-				end)
+				ctx.channel(Blast.Cast, Blast.Attack)
 			end,
 		},
 		E = {
 			Name = "Deafening Cry",
 			Cooldown = Cry.Cooldown,
-			Sound = Cry.Sound,
 			Distortion = Cry.Distortion,
 
 			Server = function(ctx: Types.ServerContext)
-				ctx.cast(Cry.Cast, function()
-					ctx.hitArea(Cry.Attack)
-				end)
+				ctx.channel(Cry.Cast, Cry.Attack)
 			end,
 		},
 	},
