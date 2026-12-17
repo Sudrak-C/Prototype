@@ -24,13 +24,11 @@ export type EntityList = {
 
 local EntityList = {}
 
-local EDGE = 4 -- room for the borders, which the scroller would cut off
-local SCROLLBAR = 10
+local EDGE = Widgets.EDGE
 
-function EntityList.new(panel: Frame, size: Vector2, onSelect: (entity: Config.Entity) -> ()): EntityList
-	local pad = Layout.PanelPadding - EDGE
-	local area = Vector2.new(size.X - pad * 2, size.Y - pad * 2)
-	local scroller, setHeight = Widgets.scroller(panel, Vector2.new(pad, pad), area)
+function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): EntityList
+	local pad = Layout.PanelPadding
+	local scroller, setHeight = Widgets.scroller(panel, pad, pad - EDGE, pad - EDGE)
 	local rows: { Row } = {}
 	local selected: Config.Entity? = nil
 
@@ -60,7 +58,7 @@ function EntityList.new(panel: Frame, size: Vector2, onSelect: (entity: Config.E
 		local frame = Widgets.clickable(
 			scroller,
 			UDim2.fromOffset(EDGE, EDGE + (index - 1) * (Layout.RowHeight + Layout.RowGap)),
-			UDim2.fromOffset(area.X - EDGE - SCROLLBAR, Layout.RowHeight),
+			UDim2.new(1, -EDGE - Widgets.SCROLLBAR, 0, Layout.RowHeight),
 			C.RowFill,
 			function()
 				Sounds.play("Click")

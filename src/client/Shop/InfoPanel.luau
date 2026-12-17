@@ -23,19 +23,18 @@ export type InfoPanel = {
 local InfoPanel = {}
 
 local STATS = { "Health", "WalkSpeed", "SprintSpeed", "Stamina" }
-local EDGE = 4 -- room for the borders, which the scroller would cut off
+local EDGE = Widgets.EDGE
 
 -- `onAction` runs when the big button is clicked, whatever it says.
-function InfoPanel.new(panel: Frame, size: Vector2, onAction: (entity: Config.Entity) -> ()): InfoPanel
+function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): InfoPanel
 	local pad = Layout.PanelPadding
-	local width = size.X - pad * 2
 	local current: Config.Entity? = nil
 
 	-- A full-width line of text at height y.
 	local function line(text: string, y: number, height: number, textSize: number, color: Color3?): TextLabel
 		local label = Widgets.text(panel, text, textSize, color)
 		label.Position = UDim2.fromOffset(pad, y)
-		label.Size = UDim2.fromOffset(width, height)
+		label.Size = UDim2.new(1, -pad * 2, 0, height)
 		return label
 	end
 
@@ -45,7 +44,8 @@ function InfoPanel.new(panel: Frame, size: Vector2, onAction: (entity: Config.En
 	quote.FontFace = Font.new(quote.FontFace.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
 
 	local y = pad + 34 + 38 + 6
-	local divider = Rough.line(panel, width, 1, C.BorderDim)
+	local divider = Rough.line(panel, 0, 1, C.BorderDim)
+	divider.Size = UDim2.new(1, -pad * 2, 0, 4)
 	divider.Position = UDim2.fromOffset(pad, y)
 	divider.ZIndex = Widgets.Z.Content
 	y += 8
@@ -65,17 +65,17 @@ function InfoPanel.new(panel: Frame, size: Vector2, onAction: (entity: Config.En
 	y += 26
 
 	-- The button and the price keep to the bottom; abilities get what's left.
-	local buttonY = size.Y - pad - Layout.ButtonHeight
-	local priceY = buttonY - 42
-	local price = line("", priceY, 36, 28)
-	local area = Vector2.new(width + EDGE * 2, priceY - 6 - y)
-	local scroller, setHeight = Widgets.scroller(panel, Vector2.new(pad - EDGE, y), area)
+	local buttonY = pad + Layout.ButtonHeight -- from the bottom
+	local priceY = buttonY + 42
+	local price = line("", 0, 36, 28)
+	price.Position = UDim2.new(0, pad, 1, -priceY)
+	local scroller, setHeight = Widgets.scroller(panel, pad, y, priceY + 6)
 	local boxes: { Frame } = {}
 
 	local button = Widgets.button(
 		panel,
-		UDim2.fromOffset(pad, buttonY),
-		UDim2.fromOffset(width, Layout.ButtonHeight),
+		UDim2.new(0, pad, 1, -buttonY),
+		UDim2.new(1, -pad * 2, 0, Layout.ButtonHeight),
 		24,
 		{ text = "", fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = false },
 		function()
@@ -85,10 +85,10 @@ function InfoPanel.new(panel: Frame, size: Vector2, onAction: (entity: Config.En
 		end
 	)
 
-	local function makeAbility(ability: Config.Ability, index: number, boxWidth: number): Frame
+	local function makeAbility(ability: Config.Ability, index: number): Frame
 		local box = Rough.new("Frame", {
 			Position = UDim2.fromOffset(EDGE, EDGE + (index - 1) * (Layout.AbilityHeight + Layout.RowGap)),
-			Size = UDim2.fromOffset(boxWidth, Layout.AbilityHeight),
+			Size = UDim2.new(1, -EDGE - Widgets.SCROLLBAR, 0, Layout.AbilityHeight),
 			BackgroundColor3 = C.RowFill,
 			BorderSizePixel = 0,
 		}, scroller)
@@ -145,14 +145,11 @@ function InfoPanel.new(panel: Frame, size: Vector2, onAction: (entity: Config.En
 				box:Destroy()
 			end
 			table.clear(boxes)
-			local height = EDGE * 2 + #entity.Abilities * (Layout.AbilityHeight + Layout.RowGap) - Layout.RowGap
-			-- Narrower when there's a scroll bar.
-			local boxWidth = if height > area.Y then width - 6 else width
 			for i, ability in entity.Abilities do
-				boxes[i] = makeAbility(ability, i, boxWidth)
+				boxes[i] = makeAbility(ability, i)
 			end
 			scroller.CanvasPosition = Vector2.zero
-			setHeight(height)
+			setHeight(EDGE * 2 + #entity.Abilities * (Layout.AbilityHeight + Layout.RowGap) - Layout.RowGap)
 			refresh()
 		end,
 		refresh = refresh,

@@ -2,6 +2,7 @@
 -- The 3D model in the middle of the shop: the entity's rig on a platform,
 -- playing its idle. Drag to turn it; left alone it turns slowly by itself.
 -- The camera goes round the model, so the rig is never moved by the rotation.
+-- The platform and camera are fitted to the animated pose (ModelBounds).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,6 +13,7 @@ local Config = require(Shared:WaitForChild("ShopConfig"))
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local ModelBounds = require(script.Parent.ModelBounds)
 
 export type Preview = {
 	show: (entity: Config.Entity) -> (),
@@ -22,32 +24,7 @@ export type Preview = {
 local Preview = {}
 
 local Settings = Ui.Preview
-local EMPTY_SIZE = Vector3.new(5, 6, 5) -- frames the empty platform
-
--- Box around the visible parts (or all, if none are visible).
-local function bounds(model: Model): (Vector3, Vector3)
-	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
-	local function add(visibleOnly: boolean)
-		for _, part in model:GetDescendants() do
-			if part:IsA("BasePart") and not (visibleOnly and part.Transparency >= 1) then
-				local frame, half = part.CFrame, part.Size / 2
-				local reach = frame.RightVector:Abs() * half.X
-					+ frame.UpVector:Abs() * half.Y
-					+ frame.LookVector:Abs() * half.Z
-				low = low:Min(frame.Position - reach)
-				high = high:Max(frame.Position + reach)
-			end
-		end
-	end
-	add(true)
-	if low.X > high.X then
-		add(false)
-	end
-	if low.X > high.X then
-		return Vector3.zero, EMPTY_SIZE
-	end
-	return low, high
-end
+local EMPTY: ModelBounds.Box = { low = 0, high = 6, centre = Vector3.zero, radius = 2.5 } -- for NO MODEL
 
 local function findAnimator(model: Model): Animator
 	local animator = model:FindFirstChildWhichIsA("Animator", true)
@@ -62,6 +39,20 @@ local function findAnimator(model: Model): Animator
 	return Rough.new("Animator", {}, owner)
 end
 
+-- Raw Mixamo clips expect the mesh's own pivot on the floor, facing forward.
+-- Rigs with a MeshOffset weld hold it differently, and in the game their
+-- AlignMixamoAnimations script makes up for that on every frame. That script
+-- isn't here, so the whole copy is put where the clip expects it.
+local function alignToMixamo(model: Model)
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local offset = root and root:FindFirstChild("MeshOffset")
+	local mesh = offset and offset:IsA("Weld") and offset.Part1
+	if mesh and mesh:FindFirstChild("mixamorig:Hips") then
+		local floor = model:GetPivot()
+		model:PivotTo(floor * mesh:GetPivot():Inverse() * floor)
+	end
+end
+
 local function makeDisc(parent: Instance, color: Color3): Part
 	return Rough.new("Part", {
 		Shape = Enum.PartType.Cylinder,
@@ -73,9 +64,9 @@ local function makeDisc(parent: Instance, color: Color3): Part
 	}, parent)
 end
 
--- `size` is the size of `parent` before scaling. It must already be on screen
--- (animations only load inside the game).
-function Preview.new(parent: GuiObject, size: Vector2): Preview
+-- Fills `parent`, which must already be on screen (animations only load inside
+-- the game). The model stays within `share` of its width, in the middle.
+function Preview.new(parent: GuiObject, share: number): Preview
 	local view = Rough.new("ViewportFrame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
@@ -106,13 +97,19 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 
 	local model: Model? = nil
 	local track: AnimationTrack? = nil
-	local revealBy = 0 -- show the model now even if its idle hasn't loaded
+	local measuring: ModelBounds.ModelBounds? = nil -- still looking at the idle's poses
+	local samples = 0
+	local revealBy = 0 -- show the model now even if it hasn't been measured
+
+	local box = EMPTY
+	local aspect = 1 -- of the view; update() corrects it
 	local orbit = 0 -- degrees the camera has gone round from the front
-	local target, distance = Vector3.zero, 10
+	local target, eyeHeight, distance = Vector3.zero, 0, 10
 	local drag: InputObject? = nil
 	local dragX = 0
 
 	local function clear()
+		measuring = nil
 		if track then
 			track:Stop(0)
 			track:Destroy()
@@ -124,26 +121,68 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 		end
 	end
 
-	-- Platform and camera for a model of this size, standing on y = 0.
-	local function frameUp(box: Vector3)
-		local settings = Settings.Platform
-		local radius = math.max(math.max(box.X, box.Z) * settings.Radius, box.Y * settings.MinRadius)
-		local thickness = box.Y * settings.Thickness
-		-- Cylinders lie along X; stand them up.
-		local upright = CFrame.Angles(0, 0, math.pi / 2)
-		platform.Size = Vector3.new(thickness, radius * 2, radius * 2)
-		platform.CFrame = CFrame.new(0, -thickness / 2, 0) * upright
-		local rimRadius = radius * (1 + settings.RimWidth)
-		rim.Size = Vector3.new(thickness * 0.6, rimRadius * 2, rimRadius * 2)
-		rim.CFrame = CFrame.new(0, -thickness * 0.7, 0) * upright
+	-- Moves the camera back until the model and the platform are in view from
+	-- every side, with CameraMargin left over.
+	local function placeCamera(thickness: number, rimRadius: number)
+		local height = box.high - box.low
+		target = Vector3.new(box.centre.X, (box.low + box.high) / 2, box.centre.Z)
+		eyeHeight = (Settings.CameraHeight - 0.5) * height
 
-		local widest = math.max(rimRadius, Vector2.new(box.X, box.Z).Magnitude / 2)
-		local pitch = math.rad(Settings.Pitch)
-		local tanY = math.tan(math.rad(Settings.FieldOfView) / 2)
-		local tanX = tanY * size.X / size.Y
-		local halfHeight = (box.Y + thickness) / 2 + widest * math.sin(pitch)
-		target = Vector3.new(0, (box.Y - thickness) / 2, 0)
-		distance = math.max(halfHeight / tanY, widest / tanX) * Settings.Margin + widest * 0.4
+		local usable = 1 - 2 * math.clamp(Settings.CameraMargin, 0, 0.45)
+		local tanY = math.tan(math.rad(Settings.FieldOfView) / 2) * usable
+		local tanX = tanY * aspect * share
+		-- Everything turns, so what has to fit is the circles it makes.
+		local circles = {
+			{ y = height / 2, radius = box.radius },
+			{ y = -height / 2, radius = box.radius },
+			{ y = -height / 2 - thickness, radius = rimRadius },
+		}
+		local function fits(from: number): boolean
+			local eye = CFrame.lookAt(Vector3.new(0, eyeHeight, from), Vector3.zero)
+			for _, circle in circles do
+				for i = 0, 15 do
+					local angle = i / 16 * 2 * math.pi
+					local point = eye:PointToObjectSpace(
+						Vector3.new(math.cos(angle) * circle.radius, circle.y, math.sin(angle) * circle.radius)
+					)
+					local depth = -point.Z
+					if depth <= 0.1 or math.abs(point.X) > tanX * depth or math.abs(point.Y) > tanY * depth then
+						return false
+					end
+				end
+			end
+			return true
+		end
+		local near, far = 0, math.max(height, rimRadius, 1)
+		while not fits(far) and far < 1e5 do
+			near, far = far, far * 2
+		end
+		for _ = 1, 24 do
+			local middle = (near + far) / 2
+			if fits(middle) then
+				far = middle
+			else
+				near = middle
+			end
+		end
+		distance = far
+	end
+
+	-- Puts the platform right under the model's lowest point, then the camera.
+	local function setBox(new: ModelBounds.Box)
+		box = new
+		local settings = Settings.Platform
+		local height = box.high - box.low
+		local radius = math.max(box.radius * 2 * settings.Radius, height * settings.MinRadius)
+		local thickness = height * settings.Thickness
+		local rimRadius = radius * (1 + settings.RimWidth)
+		local top = CFrame.new(box.centre.X, box.low, box.centre.Z)
+		local upright = CFrame.Angles(0, 0, math.pi / 2) -- cylinders lie along X
+		platform.Size = Vector3.new(thickness, radius * 2, radius * 2)
+		platform.CFrame = top * CFrame.new(0, -thickness / 2, 0) * upright
+		rim.Size = Vector3.new(thickness * 0.6, rimRadius * 2, rimRadius * 2)
+		rim.CFrame = top * CFrame.new(0, -thickness * 0.7, 0) * upright
+		placeCamera(thickness, rimRadius)
 	end
 
 	local function show(entity: Config.Entity)
@@ -152,20 +191,20 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 		local folder = ReplicatedStorage:FindFirstChild("ShopModels")
 		local template = folder and folder:FindFirstChild(entity.Name)
 		noModel.Visible = template == nil
-		revealBy = 0
 		if not (template and template:IsA("Model")) then
-			frameUp(EMPTY_SIZE)
+			setBox(EMPTY)
 			return
 		end
 
 		local clone = template:Clone()
 		clone:PivotTo(CFrame.Angles(0, math.rad(entity.Yaw), 0))
-		local low, high = bounds(clone)
-		local middle = (low + high) / 2
-		clone:PivotTo(CFrame.new(-middle.X, -low.Y, -middle.Z) * clone:GetPivot())
+		if entity.IdleAnimation ~= "" then
+			alignToMixamo(clone)
+		end
 		clone.Parent = world
 		model = clone
-		frameUp(high - low)
+		local bounds = ModelBounds.new(clone)
+		setBox(if bounds then bounds.box() else EMPTY)
 
 		if entity.IdleAnimation ~= "" then
 			local animation = Instance.new("Animation")
@@ -177,6 +216,8 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 				loaded.Priority = Enum.AnimationPriority.Idle
 				loaded:Play(0)
 				track = loaded
+				measuring = bounds
+				samples = 0
 				revealBy = os.clock() + Settings.LoadTimeout
 			else
 				warn(`[Shop] couldn't load the idle of {entity.Name}: {loaded}`)
@@ -184,20 +225,44 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 		end
 	end
 
+	-- Steps through the whole idle, one pose per frame, and frames all of them.
+	-- Each frame sees the pose that was asked for on the one before.
+	local function measure()
+		local bounds, playing = measuring, track
+		if not (bounds and playing) or playing.Length == 0 then
+			return
+		end
+		if bounds.sample() then
+			samples += 1
+		end
+		if samples < Settings.PoseSamples then
+			playing.TimePosition = playing.Length * samples / Settings.PoseSamples
+		else
+			playing.TimePosition = 0
+			measuring = nil
+			setBox(bounds.box())
+		end
+	end
+
 	local function update(dt: number)
+		measure()
+		local size = view.AbsoluteSize
+		local newAspect = if size.Y > 0 then size.X / size.Y else aspect
+		if newAspect ~= aspect then
+			aspect = newAspect
+			setBox(box)
+		end
 		if not drag then
 			orbit -= Settings.SpinSpeed * dt
 		end
 		local frame = CFrame.new(target)
 			* CFrame.Angles(0, math.pi + math.rad(orbit), 0)
-			* CFrame.Angles(-math.rad(Settings.Pitch), 0, 0)
-			* CFrame.new(0, 0, distance)
+			* CFrame.lookAt(Vector3.new(0, eyeHeight, distance), Vector3.zero)
 		camera.CFrame = frame
 		-- The light stays with the viewer, as if the model itself turned.
 		view.LightDirection = frame:VectorToWorldSpace(Settings.LightDirection)
-		-- Not in its bind pose while the idle is still downloading.
-		local waiting = track ~= nil and track.Length == 0 and os.clock() < revealBy
-		view.ImageTransparency = if waiting then 1 else 0
+		-- Hidden while it's being measured, unless that takes too long.
+		view.ImageTransparency = if measuring and os.clock() < revealBy then 1 else 0
 	end
 
 	handle.InputBegan:Connect(function(input)
@@ -229,7 +294,7 @@ function Preview.new(parent: GuiObject, size: Vector2): Preview
 		end),
 		RunService.RenderStepped:Connect(update),
 	}
-	frameUp(EMPTY_SIZE)
+	setBox(EMPTY)
 
 	return {
 		show = show,

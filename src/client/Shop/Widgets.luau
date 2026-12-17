@@ -25,14 +25,21 @@ local Widgets = {}
 -- Layers inside a box.
 Widgets.Z = { Brush = 1, Border = 2, Content = 3 }
 
+-- Inside a scroller: what's kept free on the left, because it would cut off
+-- the borders there, and on the right for the scroll bar.
+Widgets.EDGE = 4
+Widgets.SCROLLBAR = 10
+
 local BORDER_SCALE = "BorderScale"
 local SLICE_SCALE = "SliceScale"
+local LAYOUT_SCALE = "LayoutScale"
 
 -- 9-slice borders keep their thickness when a UIScale shrinks the box, so on
 -- small screens they are thinned here. Call when the gui's scale changes.
 function Widgets.setScale(gui: ScreenGui, scale: number)
 	local factor = math.min(scale, 1)
 	gui:SetAttribute(BORDER_SCALE, factor)
+	gui:SetAttribute(LAYOUT_SCALE, scale)
 	for _, object in gui:GetDescendants() do
 		local base = object:GetAttribute(SLICE_SCALE)
 		if base and object:IsA("ImageLabel") then
@@ -78,6 +85,7 @@ function Widgets.panel(parent: Instance, position: UDim2, size: UDim2, fill: Col
 		BackgroundColor3 = fill,
 		BackgroundTransparency = transparency,
 		BorderSizePixel = 0,
+		Active = true, -- keeps the mouse from what's behind it
 		ZIndex = Widgets.Z.Content,
 	}, parent)
 	Widgets.texture(frame, "Heavy", C.Border, Widgets.Z.Border)
@@ -165,11 +173,18 @@ function Widgets.button(
 	return { frame = frame, label = label, set = set }
 end
 
--- A scrolling area. `setHeight` says how tall its contents are.
-function Widgets.scroller(parent: Instance, position: Vector2, size: Vector2): (ScrollingFrame, (height: number) -> ())
+-- A scrolling area in a panel, from `top` to `bottom` pixels off its edges.
+-- Contents that start at EDGE and stop SCROLLBAR before the right line up with
+-- `padding` in the panel. `setHeight` says how tall the contents are.
+function Widgets.scroller(
+	parent: Instance,
+	padding: number,
+	top: number,
+	bottom: number
+): (ScrollingFrame, (height: number) -> ())
 	local frame = Rough.new("ScrollingFrame", {
-		Position = UDim2.fromOffset(position.X, position.Y),
-		Size = UDim2.fromOffset(size.X, size.Y),
+		Position = UDim2.fromOffset(padding - Widgets.EDGE, top),
+		Size = UDim2.new(1, -padding * 2 + Widgets.EDGE + Widgets.SCROLLBAR, 1, -top - bottom),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 5,
@@ -178,9 +193,18 @@ function Widgets.scroller(parent: Instance, position: Vector2, size: Vector2): (
 		CanvasSize = UDim2.new(),
 		ZIndex = Widgets.Z.Content,
 	}, parent)
-	return frame, function(height)
+	local gui = frame:FindFirstAncestorOfClass("ScreenGui") :: ScreenGui
+	local contents = 0
+	local function fit()
 		-- As a share of the frame, so a UIScale can't throw it off.
-		frame.CanvasSize = UDim2.fromScale(0, if height > size.Y then height / size.Y else 0)
+		local scale = (gui:GetAttribute(LAYOUT_SCALE) :: number?) or 1
+		local share = contents * scale / math.max(frame.AbsoluteSize.Y, 1)
+		frame.CanvasSize = UDim2.fromScale(0, if share > 1 then share else 0)
+	end
+	frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	return frame, function(height)
+		contents = height
+		fit()
 	end
 end
 

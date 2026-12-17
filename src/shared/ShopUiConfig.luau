@@ -22,7 +22,7 @@ local ShopUiConfig = {
 			SliceScale = 0.28,
 			Bleed = 2,
 		},
-		-- 512x512; the window and its panels
+		-- 512x512; the panels
 		Heavy = {
 			Image = "rbxassetid://86530569805943",
 			SliceCenter = Rect.new(52, 52, 460, 460),
@@ -42,7 +42,6 @@ local ShopUiConfig = {
 		Border = Color3.fromRGB(226, 220, 208),
 		BorderDim = Color3.fromRGB(110, 105, 98), -- rows and ability boxes
 		BorderHover = Color3.fromRGB(205, 24, 30),
-		WindowFill = Color3.fromRGB(8, 8, 8),
 		PanelFill = Color3.fromRGB(13, 13, 13),
 		RowFill = Color3.fromRGB(20, 19, 19),
 		Brush = Color3.fromRGB(226, 220, 208),
@@ -55,8 +54,7 @@ local ShopUiConfig = {
 		TextDisabled = Color3.fromRGB(96, 90, 86),
 		Warning = Color3.fromRGB(205, 24, 30),
 	},
-	WindowTransparency = 0.25, -- of the fills behind the borders
-	PanelTransparency = 0.15,
+	PanelTransparency = 0.15, -- of the fill behind the heavy borders
 
 	Background = {
 		Opacity = 0.85, -- black over the game
@@ -66,20 +64,26 @@ local ShopUiConfig = {
 		VignetteSize = 0.3, -- how far in, as a share of the screen
 	},
 
-	-- In pixels, at scale 1. The whole window is scaled to fit the screen.
+	-- The shop covers the whole screen. These are shares of its width and height.
+	Screen = {
+		Margin = 0.03, -- from the panels to the edges of the screen
+		TopBarMargin = 0.015, -- from the tabs, the money and X to the edges
+		ListWidth = 0.25, -- left panel
+		InfoWidth = 0.28, -- right panel
+	},
+
+	-- In pixels on a screen of ReferenceSize; everything scales together.
 	Layout = {
-		Window = Vector2.new(1240, 670),
-		Margin = 10, -- kept free around the window
+		ReferenceSize = Vector2.new(1280, 720),
 		MaxScale = 2,
-		Padding = 24, -- inside the window
-		Gap = 16, -- between the three columns
+		TopBarGap = 14, -- between the top bar and the panels
+		TopBarClearance = 10, -- between Roblox's own buttons and the tabs
+		Gap = 16, -- between the two roll list panels
 		TabSize = Vector2.new(176, 46),
 		TabGap = 10,
 		TabTextSize = 23,
 		MoneyTextSize = 28,
 		CloseSize = 42,
-		ListWidth = 318,
-		InfoWidth = 356,
 		PanelPadding = 16,
 		RowHeight = 60,
 		RowGap = 8,
@@ -101,8 +105,13 @@ local ShopUiConfig = {
 
 	Preview = {
 		FieldOfView = 30,
-		Pitch = 7, -- degrees the camera looks down
-		Margin = 1.15, -- 1 = the model just fits
+		CameraMargin = 0.1, -- kept free around the whole model, as a share of the view
+		CameraHeight = 0.7, -- x the model's height above its feet (0.7 = chest)
+		-- The view's top and bottom, as shares of the screen's height. The model is
+		-- in the middle of it, so a lower top leaves more room above its head.
+		ViewTop = 0.12,
+		ViewBottom = 1,
+		PoseSamples = 8, -- poses of the idle that are measured before it's shown
 		SpinSpeed = 14, -- degrees/s, when not dragging
 		DragSpeed = 0.5, -- degrees per pixel
 		LoadTimeout = 1.5, -- seconds to wait for the idle before showing the model
@@ -110,7 +119,7 @@ local ShopUiConfig = {
 		LightColor = Color3.fromRGB(255, 240, 224),
 		LightDirection = Vector3.new(-0.6, -1, -0.8), -- seen from the camera: from the upper right front
 		Platform = {
-			Radius = 0.75, -- x the model's widest side...
+			Radius = 0.6, -- x the model's widest side...
 			MinRadius = 0.3, -- ...but at least this x its height
 			Thickness = 0.05, -- x the model's height
 			Color = Color3.fromRGB(30, 28, 28),
@@ -120,7 +129,7 @@ local ShopUiConfig = {
 	},
 
 	OpenTime = 0.18, -- seconds
-	OpenSlide = 24, -- pixels it slides up
+	OpenSlide = 24, -- pixels the contents slide up
 	MessageTime = 2.5, -- seconds a message stays
 
 	Text = {

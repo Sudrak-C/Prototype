@@ -1,7 +1,9 @@
 --!strict
--- The open shop: background, window, tabs and everything in it. Made when the
--- shop opens and destroyed when it closes.
+-- The open shop, covering the whole screen: a dark backdrop, the top bar, a
+-- panel on each side and the model in between. Made when the shop opens and
+-- destroyed when it closes.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -21,6 +23,7 @@ local Widgets = require(script.Parent.Widgets)
 
 local C = Ui.Colors
 local Layout = Ui.Layout
+local Screen = Ui.Screen
 
 type TabName = Config.Tab | "RollList"
 
@@ -48,7 +51,8 @@ local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): 
 	return gui
 end
 
--- Black, the smoke texture and darker edges. Keeps clicks from the game.
+-- The backdrop: black, the smoke texture and darker edges, over the whole
+-- screen. Keeps clicks from the game.
 local function makeBackground(): ScreenGui
 	local settings = Ui.Background
 	local gui = makeGui("ShopBackground", Enum.ScreenInsets.None, BACKGROUND_ORDER)
@@ -101,51 +105,71 @@ local function makeBackground(): ScreenGui
 	return gui
 end
 
--- The window's frame, always scaled to fit the screen below the top bar.
-local function makeFrame(): (ScreenGui, Frame)
-	local gui = makeGui("Shop", Enum.ScreenInsets.CoreUISafeInsets, WINDOW_ORDER)
-	local size = Layout.Window
-	local frame = Widgets.panel(
-		gui,
-		UDim2.fromScale(0.5, 0.5),
-		UDim2.fromOffset(size.X, size.Y),
-		C.WindowFill,
-		Ui.WindowTransparency
-	)
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+-- Everything in front of the backdrop. The frame covers the screen but is laid
+-- out at 1/scale of its size, so all of it scales together.
+type Canvas = { frame: Frame, topBar: Frame, body: Frame, destroy: () -> () }
+
+local function makeCanvas(): Canvas
+	-- Up to the edges of the screen, except for a phone's notch.
+	local gui = makeGui("Shop", Enum.ScreenInsets.DeviceSafeInsets, WINDOW_ORDER)
+	local frame = Rough.holder(gui, UDim2.fromScale(1, 1))
 	local scale = Rough.new("UIScale", {}, frame)
+	local body = Rough.holder(frame, UDim2.fromScale(1, 1))
+	body.ZIndex = 2
+	local topBar = Rough.holder(frame, UDim2.fromScale(1, 1))
+	topBar.ZIndex = 3
+
 	local function fit()
 		local space = gui.AbsoluteSize
-		if space.X > 0 and space.Y > 0 then
-			local margin = Layout.Margin * 2
-			scale.Scale = math.min(space.X / (size.X + margin), space.Y / (size.Y + margin), Layout.MaxScale)
-			Widgets.setScale(gui, scale.Scale)
+		if space.X <= 0 or space.Y <= 0 then
+			return
 		end
+		local reference = Layout.ReferenceSize
+		local s = math.min(space.X / reference.X, space.Y / reference.Y, Layout.MaxScale)
+		local size = space / s
+		scale.Scale = s
+		frame.Size = UDim2.fromOffset(size.X, size.Y)
+
+		-- Roblox's own buttons are in the top left corner: the tabs start right of
+		-- them, the panels below them.
+		local free = GuiService.TopbarInset -- in screen pixels
+		local edge = size * Screen.TopBarMargin
+		local left = edge.X
+		if free.Min.X > 0 then
+			left = math.max(left, free.Min.X / s + Layout.TopBarClearance)
+		end
+		topBar.Position = UDim2.fromOffset(left, edge.Y)
+		topBar.Size = UDim2.fromOffset(size.X - left - edge.X, Layout.TabSize.Y)
+
+		local margin = size * Screen.Margin
+		local top = math.max(edge.Y + Layout.TabSize.Y, free.Max.Y / s) + Layout.TopBarGap
+		body.Position = UDim2.fromOffset(margin.X, top)
+		body.Size = UDim2.fromOffset(size.X - margin.X * 2, size.Y - top - margin.Y)
+		Widgets.setScale(gui, s)
 	end
 	fit()
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
-	return gui, frame
+	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
+	return {
+		frame = frame,
+		topBar = topBar,
+		body = body,
+		destroy = function()
+			topbarChanged:Disconnect()
+			gui:Destroy()
+		end,
+	}
 end
 
 function Window.new(onClose: () -> ()): Window
 	local background = makeBackground()
-	local gui, frame = makeFrame()
+	local canvas = makeCanvas()
+	local topBar, body = canvas.topBar, canvas.body
 	local alive = true
 
-	local padding = Layout.Padding
-	local content = Rough.holder(
-		frame,
-		UDim2.new(1, -padding * 2, 1, -padding * 2),
-		UDim2.fromOffset(padding, padding)
-	)
-	content.ZIndex = Widgets.Z.Content
-	local width = Layout.Window.X - padding * 2
-	local bodyY = Layout.TabSize.Y + 14
-	local bodyHeight = Layout.Window.Y - padding * 2 - bodyY
-
-	-- Top bar: tabs, a message, the money and X.
+	-- Top bar: tabs, the money and X.
 	local close = Widgets.button(
-		content,
+		topBar,
 		UDim2.new(1, -Layout.CloseSize, 0, 0),
 		UDim2.fromOffset(Layout.CloseSize, Layout.CloseSize),
 		22,
@@ -153,17 +177,20 @@ function Window.new(onClose: () -> ()): Window
 		onClose
 	)
 	close.frame.Name = "Close"
-	local moneyWidth = 220
-	local moneyX = width - Layout.CloseSize - 18 - moneyWidth
-	local money = Widgets.text(content, "", Layout.MoneyTextSize)
-	money.Position = UDim2.fromOffset(moneyX, 0)
-	money.Size = UDim2.fromOffset(moneyWidth, Layout.CloseSize)
+	local money = Widgets.text(topBar, "", Layout.MoneyTextSize)
+	money.Position = UDim2.new(1, -Layout.CloseSize - 18 - 220, 0, 0)
+	money.Size = UDim2.fromOffset(220, Layout.CloseSize)
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
-	local tabsWidth = #TABS * (Layout.TabSize.X + Layout.TabGap)
-	local message = Widgets.text(content, "", 19, C.Warning)
-	message.Position = UDim2.fromOffset(tabsWidth, 0)
-	message.Size = UDim2.fromOffset(moneyX - tabsWidth, Layout.CloseSize)
+	-- The panels' widths as shares of the body, which leaves out the margins.
+	local bodyShare = 1 - Screen.Margin * 2
+	local listShare, infoShare = Screen.ListWidth / bodyShare, Screen.InfoWidth / bodyShare
+
+	-- Why something failed: above the model.
+	local message = Widgets.text(body, "", 22, C.Warning)
+	message.Position = UDim2.fromScale(listShare, 0)
+	message.Size = UDim2.new(1 - listShare - infoShare, 0, 0, 30)
+	message.ZIndex = Widgets.Z.Content + 1
 	local messageId = 0
 	local function say(text: string)
 		messageId += 1
@@ -190,35 +217,33 @@ function Window.new(onClose: () -> ()): Window
 	end
 
 	-- Body: the two entity tabs share one view, the roll list has its own.
-	local shopView = Rough.holder(content, UDim2.fromOffset(width, bodyHeight), UDim2.fromOffset(0, bodyY))
-	local rollView = Rough.holder(content, UDim2.fromOffset(width, bodyHeight), UDim2.fromOffset(0, bodyY))
+	local shopView = Rough.holder(body, UDim2.fromScale(1, 1))
+	local rollView = Rough.holder(body, UDim2.fromScale(1, 1))
 	rollView.Visible = false
-
-	local listSize = Vector2.new(Layout.ListWidth, bodyHeight)
-	local infoSize = Vector2.new(Layout.InfoWidth, bodyHeight)
-	local listFrame = Widgets.panel(
-		shopView,
-		UDim2.new(),
-		UDim2.fromOffset(listSize.X, listSize.Y),
-		C.PanelFill,
-		Ui.PanelTransparency
-	)
+	local listFrame =
+		Widgets.panel(shopView, UDim2.new(), UDim2.fromScale(listShare, 1), C.PanelFill, Ui.PanelTransparency)
 	local infoFrame = Widgets.panel(
 		shopView,
-		UDim2.fromOffset(width - infoSize.X, 0),
-		UDim2.fromOffset(infoSize.X, infoSize.Y),
+		UDim2.fromScale(1 - infoShare, 0),
+		UDim2.fromScale(infoShare, 1),
 		C.PanelFill,
 		Ui.PanelTransparency
 	)
-	local middleSize = Vector2.new(width - listSize.X - infoSize.X - Layout.Gap * 2, bodyHeight)
-	local middle = Rough.holder(
-		shopView,
-		UDim2.fromOffset(middleSize.X, middleSize.Y),
-		UDim2.fromOffset(listSize.X + Layout.Gap, 0)
-	)
 
-	local preview = Preview.new(middle, middleSize)
-	local info = InfoPanel.new(infoFrame, infoSize, function(entity)
+	-- The model: as wide as the screen and behind the panels, but centred between
+	-- them and never wider than that gap.
+	local left = Screen.Margin + Screen.ListWidth
+	local right = 1 - Screen.Margin - Screen.InfoWidth
+	local stage = Rough.holder(
+		canvas.frame,
+		UDim2.fromScale(1, Ui.Preview.ViewBottom - Ui.Preview.ViewTop),
+		UDim2.fromScale((left + right) / 2, Ui.Preview.ViewTop),
+		Vector2.new(0.5, 0)
+	)
+	stage.ZIndex = 1
+
+	local preview = Preview.new(stage, right - left)
+	local info = InfoPanel.new(infoFrame, function(entity)
 		if not Store.owns(entity) then
 			if not Store.canAfford(entity) then
 				finish(false, "NotEnoughMoney", "Error")
@@ -239,12 +264,12 @@ function Window.new(onClose: () -> ()): Window
 		info.show(entity)
 		preview.show(entity)
 	end
-	list = EntityList.new(listFrame, listSize, function(entity)
+	list = EntityList.new(listFrame, function(entity)
 		if lastSelected[entity.Tab] ~= entity then
 			select(entity)
 		end
 	end)
-	local rollList = RollListView.new(rollView, Vector2.new(width, bodyHeight), function(entity)
+	local rollList = RollListView.new(rollView, function(entity)
 		local ok, problem = Store.setEquipped(entity, false)
 		finish(ok, problem, "Click")
 	end)
@@ -263,6 +288,7 @@ function Window.new(onClose: () -> ()): Window
 		end
 		rollView.Visible = name == "RollList"
 		shopView.Visible = name ~= "RollList"
+		stage.Visible = name ~= "RollList"
 		if name == "RollList" then
 			preview.clear()
 			return
@@ -283,7 +309,7 @@ function Window.new(onClose: () -> ()): Window
 	end
 	for i, name in TABS do
 		local button = Widgets.clickable(
-			content,
+			topBar,
 			UDim2.fromOffset((i - 1) * (Layout.TabSize.X + Layout.TabGap), 0),
 			UDim2.fromOffset(Layout.TabSize.X, Layout.TabSize.Y),
 			C.RowFill,
@@ -311,11 +337,11 @@ function Window.new(onClose: () -> ()): Window
 	showTab("Protectors")
 	refresh()
 
-	frame.Position = UDim2.new(0.5, 0, 0.5, Ui.OpenSlide)
+	canvas.frame.Position = UDim2.fromOffset(0, Ui.OpenSlide)
 	TweenService:Create(
-		frame,
+		canvas.frame,
 		TweenInfo.new(Ui.OpenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Position = UDim2.fromScale(0.5, 0.5) }
+		{ Position = UDim2.new() }
 	):Play()
 
 	return {
@@ -323,7 +349,7 @@ function Window.new(onClose: () -> ()): Window
 			alive = false
 			stopListening()
 			preview.destroy()
-			gui:Destroy()
+			canvas.destroy()
 			background:Destroy()
 		end,
 	}
