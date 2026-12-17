@@ -4,10 +4,11 @@
 -- The idea and the growth come from the "Distortion Module" YouTube tutorial
 -- (BubbleModule.CreateBubble); this is our own version of it.
 -- The trick is glass with a transparency ABOVE 1: the further above, the harder it
--- bends. At exactly 1 it does nothing, so a bubble that starts tiny and ends at 1
--- comes and goes without a pop. Roblox only draws such glass with a Highlight in
--- it, even one that's turned off. It's a side effect of the engine rather than a
--- real feature, so if the bubbles are ever gone, look there first.
+-- bends and the more it mirrors, so a subtle one starts close to 1. At exactly 1 it
+-- does nothing, so a bubble that starts tiny and ends at 1 comes and goes without a
+-- pop. Roblox only draws such glass with a Highlight in it, even one that's turned
+-- off. It's a side effect of the engine rather than a real feature, so if the
+-- bubbles are ever gone, look there first.
 -- Numbers are in shared/VfxConfig.Bubbles.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +23,7 @@ type Bubble = {
 	from: Vector3,
 	to: Vector3,
 	size: number, -- studs across at the end
+	transparency: number, -- at the start; above 1
 	startedAt: number,
 	life: number,
 }
@@ -51,7 +53,7 @@ local function place(bubble: Bubble, t: number)
 	end
 	bubble.part.Size = Vector3.one * size
 	bubble.part.CFrame = CFrame.new(position)
-	bubble.part.Transparency = lerp(Settings.StartTransparency, Settings.EndTransparency, grown)
+	bubble.part.Transparency = lerp(bubble.transparency, Settings.EndTransparency, grown)
 end
 
 local function step()
@@ -73,10 +75,11 @@ local function step()
 	end
 end
 
--- Grows from nothing at `from` to `size` studs across at `to`. Every one gets a new
--- part and nothing carries over, so they're all the same. Left out without a word
--- when there are too many already.
-function DistortionBubble.create(from: Vector3, to: Vector3, size: number, life: number)
+-- Grows from nothing at `from` to `size` studs across at `to`, bending as hard as
+-- `transparency` (above 1) says and then less and less. Every one gets a new part
+-- and nothing carries over, so they're all the same. Left out without a word when
+-- there are too many already.
+function DistortionBubble.create(from: Vector3, to: Vector3, size: number, life: number, transparency: number)
 	if not Settings.Enabled or #live >= Settings.MaxBubbles then
 		return
 	end
@@ -85,11 +88,21 @@ function DistortionBubble.create(from: Vector3, to: Vector3, size: number, life:
 	part.Shape = Enum.PartType.Ball
 	part.Material = Enum.Material.Glass
 	part.Color = Settings.Tint
+	part.Reflectance = 0
+	part.CastShadow = false
 	local highlight = Instance.new("Highlight") -- see the top of this file
 	highlight.Enabled = false
 	highlight.Parent = part
 
-	local bubble: Bubble = { part = part, from = from, to = to, size = size, startedAt = os.clock(), life = life }
+	local bubble: Bubble = {
+		part = part,
+		from = from,
+		to = to,
+		size = size,
+		transparency = transparency,
+		startedAt = os.clock(),
+		life = life,
+	}
 	place(bubble, 0)
 	table.insert(live, bubble)
 	if not connection then

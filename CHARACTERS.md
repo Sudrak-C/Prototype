@@ -35,7 +35,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 `ctx.channel(cast, attack)` plays a clip and keeps hitting until it ends. Siren Head's Sonic Blast and Deafening Cry use it.
 
-- `cast` is a `CombatTypes.ChannelDef`. The sound, the hits and the waves start at `HitTime` (0 = on the key press) and stop at `RecoverTime` (1 = the end of the clip). With `LockMovement = true` the user can't walk or jump the whole time, but can still turn.
+- `cast` is a `CombatTypes.ChannelDef`. The sound, the hits and the waves start at `HitTime` (0 = on the key press) and stop at `RecoverTime` (1 = the end of the clip). The waves stop `EndFade` before the end of the clip, when it starts to blend out. With `LockMovement = true` the user can't walk or jump the whole time, but can still turn.
 - `attack` with a `Cone` hits that slice (and its `Hitbox`); with a `Radius` it hits everyone around. Who is in reach is checked again every `TickInterval` seconds, with the same forgiveness as other hits. Everyone is hit once, also if they walk in later.
 - Dying, being stunned or being parried stops it at once.
 - Only the character's `TargetRoles` are hurt, pushed or slowed. Everyone else in reach still gets the effect on their screen.
@@ -45,16 +45,16 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Bubbles.MaxBubbles`), the camera shake, and one group per attack. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
 
-- An attack is a list of layers in five sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`), `Beat` and `End`. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
+- An attack is a list of layers in four sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`) and `Beat`. Nothing new appears once the clip starts to blend out or is interrupted. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
 - `/vfxtest` (developers) puts a Siren Head in front of you that repeats both attacks without damage. Run it again to stop. `VfxConfig.Test` sets where it stands and whether you feel the camera shake as if it were yours.
 - `Origin.Bone` is where the waves come from. They follow it as the animation moves it. The client prints the bone it found once; without one it warns and uses the Head part.
-- `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` decides what each player feels. The server only sends the start and the stop (remote `Effects`).
+- `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` decides what each player feels. The server only sends the start and the stop (remote `Effects`); the waves also stop if the caster's clip does.
 - `client/CameraShake.luau` is the only script that shakes the camera. Use its `kick` and `hold` for anything else that should shake. It never changes where you aim, and does nothing with Roblox's "Reduce Motion" setting on.
 - Another character's channel gets its own waves by adding its attack to `ATTACKS` (`client/SoundVfx.luau`) under its `Attack.Id` and a group with the same name in `VfxConfig`.
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
 - The steady rings are in `Pulse`. Their `Delay`s spread them evenly over one `PulseInterval`, so change both together.
 - Every ring fades in and out over `FadeIn` and `FadeOut` (shares of its life). `FadeFrom` is its transparency at its clearest.
-- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and one every `Interval`, all the same. `VfxConfig.Bubbles` has the rest. `StartTransparency` is how strong they bend and has to be above 1. They only show on high graphics quality and never on phones. Turn them off with `Bubbles.Enabled = false`.
+- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and one every `Interval`, all the same. `StartTransparency` is how strong they bend and has to be above 1; further above 1 also makes them shinier. `VfxConfig.Bubbles` has the rest. They only show on high graphics quality and never on phones. Turn them off with `Bubbles.Enabled = false`.
 - The bubbles (`client/DistortionBubble.luau`) use a side effect of Roblox's Glass that isn't an official feature. An update broke it for a few days in November 2026. Everything else still shows without it.
 
 ## Custom bodies

@@ -46,10 +46,10 @@ local SirenHeadConfig = {
 			{ -- right
 				Animation = "rbxassetid://77611071805493",
 				SoundId = "",
-				PlaybackSpeed = 0.55, -- the clip then takes 2.6 s
+				PlaybackSpeed = 0.85, -- the clip then takes 1.7 s
 				FallbackLength = 1.433,
 				-- The hand sweeps up in front of the body from 0.30 to 0.40,
-				-- 7 to 8 studs out. 0.32 = 0.83 s after the click.
+				-- 7 to 8 studs out. 0.32 = 0.54 s after the click.
 				HitTime = 0.32,
 				Marker = "Hit",
 				Range = 11.5,
@@ -58,7 +58,7 @@ local SirenHeadConfig = {
 			{ -- left, the mirror image
 				Animation = "rbxassetid://92364603288124",
 				SoundId = "",
-				PlaybackSpeed = 0.55,
+				PlaybackSpeed = 0.85,
 				FallbackLength = 1.433,
 				HitTime = 0.32,
 				Marker = "Hit",
@@ -76,11 +76,13 @@ local SirenHeadConfig = {
 			AimAssistRange = 14,
 			AimTurnTime = 0.15,
 			AimTurnMaxAngle = 120,
-			AimHoldTime = 1, -- covers the hit (0.83 s) plus network delay
+			AimHoldTime = 0.7, -- covers the hit (0.54 s) plus network delay
 		},
 		Hits = {
-			-- Every swing is the same. The next click counts 1.6 s after the last.
-			{ Damage = 12, Stun = 0.5, Knockback = 0, ComboAdvanceFraction = 0.62 },
+			-- Every swing is the same. The next one starts 1.55 s after the last, just
+			-- before the clip would blend out (CombatConfig.AttackAnimationFade), so
+			-- they blend into each other. Earlier clicks wait (M1.ClickBuffer).
+			{ Damage = 12, Stun = 0.5, Knockback = 0, ComboAdvanceFraction = 0.92 },
 		},
 	},
 
@@ -89,14 +91,14 @@ local SirenHeadConfig = {
 
 		-- Can't move for the whole clip (4.0 s). The sound, the hits and the waves
 		-- start at HitTime and last until the clip ends, or it dies, is stunned or
-		-- is parried.
+		-- is parried. The waves already stop when the clip starts to blend out.
 		Cast = {
 			Animation = "rbxassetid://93901318490773",
 			SoundId = "", -- plays when the cast starts
 			PlaybackSpeed = 0.7,
 			FallbackLength = 2.833,
 			HitTime = 0, -- as soon as the key is pressed
-			RecoverTime = 1, -- fraction of the clip where the sound stops
+			RecoverTime = 1, -- fraction of the clip where the hits stop
 			EndFade = 0.3, -- seconds the clip blends out
 			LockMovement = true,
 			-- Seconds between checks of who is in the cone. Everyone is hit once,

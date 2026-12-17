@@ -7,6 +7,9 @@
 -- bend the view between them are in client/DistortionBubble. How far the
 -- waves go comes from the attacks in shared/SirenHeadConfig.
 -- The waves come from a bone as the animation moves it, every frame.
+-- An attack stops at whichever comes first: the server's message, the caster's
+-- clip stopping on this client, or its time running out. From then on nothing new
+-- appears, not even what was still waiting; what's in the air finishes by itself.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -47,12 +50,16 @@ type Session = {
 	look: Vector3,
 	floorParams: RaycastParams,
 	startedAt: number,
-	endsAt: number, -- it stops here even if the server's message never comes
+	endsAt: number, -- never later than the end of the clip
+	seconds: number, -- how long the server said it lasts, for the Beats
+	clip: string, -- its animation id
+	track: AnimationTrack?, -- that clip on the caster, once it plays here
+	position: number, -- where the clip was last frame
 	nextPulse: number,
 	nextBubble: number,
 	beats: number, -- how many have been
 	nextAt: { [any]: number }, -- of each Stream layer
-	state: "running" | "ended" | "cut",
+	isRunning: boolean,
 	carrier: Part,
 	smoke: { [string]: { Spot } },
 	longest: number, -- seconds a puff can live
@@ -68,8 +75,8 @@ local SMOKE_WAIT = 1 / 30
 
 -- By Attack.Id, which is also the name of its group in VfxConfig.
 local ATTACKS: { [string]: any } = {
-	SonicBlast = SirenHeadConfig.SonicBlast.Attack,
-	DeafeningCry = SirenHeadConfig.DeafeningCry.Attack,
+	SonicBlast = SirenHeadConfig.SonicBlast,
+	DeafeningCry = SirenHeadConfig.DeafeningCry,
 }
 
 local sessions: { [number]: Session } = {}
@@ -116,6 +123,42 @@ local function findBone(char: Model, name: string): Bone?
 		warn(`[Vfx] {char.Name} has no bone "{name}"; its waves come from the Head part instead`)
 	end
 	return nil
+end
+
+-- The clip with this id that the character is playing right now.
+local function trackOf(char: Model, id: string): AnimationTrack?
+	local animator = char:FindFirstChildWhichIsA("Animator", true)
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			if track.IsPlaying and track.Animation and track.Animation.AnimationId == id then
+				return track
+			end
+		end
+	end
+	return nil
+end
+
+-- Whether the caster's clip has stopped here. Also keeps endsAt within the clip.
+local function clipIsOver(session: Session, now: number): boolean
+	local track = session.track or trackOf(session.char, session.clip)
+	if not track then
+		return false -- it hasn't arrived or loaded yet
+	end
+	session.track = track
+	if not track.IsPlaying then
+		return true
+	end
+	local position, length = track.TimePosition, track.Length
+	if length > 0 then
+		if position < session.position - length / 2 then
+			return true -- it went round: this client still treats it as looping
+		end
+		if track.Speed > 0 then
+			session.endsAt = math.min(session.endsAt, now + (length - position) / track.Speed)
+		end
+	end
+	session.position = position
+	return false
 end
 
 -- Flat direction the attack goes, as the server sees it.
@@ -172,14 +215,14 @@ end
 
 -- Layers --------------------------------------------------------------------
 
--- Nothing that's still waiting comes out after an interrupt.
+-- Nothing that's still waiting comes out after the attack has stopped.
 local function later(session: Session, seconds: number, action: () -> ())
 	if seconds <= 0 then
 		action()
 		return
 	end
 	task.delay(seconds, function()
-		if session.state ~= "cut" and session.root:IsDescendantOf(workspace) then
+		if session.isRunning and session.root:IsDescendantOf(workspace) then
 			action()
 		end
 	end)
@@ -307,7 +350,7 @@ local function blowBubble(session: Session)
 		from = feetOf(session) - Vector3.new(0, bubble.Depth, 0)
 		to = from
 	end
-	DistortionBubble.create(from, to, session.width * bubble.EndScale, bubble.Time)
+	DistortionBubble.create(from, to, session.width * bubble.EndScale, bubble.Time, bubble.StartTransparency)
 end
 
 local function play(session: Session, layer: any)
@@ -406,32 +449,29 @@ end
 
 -- Sessions ------------------------------------------------------------------
 
--- Nothing new after this, except the End layers if it wasn't cut short. What's
--- already in the air finishes by itself.
-local function finish(id: number, interrupted: boolean)
+-- Nothing new after this. What's already in the air finishes by itself.
+local function finish(id: number)
 	local session = sessions[id]
 	if not session then
 		return
 	end
 	sessions[id] = nil
-	session.state = if interrupted then "cut" else "ended"
-	if not interrupted then
-		SoundWave.kick(session.feel, "EndKick")
-		playAll(session, session.settings.End)
-	end
+	session.isRunning = false
 	SoundWave.remove(session.feel)
-	Debris:AddItem(session.carrier, session.longest + 1.5) -- the End layers have delays
+	Debris:AddItem(session.carrier, session.longest + 0.5)
 end
 
 local function step(dt: number)
 	local now = os.clock()
 	for id, session in sessions do
 		local humanoid = session.humanoid
-		if not session.root:IsDescendantOf(workspace) or (humanoid and humanoid.Health <= 0) then
-			finish(id, true)
-			continue
-		elseif now >= session.endsAt then
-			finish(id, false)
+		if
+			not session.root:IsDescendantOf(workspace)
+			or (humanoid and humanoid.Health <= 0)
+			or clipIsOver(session, now)
+			or now >= session.endsAt
+		then
+			finish(id)
 			continue
 		end
 
@@ -441,7 +481,7 @@ local function step(dt: number)
 
 		local settings = session.settings
 		local beat = settings.Beats[session.beats + 1]
-		if beat and now >= lerp(session.startedAt, session.endsAt, beat) then
+		if beat and now >= session.startedAt + session.seconds * beat then
 			session.beats += 1
 			SoundWave.kick(session.feel, "BeatKick")
 			playAll(session, settings.Beat)
@@ -470,11 +510,12 @@ local function step(dt: number)
 end
 
 local function start(id: number, char: Model?, name: string, seconds: number, isTest: boolean?)
-	local settings, attack = (VFX :: any)[name], ATTACKS[name]
+	local settings, ability = (VFX :: any)[name], ATTACKS[name]
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not (settings and attack and char and root and root:IsA("BasePart")) then
+	if not (settings and ability and char and root and root:IsA("BasePart")) then
 		return -- no waves for it, or too far away to be loaded here
 	end
+	local attack = ability.Attack
 	local cone = attack.Cone
 	local reach = if cone then cone.Radius else attack.Radius
 	local ignore: { Instance } = { char }
@@ -508,11 +549,15 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		floorParams = floorParams,
 		startedAt = now,
 		endsAt = now + seconds,
+		seconds = seconds,
+		clip = ability.Cast.Animation,
+		track = nil,
+		position = 0,
 		nextPulse = now + settings.PulseInterval,
 		nextBubble = now + settings.Bubble.Interval,
 		beats = 0,
 		nextAt = {},
-		state = "running",
+		isRunning = true,
 		carrier = carrier,
 		smoke = {},
 		longest = 0,
@@ -531,7 +576,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 	for _, layer in settings.Stream do
 		session.nextAt[layer] = now + layer.Interval -- the Release layers are first
 	end
-	finish(id, true) -- should never be there already
+	finish(id) -- should never be there already
 	sessions[id] = session
 
 	SoundWave.add(session.feel)
@@ -551,7 +596,7 @@ function SoundVfx.init()
 		if action == "Start" then
 			start(id, ...)
 		elseif action == "Stop" then
-			finish(id, (...) == true)
+			finish(id)
 		end
 	end)
 end

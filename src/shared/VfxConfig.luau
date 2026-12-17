@@ -12,8 +12,9 @@
 --   Release  once, on the key press
 --   Stream   each layer again and again, steadily, every Interval
 --   Pulse    all of them together, every PulseInterval
---   Beat     once at each of the Beats (shares of the attack's time)
---   End      once when it ends by itself (not when it's interrupted)
+--   Beat     once at each of the Beats (shares of the time the sound lasts)
+-- The sound lasts until the clip starts to blend out (EndFade before its end) or
+-- it's interrupted. Nothing new appears after that.
 --
 -- A layer's Kind says where it goes:
 --   Fly     upright, from the origin to the end of the cone
@@ -26,7 +27,7 @@
 -- Fields of every layer except Smoke:
 --   Textures   names from Textures below; one is picked at random each time
 --   Count      how many at once (default 1)
---   Delay      seconds to wait first (Release, Pulse, Beat and End)
+--   Delay      seconds to wait first (Release, Pulse and Beat)
 --   Interval   seconds between two (Stream)
 --   Uneven     0 to 1: how much the Interval may differ (Stream, default 0)
 --   Time       how long one lives
@@ -55,13 +56,15 @@
 --   Interval  seconds between two
 --   Time      how long one lives. Time / Interval is how many are alive at once.
 --   EndScale  size at the end, a share of the attack's real width
+--   StartTransparency  how hard it bends, above 1: the further above, the harder, but
+--             also the more it looks like a shiny object. It melts away to 1.
 --   Reach     flies down the cone this far (a share of it) while it grows, or...
 --   Depth     ...stays at the feet, its middle this many studs under the floor
 
 export type Feel = {
 	Rings: number, Blur: number,
 	Kick: number, FovPunch: number, Rumble: number, FovHold: number, FovPulse: number,
-	PulseKick: number, BeatKick: number, EndKick: number, Turn: number,
+	PulseKick: number, BeatKick: number, Turn: number,
 }
 
 local SMOKE = { "smoke_2", "smoke_3", "smoke_4" }
@@ -118,12 +121,11 @@ local VFX = {
 	Bubbles = {
 		Enabled = true,
 		MaxBubbles = 30, -- alive at once, for all players together; more are left out
-		-- Above 1 the glass bends the view: the higher, the stronger. At 1 it does
-		-- nothing, so ending there makes it melt away. Below 1 it's normal glass.
-		StartTransparency = 3,
+		-- Above 1 the glass bends the view. At 1 it does nothing, so ending there
+		-- makes it melt away. Below 1 it's normal glass.
 		EndTransparency = 1,
 		StartSize = 0.05, -- studs. This small, nobody sees it appear.
-		Tint = Color3.fromRGB(248, 248, 248),
+		Tint = Color3.fromRGB(160, 160, 160), -- neutral grey, so the edge isn't light
 		-- Glass hides see-through things behind it, also other glass. So it's moved
 		-- away from the camera, sideways, to be behind the rings...
 		PushBack = 2, -- studs
@@ -166,36 +168,35 @@ local VFX = {
 	--   FovPulse   degrees it swings around that, FovPulseRate times per second
 	--   PulseKick  extra shake on every Pulse
 	--   BeatKick   ...on every Beat
-	--   EndKick    ...on the last wave
 	--   Turn       share of the shake that turns the view (0 = it only moves)
 	Roles = {
 		-- Siren Head itself. Heavy, but the rumble is low enough to aim with.
 		Caster = {
 			Rings = 0, Blur = 0,
 			Kick = 1.7, FovPunch = 16, Rumble = 0.3, FovHold = 5, FovPulse = 0,
-			PulseKick = 0.22, BeatKick = 1.2, EndKick = 1.1, Turn = 1,
+			PulseKick = 0.22, BeatKick = 1.2, Turn = 1,
 		},
 		-- Caught in the attack, by role.
 		Hunter = {
 			Rings = 1.35, Blur = 14,
 			Kick = 2.3, FovPunch = 20, Rumble = 0.85, FovHold = 8, FovPulse = 6,
-			PulseKick = 0.4, BeatKick = 1.4, EndKick = 1.4, Turn = 1,
+			PulseKick = 0.4, BeatKick = 1.4, Turn = 1,
 		},
 		Protector = { -- the other Saviors
 			Rings = 1, Blur = 9,
 			Kick = 1.5, FovPunch = 13, Rumble = 0.5, FovHold = 5, FovPulse = 3,
-			PulseKick = 0.25, BeatKick = 0.9, EndKick = 0.9, Turn = 1,
+			PulseKick = 0.25, BeatKick = 0.9, Turn = 1,
 		},
 		Survivor = { -- only on the screen: the view itself never moves
 			Rings = 1, Blur = 6,
 			Kick = 0, FovPunch = 0, Rumble = 0, FovHold = 0, FovPulse = 0,
-			PulseKick = 0, BeatKick = 0, EndKick = 0, Turn = 0,
+			PulseKick = 0, BeatKick = 0, Turn = 0,
 		},
 		-- Anyone not caught but within NearbyRange x its reach.
 		Nearby = {
 			Rings = 0, Blur = 0,
 			Kick = 0.4, FovPunch = 0, Rumble = 0.14, FovHold = 0, FovPulse = 0,
-			PulseKick = 0.06, BeatKick = 0.2, EndKick = 0.25, Turn = 0,
+			PulseKick = 0.06, BeatKick = 0.2, Turn = 0,
 		},
 	} :: { [string]: Feel },
 	NearbyRange = 2,
@@ -213,10 +214,11 @@ local VFX = {
 		EndHeight = 5, -- studs above the middle of the body where the waves end up
 		ShakeScale = 1,
 		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
-		Beats = { 0.21 }, -- both arms are thrust out here
+		Beats = { 0.227 }, -- both arms are thrust out here
 
-		-- 2/3 twice makes it fit in the cone all the way down (for an Angle of 60).
-		Bubble = { Interval = 0.2, Time = 2, EndScale = 0.667, Reach = 0.667 },
+		-- One with every Pulse. All the way down it's 60% as wide as the cone is there
+		-- (for an Angle of 60), and the next one starts late enough to leave a gap.
+		Bubble = { Interval = 0.35, Time = 1.1, EndScale = 0.52, Reach = 0.75, StartTransparency = 1.8 },
 
 		Release = {
 			-- The burst out of the siren.
@@ -260,12 +262,6 @@ local VFX = {
 			{ Kind = "Smoke", Source = "Feet", Count = 2, Chance = 0.75 },
 			{ Kind = "Smoke", Source = "Trench", Count = 2, Chance = 0.75, Sweep = 0.25 },
 		} :: { any },
-		End = {
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.9, StartSize = 6, EndScale = 1, Ease = 1.8, FadeFrom = 0.3, Spin = 20 },
-			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.1, Time = 1.2, StartSize = 5, EndScale = 0.95, Ease = 1.8, FadeFrom = 0.65, Spin = 15 },
-			{ Kind = "Smoke", Source = "Trench", Count = 1, Sweep = 0.2 },
-			{ Kind = "Smoke", Source = "Haze", Count = 1, Sweep = 0.15 },
-		} :: { any },
 
 		-- Where smoke comes out, and how it looks.
 		--   Distances x Sides  a spot on the floor at each combination: shares of
@@ -308,22 +304,6 @@ local VFX = {
 				FadeFrom = 0.55,
 				RotSpeed = NumberRange.new(-30, 30),
 			},
-			Haze = {
-				Distances = { 0.25, 0.55, 0.85 },
-				Sides = { -0.5, 0.5 },
-				Height = 1,
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(1.8, 3),
-				Speed = NumberRange.new(2, 5),
-				Drag = 1,
-				LiftAngle = 5,
-				Spread = 15,
-				Rise = 0.2,
-				StartSize = 6,
-				EndSize = 13,
-				FadeFrom = 0.78,
-				RotSpeed = NumberRange.new(-15, 15),
-			},
 		},
 	},
 
@@ -338,9 +318,9 @@ local VFX = {
 		EndHeight = 0, -- not used: there's no cone
 		ShakeScale = 1.15,
 		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
-		Beats = { 0.5 }, -- it bends down into the cry here
+		Beats = { 0.57 }, -- it bends down into the cry here
 
-		Bubble = { Interval = 0.2, Time = 2, EndScale = 1, Depth = 2 },
+		Bubble = { Interval = 0.26, Time = 2, EndScale = 1, Depth = 2, StartTransparency = 2.2 },
 
 		Release = {
 			-- Out across the floor, evenly after each other.
@@ -382,16 +362,6 @@ local VFX = {
 			{ Kind = "Smoke", Source = "Core", Count = 2 },
 			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
 		} :: { any },
-		End = {
-			-- The last and biggest ring.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 1.1, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.2, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.12, Time = 1.2, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.35, Spin = 20 },
-			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.24, Time = 1.5, StartSize = 6, EndScale = 0.95, Ease = 2, FadeFrom = 0.55, Spin = 15 },
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.9, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.45, Spin = 20 },
-			{ Kind = "Smoke", Source = "Core", Count = 2 },
-			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.45 },
-			{ Kind = "Smoke", Source = "Haze", Count = 1, Delay = 0.1 },
-		} :: { any },
 
 		Smoke = {
 			Core = {
@@ -425,22 +395,6 @@ local VFX = {
 				EndSize = 11,
 				FadeFrom = 0.55,
 				RotSpeed = NumberRange.new(-30, 30),
-			},
-			Haze = {
-				Points = 10,
-				Edge = 0.5,
-				Height = 1,
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(1.6, 2.6),
-				Speed = NumberRange.new(3, 6),
-				Drag = 1,
-				LiftAngle = 5,
-				Spread = 15,
-				Rise = 0.2,
-				StartSize = 6,
-				EndSize = 13,
-				FadeFrom = 0.8,
-				RotSpeed = NumberRange.new(-15, 15),
 			},
 		},
 	},

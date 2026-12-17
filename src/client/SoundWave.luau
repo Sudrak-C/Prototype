@@ -107,14 +107,16 @@ local function updateRings(now: number)
 	for i = #rings, 1, -1 do
 		local ring = rings[i]
 		local t = (now - ring.startedAt) / look.GrowTime
-		if t >= 1 then
+		if t >= 1 or level == 0 then
 			ring.image:Destroy()
 			table.remove(rings, i)
 		else
 			local width = full * t / ring.fill
 			ring.image.Size = UDim2.fromOffset(width, width)
 			ring.image.Rotation = ring.from + ring.turn * t
-			ring.image.ImageTransparency = 1 - (1 - ring.fadeFrom) * VfxPool.visibility(t, VFX.FadeIn, VFX.FadeOut)
+			-- With level, so they're also gone ReleaseTime after the attack.
+			local visible = VfxPool.visibility(t, VFX.FadeIn, VFX.FadeOut) * level
+			ring.image.ImageTransparency = 1 - (1 - ring.fadeFrom) * visible
 		end
 	end
 end
@@ -196,7 +198,7 @@ function SoundWave.remove(source: Source)
 	sources[source] = nil
 end
 
--- One of the kicks in VfxConfig.Roles: "PulseKick", "BeatKick" or "EndKick".
+-- One of the kicks in VfxConfig.Roles: "PulseKick" or "BeatKick".
 function SoundWave.kick(source: Source, kind: string)
 	local feel, scale = feelOf(source)
 	kick(feel, kind, scale)

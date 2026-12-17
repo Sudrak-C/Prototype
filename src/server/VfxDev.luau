@@ -13,7 +13,6 @@ local SirenHead = require(ReplicatedStorage.Shared.Characters.SirenHead)
 local SirenHeadConfig = require(ReplicatedStorage.Shared.SirenHeadConfig)
 local Settings = require(ReplicatedStorage.Shared.VfxConfig).Test
 local Animations = require(script.Parent.Combat.Animations)
-local AnimationTiming = require(script.Parent.Combat.AnimationTiming)
 local Channel = require(script.Parent.Combat.Channel)
 local CharacterRig = require(script.Parent.CharacterRig)
 local Commands = require(script.Parent.Commands)
@@ -79,7 +78,7 @@ local function start(player: Player)
 	while running[player] == rig do
 		for _, ability in ATTACKS do
 			local cast = ability.Cast
-			local seconds = AnimationTiming.length(cast) * cast.RecoverTime
+			local seconds = Channel.soundTime(cast)
 			local id = Channel.newId()
 			Animations.play(controller :: any, cast.Animation, cast.PlaybackSpeed, { fadeOut = cast.EndFade })
 			effects:FireClient(player, "Start", id, rig, ability.Attack.Id, seconds, true)
@@ -87,8 +86,8 @@ local function start(player: Player)
 			if running[player] ~= rig then
 				return
 			end
-			effects:FireClient(player, "Stop", id, false)
-			task.wait(Settings.Gap)
+			effects:FireClient(player, "Stop", id)
+			task.wait(cast.EndFade + Settings.Gap)
 			if running[player] ~= rig then
 				return
 			end

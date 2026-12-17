@@ -4,10 +4,12 @@
 -- (Targets.canHit) are hit once each, also if they walk in later; the others
 -- only get the effect on their screen. Dying or being stunned (so also being
 -- parried) stops it.
+-- The sound itself (waves and screens) already stops when the clip starts to blend
+-- out, EndFade before its end.
 -- Clients draw it (client/SoundVfx). The Effects remote tells everyone,
 -- the caster too:
 --   "Start", id, caster, attack.Id, seconds
---   "Stop", id, interrupted (false = it ended by itself)
+--   "Stop", id
 -- and the caster's attribute "ChannelLook" says which way it goes.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -31,6 +33,14 @@ function Channel.newId(): number
 	return lastId
 end
 
+-- Seconds the sound lasts, from HitTime until the clip starts to blend out.
+function Channel.soundTime(spec: Types.ChannelDef): number
+	local length = AnimationTiming.length(spec)
+	local hitAt = AnimationTiming.at(spec, spec.Marker, spec.HitTime)
+	-- Animations.play never lets a clip play on past its EndFade.
+	return math.max(math.min(length * spec.RecoverTime, length - spec.EndFade) - hitAt, 0)
+end
+
 -- `attack` is an AttackDef with a Cone, or an AreaDef.
 function Channel.start(
 	caster: Model,
@@ -44,6 +54,7 @@ function Channel.start(
 	local id = Channel.newId()
 	local effects = ReplicatedStorage.Remotes.Effects :: RemoteEvent
 	local running = false
+	local sounding = false
 	local hits: { [Humanoid]: boolean } = {}
 	local count = 0
 
@@ -53,13 +64,21 @@ function Channel.start(
 		return frame
 	end
 
+	local function silence()
+		if sounding then
+			sounding = false
+			effects:FireAllClients("Stop", id)
+			SoundWave.clear(id)
+		end
+	end
+
 	local function check()
 		local frame = look()
 		local found = if attack.Cone
 			then Hitbox.inCone(caster, frame, attack.Hitbox, attack.Cone)
 			else Hitbox.inRadius(caster, root.Position, attack.Radius)
 
-		if distortion then
+		if distortion and sounding then
 			local models: { Model } = {}
 			for _, target in found do
 				table.insert(models, target.Parent :: Model)
@@ -92,22 +111,21 @@ function Channel.start(
 	end
 
 	Cast.start(caster, humanoid, root, spec, function()
-		running = true
+		running, sounding = true, true
 		look()
-		local hitAt = AnimationTiming.at(spec, spec.Marker, spec.HitTime)
-		local seconds = AnimationTiming.length(spec) * spec.RecoverTime - hitAt
+		local seconds = Channel.soundTime(spec)
 		effects:FireAllClients("Start", id, caster, attack.Id, seconds)
+		task.delay(seconds, silence)
 		while running do
 			check()
 			task.wait(spec.TickInterval)
 		end
-	end, function(interrupted)
+	end, function()
 		if not running then
 			return -- stopped before it made a sound
 		end
 		running = false
-		effects:FireAllClients("Stop", id, interrupted)
-		SoundWave.clear(id)
+		silence()
 		caster:SetAttribute("ChannelLook", nil)
 	end)
 end
