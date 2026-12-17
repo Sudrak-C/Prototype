@@ -45,7 +45,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Glass.MaxGlass`), the camera shake, and one group per attack. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
 
-- An attack is a list of layers in five sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`), `Beat` and `End`. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
+- An attack is a list of layers in six sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`), `Glass` (at the start and again and again), `Beat` and `End`. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
 - `/vfxtest` (developers) puts a Siren Head in front of you that repeats both attacks without damage. Run it again to stop. `VfxConfig.Test` sets where it stands and whether you feel the camera shake as if it were yours.
 - `Origin.Bone` is where the waves come from. They follow it as the animation moves it. The client prints the bone it found once; without one it warns and uses the Head part.
 - `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` decides what each player feels. The server only sends the start and the stop (remote `Effects`).
@@ -54,7 +54,7 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
 - The steady rings are in `Pulse`. Their `Delay`s spread them evenly over one `PulseInterval`, so change both together.
 - Every ring fades in and out over `FadeIn` and `FadeOut` (shares of its life). `FadeFrom` is its transparency at its clearest.
-- A layer with `Glass` is a shockwave of `Glass.ShellCount` nearly invisible shells inside each other, which bends the view behind it. `ShellTransparency` sets how strong, `Overlap` how many shockwaves are alive at once, and shells over `MaxGlass` are left out. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
+- Each layer in an attack's `Glass` set is a stack of `Glass.ShellCount` nearly invisible shells inside each other, which bends the view behind it. Every stack is exactly the same. `ShellTransparency` sets how strong, `GlassLife` how slow, `Overlap` how many stacks are alive at once, and shells over `MaxGlass` are left out. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
 
 ## Custom bodies
 

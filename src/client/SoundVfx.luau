@@ -47,6 +47,7 @@ type Session = {
 	startedAt: number,
 	endsAt: number, -- it stops here even if the server's message never comes
 	nextPulse: number,
+	nextGlass: number,
 	beats: number, -- how many have been
 	nextAt: { [any]: number }, -- of each Stream layer
 	state: "running" | "ended" | "cut",
@@ -181,29 +182,28 @@ end
 -- Where it is, from the time and how much it has grown, both 0 to 1.
 type Place = (t: number, grown: number) -> CFrame
 
--- A shockwave of glass: ShellCount shells around each other. Each is bigger than
--- the last and starts a little later, so they ripple outwards. They fade in and
--- melt away, the discs also by getting thin.
+-- A stack of glass: ShellCount shells around each other, each bigger than the last
+-- and a little later. They fade in, push out, slow down and melt away. Nothing here
+-- depends on which wave it is, so they're all the same.
 local function showShells(session: Session, layer: any, place: Place)
 	local glass = VFX.Glass
 	local count = layer.ShellCount or glass.ShellCount
-	local step = layer.ShellSizeStep or glass.ShellSizeStep
-	local clear = layer.ShellTransparency or glass.ShellTransparency
 	local big = layer.EndSize or session.width * layer.EndScale
 	local thick = layer.Thickness or glass.Thickness
+	local startedAt = os.clock()
 	for i = 1, count do
 		-- The outermost one ends at the real size.
-		local share = step ^ (i - count)
-		later(session, (i - 1) * (layer.ShellDelay or glass.ShellDelay), function()
-			-- Bigger ones further back, so the smaller ones show on top of them.
-			local push = glass.PushBack + (i - 1) * glass.ShellGap
-			VfxPool.glass(layer.Glass, push, layer.Time or glass.GlassLife, function(t)
-				local grown = VfxPool.smooth(t)
-				local melted = VfxPool.smooth((t - 1 + glass.FadeOut) / glass.FadeOut)
-				return place(t, grown),
+		local share = glass.ShellSizeStep ^ (i - count)
+		later(session, (i - 1) * glass.ShellDelay, function()
+			VfxPool.glass(layer.Glass, glass.GlassLife, function(t)
+				local grown = VfxPool.smooth(t ^ glass.Drift)
+				local seen = VfxPool.visibility(t, glass.FadeIn, glass.FadeOut)
+				-- Where the first one is by now, so the stack flies together.
+				local stacked = math.min((os.clock() - startedAt) / glass.GlassLife, 1)
+				return place(stacked, VfxPool.smooth(stacked ^ glass.Drift)),
 					lerp(layer.StartSize, big, grown) * share,
-					lerp(1, clear, VfxPool.visibility(t, glass.FadeIn, glass.FadeOut)),
-					lerp(thick, glass.EndThickness, melted)
+					lerp(1, glass.ShellTransparency, seen),
+					lerp(glass.EndThickness, thick, seen)
 			end)
 		end)
 	end
@@ -329,12 +329,6 @@ function KINDS.Smoke(session, layer)
 			end
 		end)
 	end
-end
-
--- Seconds between two of a Stream layer. With Overlap instead of Interval, so
--- that about that many are alive at once.
-local function intervalOf(layer: any): number
-	return layer.Interval or (layer.Time or VFX.Glass.GlassLife) / (layer.Overlap or VFX.Glass.Overlap)
 end
 
 local function play(session: Session, layer: any)
@@ -478,9 +472,13 @@ local function step(dt: number)
 			SoundWave.kick(session.feel, "PulseKick")
 			playAll(session, settings.Pulse)
 		end
+		if now >= session.nextGlass then
+			session.nextGlass = math.max(session.nextGlass + VFX.Glass.GlassLife / VFX.Glass.Overlap, now)
+			playAll(session, settings.Glass)
+		end
 		for _, layer in settings.Stream do
 			if now >= session.nextAt[layer] then
-				local wait = intervalOf(layer) * (1 + anyway() * (layer.Uneven or 0))
+				local wait = layer.Interval * (1 + anyway() * (layer.Uneven or 0))
 				session.nextAt[layer] = math.max(session.nextAt[layer] + wait, now)
 				play(session, layer)
 			end
@@ -532,6 +530,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		startedAt = now,
 		endsAt = now + seconds,
 		nextPulse = now + settings.PulseInterval,
+		nextGlass = now + VFX.Glass.GlassLife / VFX.Glass.Overlap,
 		beats = 0,
 		nextAt = {},
 		state = "running",
@@ -551,13 +550,14 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		session.smoke[source] = makeSpots(session, smoke)
 	end
 	for _, layer in settings.Stream do
-		session.nextAt[layer] = now + intervalOf(layer) -- the Release layers are first
+		session.nextAt[layer] = now + layer.Interval -- the Release layers are first
 	end
 	finish(id, true) -- should never be there already
 	sessions[id] = session
 
 	SoundWave.add(session.feel)
 	playAll(session, settings.Release)
+	playAll(session, settings.Glass) -- the first wave; step makes the same one again
 	if not connection then
 		connection = RunService.RenderStepped:Connect(step)
 	end

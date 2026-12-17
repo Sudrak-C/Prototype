@@ -12,6 +12,7 @@
 --   Release  once, on the key press
 --   Stream   each layer again and again, steadily, every Interval
 --   Pulse    all of them together, every PulseInterval
+--   Glass    at the start, and again every Glass.GlassLife / Glass.Overlap
 --   Beat     once at each of the Beats (shares of the attack's time)
 --   End      once when it ends by itself (not when it's interrupted)
 --
@@ -46,12 +47,10 @@
 --   Dome    Depth (studs its middle is under the floor)
 --   Orbit   MinTilt, MaxTilt, Orbit (degrees per second around the origin)
 --   Face    Height (studs above the origin)
--- Glass = "Disc" or "Ball" instead of Textures makes a layer bend what's behind
--- it: a few shells around each other, set in Glass below. It uses StartSize and
--- EndSize or EndScale (of the biggest shell) and the fields of its Kind. These
--- are only needed to differ from Glass: Time (= GlassLife), ShellCount,
--- ShellSizeStep, ShellDelay, ShellTransparency, Thickness and, in a Stream,
--- Interval or Overlap.
+-- Layers in a Glass set have Glass = "Disc" or "Ball" instead of Textures and bend
+-- what's behind them: a stack of shells around each other, set in Glass below. They
+-- only use StartSize and EndSize or EndScale (of the biggest shell), the fields of
+-- their Kind and, to differ from Glass, ShellCount and Thickness.
 -- Smoke:
 --   Source  name in the attack's Smoke table
 --   Count   puffs from each of its spots
@@ -113,28 +112,33 @@ local VFX = {
 	GroundGap = 0.35, -- studs flat rings float above the floor
 	TurnSpeed = 15, -- how fast the waves follow when the blast turns
 
-	-- Shockwaves of glass: nearly invisible shells around each other that bend
-	-- what's behind them. Only on high graphics quality and never on phones.
+	-- Shockwaves of glass: stacks of nearly invisible shells around each other that
+	-- bend what's behind them. Only on high graphics quality and never on phones.
+	-- Every stack of an attack is exactly the same.
 	Glass = {
 		Enabled = true,
-		MaxGlass = 24, -- shells alive at once; more are left out
-		ShellCount = 4, -- in one shockwave
+		MaxGlass = 36, -- shells alive at once; more are left out
+		ShellCount = 5, -- in one stack
 		ShellSizeStep = 1.15, -- each is this much bigger than the one inside it
-		ShellDelay = 0.05, -- seconds each starts after the one inside it
+		ShellDelay = 0.03, -- seconds each starts after the one inside it
 		ShellTransparency = 0.94, -- at its clearest. Lower = bends and shows more.
-		GlassLife = 1.05, -- seconds one shell lives
-		Overlap = 3, -- shockwaves alive at once: a new one every GlassLife / Overlap
+		GlassLife = 1.75, -- seconds one shell lives
+		Overlap = 5, -- stacks alive at once: a new one every GlassLife / Overlap
+		-- 1 = grows evenly in and out; lower = pushes out sooner, then drifts longer.
+		Drift = 0.65,
 		-- Shares of its life, like FadeIn and FadeOut above.
 		FadeIn = 0.25,
 		FadeOut = 0.4,
-		-- Studs, of a disc. It gets this thin while it fades out; a ball can't, so
-		-- that one only fades.
+		-- Studs, of a disc. It starts and ends at EndThickness; a ball can't get
+		-- thin, so that one only fades.
 		Thickness = 1.2,
 		EndThickness = 0.05,
 		-- Glass hides see-through things behind it, also other glass. So it's moved
 		-- away from the camera, sideways, to be behind the rings...
 		PushBack = 2, -- studs
-		ShellGap = 0.3, -- ...and each bigger shell this much further
+		-- ...and bigger shells behind smaller ones: extra studs per stud across. At
+		-- 0 the old big shells hide the new small ones.
+		PushPerStud = 0.03,
 		GroundGap = 0.1, -- studs flat glass floats above the floor, below the rings
 	},
 
@@ -236,7 +240,10 @@ local VFX = {
 			{ Kind = "Skid", Textures = { "circle_2" }, Time = 0.6, StartSize = 6, EndScale = 0.75, Reach = 0.6, Ease = 2, FadeFrom = 0.5, Spin = 20 },
 			{ Kind = "Smoke", Source = "Feet", Count = 2 },
 			{ Kind = "Smoke", Source = "Trench", Count = 2, Sweep = 0.28 },
-			{ Kind = "Fly", Glass = "Disc", ShellCount = 5, Time = 1.2, StartSize = 5, EndScale = 0.9 },
+		} :: { any },
+		-- The air bending, flying along with the rings.
+		Glass = {
+			{ Kind = "Fly", Glass = "Disc", StartSize = 3, EndScale = 0.9 },
 		} :: { any },
 		Stream = {
 			-- The main rings are in Pulse. Now and then a crescent.
@@ -246,8 +253,6 @@ local VFX = {
 			-- The siren itself, like a speaker.
 			{ Kind = "Face", Interval = 0.175, Textures = { "light_1", "light_2" }, Time = 0.3, StartSize = 3, EndSize = 8, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
 			{ Kind = "Smoke", Interval = 0.18, Uneven = 0.3, Source = "Trench", Count = 1, Chance = 0.55 },
-			-- The air bending, starting with every strong ring.
-			{ Kind = "Fly", Glass = "Disc", StartSize = 4, EndScale = 0.9 },
 		} :: { any },
 		Pulse = {
 			-- The main rings, with a Delay that puts them evenly behind each other:
@@ -272,7 +277,6 @@ local VFX = {
 			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.1, Time = 1.2, StartSize = 5, EndScale = 0.95, Ease = 1.8, FadeFrom = 0.65, Spin = 15 },
 			{ Kind = "Smoke", Source = "Trench", Count = 1, Sweep = 0.2 },
 			{ Kind = "Smoke", Source = "Haze", Count = 1, Sweep = 0.15 },
-			{ Kind = "Fly", Glass = "Disc", Time = 1.2, StartSize = 5, EndScale = 0.9 },
 		} :: { any },
 
 		-- Where smoke comes out, and how it looks.
@@ -359,9 +363,12 @@ local VFX = {
 			{ Kind = "Face", Textures = { "light_1" }, Time = 0.3, StartSize = 6, EndSize = 17, Ease = 2, FadeFrom = 0.45, FadeIn = 0.3, Spin = 20 },
 			{ Kind = "Smoke", Source = "Core", Count = 3 },
 			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
-			-- The big one, which bends the floor in a ring where it goes in.
-			{ Kind = "Dome", Glass = "Ball", ShellCount = 5, Time = 1.2, Depth = 2, StartSize = 8, EndScale = 1 },
-			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, Time = 1.2, StartSize = 8, EndScale = 1 },
+		} :: { any },
+		-- Balls that come up out of the floor and bend it in a ring where they go in,
+		-- and one flat disc on it. At StartSize they're still under the floor.
+		Glass = {
+			{ Kind = "Dome", Glass = "Ball", Depth = 2, StartSize = 4, EndScale = 1 },
+			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, StartSize = 4, EndScale = 1 },
 		} :: { any },
 		Stream = {
 			-- The main rings are in Pulse. The dome: tilted rings, now and then a crescent...
@@ -372,9 +379,6 @@ local VFX = {
 			-- The chest itself, like a speaker.
 			{ Kind = "Face", Interval = 0.175, Textures = { "light_1" }, Time = 0.3, StartSize = 4, EndSize = 11, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
 			{ Kind = "Smoke", Interval = 0.24, Uneven = 0.3, Source = "Core", Count = 1, Chance = 0.5 },
-			-- The air and the floor bending.
-			{ Kind = "Dome", Glass = "Ball", Depth = 2, StartSize = 8, EndScale = 1 },
-			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, StartSize = 8, EndScale = 1 },
 		} :: { any },
 		Pulse = {
 			-- The main rings on the floor, with a Delay that puts them evenly behind
@@ -403,8 +407,6 @@ local VFX = {
 			{ Kind = "Smoke", Source = "Core", Count = 2 },
 			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.45 },
 			{ Kind = "Smoke", Source = "Haze", Count = 1, Delay = 0.1 },
-			{ Kind = "Dome", Glass = "Ball", ShellCount = 5, Time = 1.2, Depth = 2, StartSize = 8, EndScale = 1 },
-			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, Time = 1.2, StartSize = 8, EndScale = 1 },
 		} :: { any },
 
 		Smoke = {

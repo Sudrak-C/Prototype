@@ -100,10 +100,12 @@ end
 
 local function release(item: Item)
 	if item.isGlass then
+		-- Never reused: every shell starts as fresh as the very first one.
 		glasses -= 1
-	else
-		planes -= 1
+		item.part:Destroy()
+		return
 	end
+	planes -= 1
 	item.part.Parent = nil
 	local list = free[item.kind] or {}
 	free[item.kind] = list
@@ -199,21 +201,20 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 	})
 end
 
--- A glass ball, or a disc whose flat side is the front. It's shown `push` studs
--- further from the camera, sideways: glass hides see-through things behind it, also
--- other glass, so whatever has to show on top needs a smaller push.
+-- A glass ball, or a disc whose flat side is the front. Glass hides see-through
+-- things behind it, also other glass. So it's moved away from the camera, sideways,
+-- and further the bigger it is: rings show on top of it, and small shells on top of
+-- big ones, whichever wave they're from.
 -- Left out without a word when there's too much glass already.
-function VfxPool.glass(shape: GlassShape, push: number, life: number, pose: Pose)
+function VfxPool.glass(shape: GlassShape, life: number, pose: Pose)
 	if not VFX.Glass.Enabled or glasses >= VFX.Glass.MaxGlass then
 		return
 	end
 	glasses += 1
-	local part, isNew = take(shape)
-	if isNew then
-		part.Shape = if shape == "Disc" then Enum.PartType.Cylinder else Enum.PartType.Ball
-		part.Material = Enum.Material.Glass
-		part.Color = tint
-	end
+	local part = VfxPool.makePart()
+	part.Shape = if shape == "Disc" then Enum.PartType.Cylinder else Enum.PartType.Ball
+	part.Material = Enum.Material.Glass
+	part.Color = tint
 	add({
 		kind = shape,
 		isGlass = true,
@@ -225,7 +226,7 @@ function VfxPool.glass(shape: GlassShape, push: number, life: number, pose: Pose
 			local camera = workspace.CurrentCamera
 			local away = if camera then (place.Position - camera.CFrame.Position) * FLAT else Vector3.zero
 			if away.Magnitude > 0.01 then
-				place += away.Unit * push
+				place += away.Unit * (VFX.Glass.PushBack + size * VFX.Glass.PushPerStud)
 			end
 			if shape == "Disc" then
 				-- A cylinder's flat sides are left and right.
