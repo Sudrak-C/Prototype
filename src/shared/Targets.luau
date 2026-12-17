@@ -5,6 +5,7 @@
 local CollectionService = game:GetService("CollectionService")
 
 local HitShape = require(script.Parent.HitShape)
+local Registry = require(script.Parent.CharacterRegistry)
 local Types = require(script.Parent.CombatTypes)
 
 export type Target = { model: Model, humanoid: Humanoid, root: BasePart }
@@ -35,6 +36,25 @@ function Targets.list(attacker: Model?): { Target }
 	return list
 end
 
+-- Whether this attacker's hits work on this character: it has to be one of the
+-- TargetRoles of the attacker's character file, if it has any.
+function Targets.canHit(attacker: Model, target: Model): boolean
+	local def = Registry.find(attacker:GetAttribute("CharacterId"))
+	local roles = def and def.TargetRoles
+	return not roles or roles[target:GetAttribute("Role") :: any] == true
+end
+
+-- Everyone alive that `attacker` can hit.
+function Targets.hittable(attacker: Model): { Target }
+	local list: { Target } = {}
+	for _, target in Targets.list(attacker) do
+		if Targets.canHit(attacker, target.model) then
+			table.insert(list, target)
+		end
+	end
+	return list
+end
+
 -- The best target within AimAssistAngle and AimAssistRange of where the camera
 -- looked: close to that direction and close by. Keeps aim.target if it's still
 -- within both, and remembers the choice there.
@@ -43,7 +63,7 @@ function Targets.aimed(attacker: Model, origin: Vector3, aim: Types.AimState): T
 	local frame = CFrame.lookAlong(origin, aim.look)
 	local best: Target? = nil
 	local bestScore = math.huge
-	for _, target in Targets.list(attacker) do
+	for _, target in Targets.hittable(attacker) do
 		local angle = HitShape.angleTo(frame, target.root.Position)
 		local distance = ((target.root.Position - origin) * FLAT).Magnitude
 		if angle > config.AimAssistAngle or distance > config.AimAssistRange then
@@ -78,7 +98,7 @@ end
 function Targets.describeNearest(attacker: Model, frame: CFrame): string
 	local nearest: Target? = nil
 	local distance = math.huge
-	for _, target in Targets.list(attacker) do
+	for _, target in Targets.hittable(attacker) do
 		local away = (target.root.Position - frame.Position).Magnitude
 		if away < distance then
 			nearest, distance = target, away

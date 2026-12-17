@@ -2,7 +2,8 @@
 -- An ability with a wind-up: plays its clip and runs onHit partway through.
 -- Until RecoverTime the caster is Busy (no other attacks, no parry) and slower or
 -- locked in place. Dying, being stunned or another animation stops it; if that
--- comes before the hit, onHit never runs. onEnd always runs, once.
+-- comes before the hit, onHit never runs. onEnd always runs, once, and is told
+-- whether it was stopped early.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,7 +23,7 @@ function Cast.start(
 	root: BasePart,
 	spec: Types.CastDef,
 	onHit: () -> (),
-	onEnd: (() -> ())?
+	onEnd: ((interrupted: boolean) -> ())?
 )
 	local hitAt = AnimationTiming.at(spec, spec.Marker, spec.HitTime)
 	local endsAt = math.max(hitAt, AnimationTiming.length(spec) * spec.RecoverTime)
@@ -58,7 +59,7 @@ function Cast.start(
 				Animations.stop(humanoid, spec.EndFade)
 			end
 			if onEnd then
-				onEnd()
+				onEnd(interrupted)
 			end
 		end
 	end)

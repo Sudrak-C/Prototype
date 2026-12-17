@@ -57,7 +57,8 @@ local function makeHumanoid(rig: Model, settings: Types.RigDef, from: Humanoid?)
 	humanoid.Parent = rig
 end
 
-local function build(template: Model, settings: Types.RigDef, old: Model): Model?
+-- A copy of the rig with the collision box from `settings` as its root.
+local function copy(template: Model, settings: Types.RigDef): Model?
 	local rig = template:Clone()
 	local root = rig:FindFirstChild("HumanoidRootPart")
 	local offset = root and root:FindFirstChild("MeshOffset")
@@ -68,11 +69,6 @@ local function build(template: Model, settings: Types.RigDef, old: Model): Model
 		return nil
 	end
 
-	local controller = rig:FindFirstChildOfClass("AnimationController")
-	if controller then
-		controller:Destroy()
-	end
-
 	-- Smaller root for collisions. Its pivot stays on the floor, and the mesh
 	-- keeps its place relative to that floor point.
 	local meshFromFloor = root.PivotOffset:Inverse() * offset.C0
@@ -80,7 +76,23 @@ local function build(template: Model, settings: Types.RigDef, old: Model): Model
 	root.Size = settings.RootSize
 	root.PivotOffset = CFrame.new(0, -rootHeight, 0)
 	offset.C0 = root.PivotOffset * meshFromFloor
+	rig.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	return rig
+end
 
+local function build(template: Model, settings: Types.RigDef, old: Model): Model?
+	local rig = copy(template, settings)
+	local root = rig and rig:FindFirstChild("HumanoidRootPart")
+	if not (rig and root and root:IsA("BasePart")) then
+		return nil
+	end
+
+	local controller = rig:FindFirstChildOfClass("AnimationController")
+	if controller then
+		controller:Destroy()
+	end
+
+	local rootHeight = settings.HipHeight + settings.RootSize.Y / 2
 	local head = Instance.new("Part")
 	head.Name = "Head"
 	head.Size = Vector3.one * 2.5
@@ -105,8 +117,35 @@ local function build(template: Model, settings: Types.RigDef, old: Model): Model
 
 	rig:SetAttribute("Rig", settings.Model)
 	rig:SetAttribute("OverheadHeight", settings.OverheadHeight)
-	rig.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	return rig
+end
+
+-- A copy of this character's body that stands still and that nothing can touch
+-- or hit (it has no Humanoid), only to be looked at. Its pivot is on the floor.
+-- The second value is what plays its animations.
+function CharacterRig.makeStatue(def: Types.CharacterDef): (Model?, AnimationController?)
+	local template = def.Rig and findTemplate(def.Rig.Model)
+	local rig = template and def.Rig and copy(template, def.Rig)
+	if not rig then
+		return nil, nil
+	end
+	for _, part in rig:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = part.Name == "HumanoidRootPart" -- the rest is welded to it
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+		end
+	end
+	local controller = rig:FindFirstChildOfClass("AnimationController")
+	if not controller then
+		controller = Instance.new("AnimationController")
+		controller.Parent = rig
+	end
+	if not controller:FindFirstChildOfClass("Animator") then
+		Instance.new("Animator").Parent = controller
+	end
+	return rig, controller
 end
 
 -- Switches the player to the body `def` needs. CharacterAdded fires again for

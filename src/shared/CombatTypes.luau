@@ -36,9 +36,8 @@ export type AimDef = {
 -- One attack's aim: the camera's flat direction, and who that picked.
 export type AimState = { look: Vector3, config: AimDef, target: Model? }
 
--- Slows the target to Multiplier of its speed for Duration seconds, except
--- these roles.
-export type SlowDef = { Multiplier: number, Duration: number, ImmuneRoles: { [string]: boolean }? }
+-- Slows the target to Multiplier of its speed for Duration seconds.
+export type SlowDef = { Multiplier: number, Duration: number }
 
 export type AttackDef = {
 	Id: string,
@@ -66,8 +65,8 @@ export type AreaDef = {
 
 -- An ability's wind-up (server/Combat/Cast). Times are fractions of the clip.
 export type CastDef = ClipDef & {
-	HitTime: number,
-	Marker: string,
+	HitTime: number, -- 0 = as soon as it's used
+	Marker: string?, -- nil = always use HitTime
 	RecoverTime: number, -- can act again, and the clip blends out
 	EndFade: number, -- seconds that takes
 	MoveMultiplier: number?, -- x speed until then
@@ -229,6 +228,9 @@ export type CharacterDef = {
 	DisplayName: string,
 	Role: Role,
 	Stats: { MaxHealth: number, WalkSpeed: number },
+	-- The only roles its attacks hit and aim at (Targets.canHit); nil = everyone.
+	-- "Dummy" is the training dummy.
+	TargetRoles: { [string]: boolean }?,
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
 	Combo: ComboDef?, -- nil = the shared combo in CombatConfig.M1
 	OnOverload: ((ctx: OverloadContext) -> ())?, -- runs when it enters Overload

@@ -155,6 +155,7 @@ local CombatConfig = {
 			Speed = "/speed", -- shows your real speed on screen
 			LockSide = "/lockside", -- locked camera over your other shoulder
 			NoCooldowns = "/nocooldowns", -- turns your ability and parry cooldowns off/on
+			VfxTest = "/vfxtest", -- a Siren Head in front of you repeats its sound attacks, without damage; off/on
 		},
 		SpeedReadoutInterval = 0.25, -- seconds each /speed reading is averaged over
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible

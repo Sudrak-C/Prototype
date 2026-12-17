@@ -1,430 +1,557 @@
 --!strict
--- Siren Head's sound waves in the world, seen by everyone: Sonic Blast (rings
--- flying down the cone) and Deafening Cry (rings growing around it). The server
--- says when one starts and stops (server/Combat/Channel) over the Effects
--- remote; everything here runs only on this client and only looks.
--- All numbers are in shared/VfxConfig. How far the waves go comes from the
--- attacks in shared/SirenHeadConfig.
+-- Siren Head's sound waves in the world, seen by everyone. The server says when
+-- an attack starts and stops (server/Combat/Channel) over the Effects remote;
+-- everything here runs only on this client and only looks.
+-- What an attack looks like is a list of layers in shared/VfxConfig, which
+-- explains them. KINDS below has one function per Kind of layer. How far the
+-- waves go comes from the attacks in shared/SirenHeadConfig.
+-- The waves come from a bone as the animation moves it, every frame.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SirenHeadConfig = require(Shared:WaitForChild("SirenHeadConfig"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local VFX = require(Shared:WaitForChild("VfxConfig"))
+local SoundWave = require(script.Parent.SoundWave)
 local VfxPool = require(script.Parent.VfxPool)
+
+-- A place smoke comes out of. Without a direction it's at the origin.
+type Spot = {
+	emitter: ParticleEmitter,
+	attachment: Attachment,
+	angle: number?, -- degrees to the right of the attack's direction
+	splay: number, -- degrees further that way it blows
+	distance: number, -- studs from the body
+	share: number, -- of the attack's reach
+	settings: any,
+	placedFor: Vector3?, -- the direction it was last put on the floor for
+	hasFloor: boolean,
+}
 
 type Session = {
 	char: Model,
-	humanoid: Humanoid,
+	humanoid: Humanoid?, -- the /vfxtest copy has none
 	root: BasePart,
-	mouth: Instance, -- a Bone or a part
+	settings: any, -- the attack's group in VfxConfig
+	reach: number, -- studs, of the real hitbox
+	width: number, -- studs across, at the end of the waves
+	angle: number, -- degrees, of the cone
+	bone: Bone?,
+	head: BasePart, -- used without a bone
+	origin: CFrame,
+	look: Vector3,
+	floorParams: RaycastParams,
+	startedAt: number,
 	endsAt: number, -- it stops here even if the server's message never comes
-	running: boolean,
-	carrier: Part?, -- holds the smoke emitters
-	emitters: { ParticleEmitter },
+	nextPulse: number,
+	beats: number, -- how many have been
+	nextAt: { [any]: number }, -- of each Stream layer
+	state: "running" | "ended" | "cut",
+	carrier: Part,
+	smoke: { [string]: { Spot } },
+	longest: number, -- seconds a puff can live
+	feel: SoundWave.Source,
 }
 
 local SoundVfx = {}
 
 local FLAT = Vector3.new(1, 0, 1)
-local UP_FRONT = CFrame.Angles(math.pi / 2, 0, 0) -- turns a plane to lie flat
+local LIE = CFrame.Angles(math.pi / 2, 0, 0) -- turns an upright image to lie flat
+-- An emitter can ignore Emit in the frame it's made.
+local SMOKE_WAIT = 1 / 30
+
+-- By Attack.Id, which is also the name of its group in VfxConfig.
+local ATTACKS: { [string]: any } = {
+	SonicBlast = SirenHeadConfig.SonicBlast.Attack,
+	DeafeningCry = SirenHeadConfig.DeafeningCry.Attack,
+}
 
 local sessions: { [number]: Session } = {}
-local warnedBone = false
+local connection: RBXScriptConnection? = nil
+local reported: { [string]: boolean } = {} -- bones already printed or warned about
 
 local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
 
--- Quad Out: fast at first.
-local function easeOut(t: number): number
-	return 1 - (1 - t) * (1 - t)
+-- From -1 to 1.
+local function anyway(): number
+	return math.random() * 2 - 1
 end
 
-local function fade(from: number, t: number): number
-	return lerp(from, 1, t ^ VFX.FadePower)
-end
-
--- A random start angle and spin direction, as a function of time (0 to 1).
-local function spinner(degreesPerSecond: number, life: number): (t: number) -> CFrame
-	local start = math.random() * 2 * math.pi
-	local turn = math.rad(degreesPerSecond) * life * (if math.random() < 0.5 then -1 else 1)
-	return function(t)
-		return CFrame.Angles(0, 0, start + turn * t)
-	end
-end
-
-local function stillGoing(session: Session): boolean
-	return session.running
-		and os.clock() < session.endsAt
-		and session.humanoid.Health > 0
-		and session.root:IsDescendantOf(workspace)
-end
-
--- Nothing new after this. What's already flying finishes by itself.
-local function finish(session: Session)
-	if not session.running then
-		return
-	end
-	session.running = false
-	local longest = 0
-	for _, emitter in session.emitters do
-		emitter.Enabled = false
-		longest = math.max(longest, emitter.Lifetime.Max)
-	end
-	if session.carrier then
-		Debris:AddItem(session.carrier, longest)
-	end
-end
-
--- Runs action now and then every `interval` seconds until the attack ends.
-local function every(session: Session, interval: number, action: () -> ())
-	task.spawn(function()
-		local nextAt = os.clock()
-		while stillGoing(session) do
-			action()
-			nextAt = math.max(nextAt + interval, os.clock())
-			task.wait(nextAt - os.clock())
-		end
-		finish(session)
-	end)
-end
-
--- Flat direction the blast goes, as the server sees it.
-local function lookOf(session: Session): Vector3
-	local look = session.char:GetAttribute("ChannelLook")
-	if typeof(look) ~= "Vector3" then
-		look = session.root.CFrame.LookVector
-	end
-	local flat = (look :: Vector3) * FLAT
-	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
-end
-
--- `offset` is studs right, up and forwards.
-local function mouthPosition(session: Session, look: Vector3, offset: Vector3): Vector3
-	local mouth = session.mouth
-	local position = session.root.Position
-	if mouth:IsA("Bone") then
-		position = mouth.TransformedWorldCFrame.Position
-	elseif mouth:IsA("BasePart") then
-		position = mouth.Position
-	end
-	return CFrame.lookAlong(position, look) * Vector3.new(offset.X, offset.Y, -offset.Z)
-end
-
--- The floor under a point, or nil if there's none.
-local function floorUnder(session: Session, point: Vector3): Vector3?
-	local ignore: { Instance } = {}
-	for _, target in Targets.list() do
-		table.insert(ignore, target.model)
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
-	local from = Vector3.new(point.X, session.root.Position.Y, point.Z)
-	local hit = workspace:Raycast(from, Vector3.new(0, -VFX.GroundSearch, 0), params)
-	return hit and hit.Position
-end
-
--- An image at `center` that grows and turns to face the camera.
-local function burst(settings: any, center: Vector3)
-	local texture = VfxPool.pick(settings.Textures)
-	if not texture then
-		return
-	end
-	local spin = spinner(settings.Spin or 0, settings.Time)
-	VfxPool.plane(texture, settings.Time, function(t)
-		local camera = workspace.CurrentCamera
-		local away = if camera then center - camera.CFrame.Position else Vector3.zAxis
-		local facing = if away.Magnitude > 0.01 then CFrame.lookAlong(center, away) else CFrame.new(center)
-		return facing * spin(t), lerp(settings.StartSize, settings.EndSize, easeOut(t)), fade(settings.FadeFrom, t)
-	end)
-end
-
--- A ring that stays in place, grows to `width` and spins.
-local function growRing(settings: any, place: CFrame, width: number)
-	local texture = VfxPool.pick(settings.Textures)
-	if not texture then
-		return
-	end
-	local spin = spinner(settings.Spin, settings.Time)
-	VfxPool.plane(texture, settings.Time, function(t)
-		return place * spin(t), lerp(settings.StartSize, width, easeOut(t)), fade(settings.FadeFrom, t)
-	end)
-end
-
--- Smoke sources, not running yet. Each uses the next of the textures.
-local function addEmitters(session: Session, settings: any, amount: number)
-	local carrier = VfxPool.makePart()
-	carrier.Name = "Smoke"
-	carrier.Size = Vector3.one
-	carrier.Position = session.root.Position
-	session.carrier = carrier
-	for i = 1, amount do
-		local texture = VfxPool.pick({ settings.Textures[(i - 1) % #settings.Textures + 1] })
-		if not texture then
-			continue
-		end
-		local attachment = Instance.new("Attachment")
-		attachment.Parent = carrier
-		local emitter = Instance.new("ParticleEmitter")
-		emitter.Enabled = false
-		emitter:SetAttribute("Index", i)
-		emitter.Texture = texture.Id
-		emitter.Color = ColorSequence.new(VFX.Tint)
-		emitter.LightEmission = VFX.LightEmission
-		emitter.LightInfluence = VFX.LightInfluence
-		emitter.EmissionDirection = Enum.NormalId.Front
-		emitter.Lifetime = settings.Lifetime
-		emitter.Speed = settings.Speed
-		emitter.Drag = settings.Drag
-		emitter.SpreadAngle = Vector2.new(settings.Spread, settings.Spread)
-		emitter.Acceleration = Vector3.new(0, settings.Rise, 0)
-		emitter.Rotation = NumberRange.new(0, 360)
-		emitter.RotSpeed = settings.RotSpeed
-		emitter.Size = NumberSequence.new(settings.StartSize, settings.EndSize)
-		emitter.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.15, settings.FadeFrom),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		emitter.Parent = attachment
-		table.insert(session.emitters, emitter)
-	end
-end
-
--- Puts a source on the floor `distance` studs along `direction`, blowing that
--- way. Returns false if there's no floor.
-local function placeEmitter(
-	session: Session,
-	emitter: ParticleEmitter,
-	direction: Vector3,
-	distance: number,
-	liftAngle: number
-): boolean
-	local floor = floorUnder(session, session.root.Position + direction * distance)
-	if not floor then
-		return false
-	end
-	local attachment = emitter.Parent :: Attachment
-	attachment.WorldCFrame = CFrame.lookAlong(floor + Vector3.new(0, VFX.GroundGap, 0), direction)
-		* CFrame.Angles(math.rad(liftAngle), 0, 0)
-	return true
+local function eitherWay(): number
+	return if math.random() < 0.5 then -1 else 1
 end
 
 local function turned(direction: Vector3, degrees: number): Vector3
 	return CFrame.Angles(0, -math.rad(degrees), 0) * direction -- right = +
 end
 
--- Sonic Blast --------------------------------------------------------------
+-- Where it comes from -------------------------------------------------------
 
-local function blastSmoke(session: Session, cone: any)
-	local settings = VFX.SonicBlast.Smoke
-	local sides = #settings.Sides
-	addEmitters(session, settings, #settings.Distances * sides)
-	for _, emitter in session.emitters do
-		emitter.Rate = settings.Rate / (#settings.Distances * sides)
+-- "mixamorig:Head", "mixamorig1:Head" and "Head" are the same bone.
+local function plainName(name: string): string
+	return (string.gsub(string.lower(name), "^mixamorig%d*[:_]?", ""))
+end
+
+local function findBone(char: Model, name: string): Bone?
+	local wanted = plainName(name)
+	for _, item in char:GetDescendants() do
+		if item:IsA("Bone") and plainName(item.Name) == wanted then
+			if not reported[name] then
+				reported[name] = true
+				print(`[Vfx] "{name}" is the bone {item:GetFullName()}`)
+			end
+			return item
+		end
 	end
+	if not reported[name] then
+		reported[name] = true
+		warn(`[Vfx] {char.Name} has no bone "{name}"; its waves come from the Head part instead`)
+	end
+	return nil
+end
 
-	local placedFor: Vector3? = nil
-	-- Again whenever the blast turns.
-	return function(look: Vector3)
-		if placedFor and placedFor:Dot(look) > 0.999 then
-			return
+-- Flat direction the attack goes, as the server sees it.
+local function lookOf(char: Model, root: BasePart): Vector3
+	local look = char:GetAttribute("ChannelLook")
+	if typeof(look) ~= "Vector3" then
+		look = root.CFrame.LookVector
+	end
+	local flat = (look :: Vector3) * FLAT
+	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
+end
+
+-- The bone's place right now, facing the way the attack goes. The parts of a
+-- skinned mesh never move, and Bone.WorldCFrame is its rest pose; only
+-- TransformedWorldCFrame follows the animation.
+local function originOf(session: Session): CFrame
+	if session.root:IsDescendantOf(workspace) then
+		local settings = session.settings.Origin
+		local bone = session.bone
+		local position = if bone then bone.TransformedWorldCFrame.Position else session.head.Position
+		local fix, offset = settings.AxisFix, settings.Offset
+		session.origin = CFrame.lookAlong(position, session.look)
+			* CFrame.Angles(math.rad(fix.X), math.rad(fix.Y), math.rad(fix.Z))
+			* CFrame.new(offset.X, offset.Y, -offset.Z)
+	end
+	return session.origin
+end
+
+-- The middle of the end of the cone.
+local function endOf(session: Session, origin: CFrame): Vector3
+	return session.root.Position
+		+ origin.LookVector * session.reach
+		+ Vector3.new(0, session.settings.EndHeight, 0)
+end
+
+-- The floor under a point, or nil if there's none.
+local function floorUnder(session: Session, point: Vector3): Vector3?
+	local from = Vector3.new(point.X, session.root.Position.Y, point.Z)
+	local hit = workspace:Raycast(from, Vector3.new(0, -VFX.GroundSearch, 0), session.floorParams)
+	return hit and hit.Position
+end
+
+-- Where rings lie on the floor, around the middle of the body like the hitbox.
+-- The height differs a little each time, so two rings never flicker.
+local function floorCentre(session: Session): Vector3
+	local root = session.root
+	local floor = floorUnder(session, root.Position) or root.Position - Vector3.new(0, root.Size.Y, 0)
+	return floor + Vector3.new(0, VFX.GroundGap * (1 + math.random()), 0)
+end
+
+-- Layers --------------------------------------------------------------------
+
+-- Nothing that's still waiting comes out after an interrupt.
+local function later(session: Session, seconds: number, action: () -> ())
+	if seconds <= 0 then
+		action()
+		return
+	end
+	task.delay(seconds, function()
+		if session.state ~= "cut" and session.root:IsDescendantOf(workspace) then
+			action()
 		end
-		placedFor = look
-		for _, emitter in session.emitters do
-			local index = (emitter:GetAttribute("Index") :: number) - 1
-			local distance = settings.Distances[index // sides + 1] * cone.Radius
-			local direction = turned(look, settings.Sides[index % sides + 1] * cone.Angle / 2)
-			emitter.Enabled = placeEmitter(session, emitter, direction, distance, settings.LiftAngle)
+	end)
+end
+
+-- Shows one image (or glass shape) of this layer. `place` gets the time and how
+-- much it has grown, both 0 to 1.
+local function show(session: Session, layer: any, place: (t: number, grown: number) -> CFrame)
+	local vary = layer.Vary or 0
+	local life = layer.Time * (1 + anyway() * vary)
+	local small = layer.StartSize
+	local big = (layer.EndSize or session.width * layer.EndScale) * (1 - math.random() * vary)
+	local hold, ease = layer.Hold or 0, layer.Ease or 1
+	local function pose(t: number): (CFrame, number, number)
+		local grown = 1 - (1 - t) ^ ease
+		local faded = math.max((t - hold) / (1 - hold), 0) ^ VFX.FadePower
+		return place(t, grown), lerp(small, big, grown), lerp(layer.FadeFrom, 1, faded)
+	end
+	if layer.Glass then
+		VfxPool.glass(layer.Glass, layer.Thickness or 1, life, pose)
+		return
+	end
+	local texture = VfxPool.pick(layer.Textures)
+	if not texture then
+		return
+	end
+	if layer.Kind == "Streak" then
+		VfxPool.plane(texture, life, pose) -- its direction matters, so it doesn't spin
+		return
+	end
+	local start = math.random() * 2 * math.pi
+	local turn = math.rad(layer.Spin or 0) * life * eitherWay()
+	VfxPool.plane(texture, life, function(t)
+		local at, size, transparency = pose(t)
+		return at * CFrame.Angles(0, 0, start + turn * t), size, transparency
+	end)
+end
+
+-- Puts a spot where its smoke has to come out. Returns false if there's no floor.
+local function aimSpot(session: Session, spot: Spot): boolean
+	local angle = spot.angle
+	if not angle then
+		spot.attachment.WorldCFrame = originOf(session)
+		return true
+	end
+	if spot.placedFor and spot.placedFor:Dot(session.look) > 0.999 then
+		return spot.hasFloor
+	end
+	spot.placedFor = session.look
+	local out = turned(session.look, angle)
+	local floor = floorUnder(session, session.root.Position + out * spot.distance)
+	spot.hasFloor = floor ~= nil
+	if floor then
+		spot.attachment.WorldCFrame = CFrame.lookAlong(
+			floor + Vector3.new(0, spot.settings.Height, 0),
+			turned(out, spot.splay)
+		) * CFrame.Angles(math.rad(spot.settings.LiftAngle), 0, 0)
+	end
+	return spot.hasFloor
+end
+
+local KINDS: { [string]: (session: Session, layer: any) -> () } = {}
+
+function KINDS.Fly(session, layer)
+	local origin = originOf(session)
+	local jitter = layer.Jitter or 0
+	local from = origin * Vector3.new(anyway() * jitter, anyway() * jitter, 0)
+	local to = origin.Position:Lerp(endOf(session, origin), layer.Reach or 1) + (from - origin.Position)
+	local wobble = math.rad(layer.Wobble or 0)
+	local facing = CFrame.lookAlong(Vector3.zero, to - from)
+		* CFrame.Angles(anyway() * wobble, anyway() * wobble, 0)
+	show(session, layer, function(_, grown)
+		return facing + from:Lerp(to, grown)
+	end)
+end
+
+function KINDS.Streak(session, layer)
+	local origin = originOf(session)
+	local along = endOf(session, origin) - origin.Position
+	local axis = CFrame.lookAlong(Vector3.zero, along)
+	local around = math.random() * 2 * math.pi
+	-- From the origin to a point on the rim at the end of the cone.
+	local out = axis.RightVector * math.cos(around) + axis.UpVector * math.sin(around)
+	local side = along + out * session.width / 2
+	local up = side.Unit
+	local back = (out - up * out:Dot(up)).Unit -- away from the middle of the cone
+	local facing = CFrame.fromMatrix(Vector3.zero, up:Cross(back), up, back)
+	show(session, layer, function(_, grown)
+		return facing + origin.Position + side * lerp(layer.From, layer.To, grown)
+	end)
+end
+
+function KINDS.Skid(session, layer)
+	local from = CFrame.new(floorCentre(session))
+	local move = session.look * session.reach * (layer.Reach or 1)
+	show(session, layer, function(_, grown)
+		return (from + move * grown) * LIE
+	end)
+end
+
+function KINDS.Ground(session, layer)
+	local place = CFrame.new(floorCentre(session)) * LIE
+	show(session, layer, function()
+		return place
+	end)
+end
+
+function KINDS.Orbit(session, layer)
+	local start = math.random() * 2 * math.pi
+	local orbit = math.rad(layer.Orbit) * layer.Time * eitherWay()
+	local tilt = CFrame.Angles(math.rad(lerp(layer.MinTilt, layer.MaxTilt, math.random())), 0, 0) * LIE
+	show(session, layer, function(t)
+		return CFrame.new(originOf(session).Position) * CFrame.Angles(0, start + orbit * t, 0) * tilt
+	end)
+end
+
+function KINDS.Face(session, layer)
+	local height = Vector3.new(0, layer.Height or 0, 0)
+	show(session, layer, function()
+		local centre = originOf(session).Position + height
+		local camera = workspace.CurrentCamera
+		local away = if camera then centre - camera.CFrame.Position else Vector3.zero
+		return if away.Magnitude > 0.01 then CFrame.lookAlong(centre, away) else CFrame.new(centre)
+	end)
+end
+
+function KINDS.Smoke(session, layer)
+	local ready = session.startedAt + SMOKE_WAIT - os.clock()
+	for _, spot in session.smoke[layer.Source] or {} do
+		if math.random() > (layer.Chance or 1) then
+			continue
 		end
+		later(session, math.max(spot.share * (layer.Sweep or 0), ready), function()
+			if aimSpot(session, spot) then
+				spot.emitter:Emit(layer.Count)
+			end
+		end)
 	end
 end
 
-local function sonicBlast(session: Session)
-	local settings = VFX.SonicBlast
-	local cone = SirenHeadConfig.SonicBlast.Attack.Cone
-	local coneWidth = 2 * cone.Radius * math.sin(math.rad(math.min(cone.Angle, 180) / 2))
+local function play(session: Session, layer: any)
+	local kind = KINDS[layer.Kind]
+	if not kind then
+		warn(`[Vfx] unknown Kind "{layer.Kind}" in VfxConfig`)
+		return
+	end
+	later(session, layer.Delay or 0, function()
+		-- For smoke, Count is how many puffs each spot gives.
+		local times = if layer.Kind == "Smoke" then 1 else layer.Count or 1
+		for _ = 1, times do
+			kind(session, layer)
+		end
+	end)
+end
 
-	burst(settings.StartBurst, mouthPosition(session, lookOf(session), settings.Mouth.Offset))
+local function playAll(session: Session, set: { any })
+	for _, layer in set do
+		play(session, layer)
+	end
+end
 
-	local light = settings.MouthLight
-	every(session, light.Time, function()
-		local texture = VfxPool.pick(light.Textures)
+-- Smoke ---------------------------------------------------------------------
+
+local function makeEmitter(settings: any, texture: VfxPool.Texture): ParticleEmitter
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Enabled = false -- only Emit
+	emitter.Texture = texture.Id
+	emitter.Color = ColorSequence.new(VFX.Tint)
+	emitter.LightEmission = VFX.LightEmission
+	emitter.LightInfluence = VFX.LightInfluence
+	emitter.EmissionDirection = Enum.NormalId.Front
+	emitter.Lifetime = settings.Lifetime
+	emitter.Speed = settings.Speed
+	emitter.Drag = settings.Drag
+	emitter.SpreadAngle = Vector2.new(settings.Spread, settings.Spread)
+	emitter.Acceleration = Vector3.new(0, settings.Rise, 0)
+	emitter.Rotation = NumberRange.new(0, 360)
+	emitter.RotSpeed = settings.RotSpeed
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, settings.StartSize),
+		NumberSequenceKeypoint.new(0.3, lerp(settings.StartSize, settings.EndSize, 0.6)),
+		NumberSequenceKeypoint.new(1, settings.EndSize),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.06, settings.FadeFrom),
+		NumberSequenceKeypoint.new(0.4, lerp(settings.FadeFrom, 1, 0.35)),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	return emitter
+end
+
+-- All the spots of one smoke source. Each uses the next of its textures.
+local function makeSpots(session: Session, settings: any): { Spot }
+	local spots: { Spot } = {}
+	local function add(angle: number?, splay: number, distance: number)
+		local texture = VfxPool.pick({ settings.Textures[#spots % #settings.Textures + 1] })
 		if not texture then
 			return
 		end
-		local spin = spinner(light.Spin, light.Time)
-		VfxPool.plane(texture, light.Time, function(t)
-			local look = lookOf(session)
-			local pulse = math.sin(t * math.pi) -- up and down again
-			local place = CFrame.lookAlong(mouthPosition(session, look, settings.Mouth.Offset), look)
-			return place * spin(t), lerp(light.StartSize, light.EndSize, pulse), lerp(1, light.FadeFrom, pulse)
-		end)
-	end)
+		local attachment = Instance.new("Attachment")
+		attachment.Parent = session.carrier
+		local emitter = makeEmitter(settings, texture)
+		emitter.Parent = attachment
+		table.insert(spots, {
+			emitter = emitter,
+			attachment = attachment,
+			angle = angle,
+			splay = splay,
+			distance = distance,
+			share = distance / session.reach,
+			settings = settings,
+			placedFor = nil,
+			hasFloor = false,
+		})
+	end
 
-	local placeSmoke = blastSmoke(session, cone)
-	local wave = 0
-	every(session, settings.WaveInterval, function()
-		wave += 1
-		local look = lookOf(session)
-		placeSmoke(look)
-
-		local rings = settings.Rings
-		local aside = Vector3.new(math.random() * 2 - 1, math.random() * 2 - 1, 0) * rings.Jitter
-		local jitter = CFrame.lookAlong(Vector3.zero, look) * aside
-		local from = mouthPosition(session, look, settings.Mouth.Offset) + jitter
-		local to = session.root.Position + look * cone.Radius + Vector3.new(0, rings.EndHeight, 0) + jitter
-
-		-- Flies from the mouth to the end of the cone, growing on the way.
-		local function flight(layer: any, lead: number)
-			local ahead = look * lead
-			return function(t: number): (CFrame, number, number)
-				local along = easeOut(t)
-				return CFrame.lookAlong(from:Lerp(to, along) + ahead, look),
-					lerp(layer.StartSize, coneWidth * layer.EndScale, along),
-					fade(layer.FadeFrom, t)
+	if settings.Distances then
+		for _, distance in settings.Distances do
+			for _, side in settings.Sides do
+				add(side * session.angle / 2, math.sign(side) * (settings.Splay or 0), distance * session.reach)
 			end
 		end
-		local function fly(layer: any, lead: number)
-			local texture = VfxPool.pick(layer.Textures)
-			if not texture then
-				return
-			end
-			local pose, spin = flight(layer, lead), spinner(layer.Spin, layer.Time)
-			VfxPool.plane(texture, layer.Time, function(t)
-				local place, size, transparency = pose(t)
-				return place * spin(t), size, transparency
-			end)
+	elseif settings.Points then
+		for i = 1, settings.Points do
+			add(360 * i / settings.Points, 0, settings.Radius or settings.Edge * session.reach)
 		end
-
-		fly(rings, 0)
-		if wave % settings.Fronts.Every == 0 then
-			fly(settings.Fronts, settings.Fronts.Lead)
-		end
-		local glass = settings.Glass
-		if wave % glass.Every == 0 then
-			local pose = flight(rings, 0)
-			VfxPool.glass(glass.Shape :: VfxPool.GlassShape, glass.Thickness, rings.Time, function(t)
-				local place, size = pose(t)
-				return place, size * glass.SizeScale, fade(VFX.Glass.Transparency, t)
-			end)
-		end
-	end)
+	else
+		add(nil, 0, 0)
+	end
+	session.longest = math.max(session.longest, settings.Lifetime.Max)
+	return spots
 end
 
--- Deafening Cry ------------------------------------------------------------
+-- Sessions ------------------------------------------------------------------
 
-local function crySmoke(session: Session, radius: number)
-	local settings = VFX.DeafeningCry.Smoke
-	addEmitters(session, settings, settings.Points)
-	-- It can't walk while it cries, so they're only placed once.
-	local ready: { ParticleEmitter } = {}
-	for _, emitter in session.emitters do
-		local index = emitter:GetAttribute("Index") :: number
-		local direction = turned(Vector3.zAxis, 360 * index / settings.Points)
-		if placeEmitter(session, emitter, direction, radius * settings.Edge, settings.LiftAngle) then
-			table.insert(ready, emitter)
+-- Nothing new after this, except the End layers if it wasn't cut short. What's
+-- already in the air finishes by itself.
+local function finish(id: number, interrupted: boolean)
+	local session = sessions[id]
+	if not session then
+		return
+	end
+	sessions[id] = nil
+	session.state = if interrupted then "cut" else "ended"
+	if not interrupted then
+		SoundWave.kick(session.feel, "EndKick")
+		playAll(session, session.settings.End)
+	end
+	SoundWave.remove(session.feel)
+	Debris:AddItem(session.carrier, session.longest + 1.5) -- the End layers have delays
+end
+
+local function step(dt: number)
+	local now = os.clock()
+	for id, session in sessions do
+		local humanoid = session.humanoid
+		if not session.root:IsDescendantOf(workspace) or (humanoid and humanoid.Health <= 0) then
+			finish(id, true)
+			continue
+		elseif now >= session.endsAt then
+			finish(id, false)
+			continue
+		end
+
+		local goal = lookOf(session.char, session.root)
+		local look = session.look:Lerp(goal, 1 - math.exp(-VFX.TurnSpeed * dt))
+		session.look = if look.Magnitude > 0.01 then look.Unit else goal
+
+		local settings = session.settings
+		local beat = settings.Beats[session.beats + 1]
+		if beat and now >= lerp(session.startedAt, session.endsAt, beat) then
+			session.beats += 1
+			SoundWave.kick(session.feel, "BeatKick")
+			playAll(session, settings.Beat)
+		end
+		if now >= session.nextPulse then
+			session.nextPulse = math.max(session.nextPulse + settings.PulseInterval, now)
+			SoundWave.kick(session.feel, "PulseKick")
+			playAll(session, settings.Pulse)
+		end
+		for _, layer in settings.Stream do
+			if now >= session.nextAt[layer] then
+				-- Never quite evenly, so it doesn't look like a loop.
+				local wait = layer.Interval * (1 + anyway() * 0.25)
+				session.nextAt[layer] = math.max(session.nextAt[layer] + wait, now)
+				play(session, layer)
+			end
 		end
 	end
-	-- From the next frame: an emitter can ignore Emit in the frame it's made.
-	task.delay(0, every, session, settings.Interval, function()
-		for _, emitter in ready do
-			emitter:Emit(settings.Count)
-		end
-	end)
-end
-
-local function deafeningCry(session: Session)
-	local settings = VFX.DeafeningCry
-	local radius = SirenHeadConfig.DeafeningCry.Attack.Radius
-	local width = radius * 2
-
-	local mouth = mouthPosition(session, lookOf(session), settings.Mouth.Offset)
-	burst(settings.StartBurst, mouth)
-	burst(settings.StartLight, mouth)
-	crySmoke(session, radius)
-
-	local wave = 0
-	every(session, settings.WaveInterval, function()
-		wave += 1
-		local center = session.root.Position
-		local feet = center - Vector3.new(0, session.root.Size.Y / 2 + session.humanoid.HipHeight, 0)
-		local floor = (floorUnder(session, center) or feet) + Vector3.new(0, VFX.GroundGap, 0)
-		growRing(settings.GroundRings, CFrame.new(floor) * UP_FRONT, width * settings.GroundRings.EndScale)
-
-		local tilted = settings.TiltedRings
-		for _ = 1, math.random(tilted.MinCount, tilted.MaxCount) do
-			local tilt = lerp(tilted.MinTilt, tilted.MaxTilt, math.random())
-			local place = CFrame.new(center + Vector3.new(0, tilted.Height, 0))
-				* CFrame.Angles(0, math.random() * 2 * math.pi, 0)
-				* CFrame.Angles(math.rad(tilt), 0, 0)
-				* UP_FRONT
-			growRing(tilted, place, width * tilted.EndScale)
-		end
-
-		local glass = settings.Glass
-		if wave % glass.Every == 0 then
-			local function ripple(place: CFrame): VfxPool.Pose
-				return function(t)
-					return place,
-						lerp(glass.StartSize, width * glass.EndScale, easeOut(t)),
-						fade(VFX.Glass.Transparency, t)
-				end
-			end
-			VfxPool.glass("Sphere", 0, glass.Time, ripple(CFrame.new(center)))
-			VfxPool.glass("Disc", glass.GroundThickness, glass.Time, ripple(CFrame.new(floor) * UP_FRONT))
-		end
-	end)
-end
-
--- By Attack.Id.
-local EFFECTS: { [string]: (session: Session) -> () } = {
-	SonicBlast = sonicBlast,
-	DeafeningCry = deafeningCry,
-}
-
--- `seconds` is how long it lasts. Without a name it's over.
-local function onEffect(id: number, char: Model?, name: string?, seconds: number?)
-	local old = sessions[id]
-	if old then
-		sessions[id] = nil
-		finish(old)
+	if next(sessions) == nil and connection then
+		connection:Disconnect()
+		connection = nil
 	end
-	local effect = name and EFFECTS[name]
-	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function start(id: number, char: Model?, name: string, seconds: number, isTest: boolean?)
+	local settings, attack = (VFX :: any)[name], ATTACKS[name]
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not (effect and seconds and char and humanoid and root and root:IsA("BasePart")) then
-		return -- over, or too far away to be loaded here
+	if not (settings and attack and char and root and root:IsA("BasePart")) then
+		return -- no waves for it, or too far away to be loaded here
 	end
-	local boneName = (VFX :: any)[name].Mouth.Bone
-	local bone = char:FindFirstChild(boneName, true)
-	if not bone and not warnedBone then
-		warnedBone = true
-		warn(`[Vfx] {char.Name} has no bone "{boneName}"; its waves start at the Head instead`)
+	local cone = attack.Cone
+	local reach = if cone then cone.Radius else attack.Radius
+	local ignore: { Instance } = { char }
+	for _, target in Targets.list() do
+		table.insert(ignore, target.model)
 	end
+	local floorParams = RaycastParams.new()
+	floorParams.FilterType = Enum.RaycastFilterType.Exclude
+	floorParams.FilterDescendantsInstances = ignore
+	floorParams.RespectCanCollide = true
+
+	local carrier = VfxPool.makePart()
+	carrier.Name = "Smoke"
+	carrier.Size = Vector3.one
+	carrier.Position = root.Position
+
+	local head = char:FindFirstChild("Head")
+	local now = os.clock()
 	local session: Session = {
 		char = char,
-		humanoid = humanoid,
+		humanoid = char:FindFirstChildOfClass("Humanoid"),
 		root = root,
-		mouth = bone or char:FindFirstChild("Head") or root,
-		endsAt = os.clock() + seconds,
-		running = true,
-		carrier = nil,
-		emitters = {},
+		settings = settings,
+		reach = reach,
+		width = if cone then 2 * reach * math.sin(math.rad(math.min(cone.Angle, 180) / 2)) else 2 * reach,
+		angle = if cone then cone.Angle else 360,
+		bone = findBone(char, settings.Origin.Bone),
+		head = if head and head:IsA("BasePart") then head else root,
+		origin = root.CFrame,
+		look = lookOf(char, root),
+		floorParams = floorParams,
+		startedAt = now,
+		endsAt = now + seconds,
+		nextPulse = now + settings.PulseInterval,
+		beats = 0,
+		nextAt = {},
+		state = "running",
+		carrier = carrier,
+		smoke = {},
+		longest = 0,
+		feel = {
+			char = char,
+			root = root,
+			reach = reach,
+			scale = settings.ShakeScale,
+			isMine = isTest == true and VFX.Test.ShakeLikeCaster,
+			startedAt = now,
+		},
 	}
+	for source, smoke in settings.Smoke do
+		session.smoke[source] = makeSpots(session, smoke)
+	end
+	for _, layer in settings.Stream do
+		session.nextAt[layer] = now + math.random() * layer.Interval
+	end
+	finish(id, true) -- should never be there already
 	sessions[id] = session
-	effect(session)
+
+	SoundWave.add(session.feel)
+	playAll(session, settings.Release)
+	if not connection then
+		connection = RunService.RenderStepped:Connect(step)
+	end
 end
 
 function SoundVfx.init()
 	VfxPool.init()
 	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Effects") :: RemoteEvent
-	remote.OnClientEvent:Connect(onEffect)
+	-- What these are is explained in server/Combat/Channel. The last one is only
+	-- sent by /vfxtest.
+	remote.OnClientEvent:Connect(function(action: string, id: number, ...: any)
+		if action == "Start" then
+			start(id, ...)
+		elseif action == "Stop" then
+			finish(id, (...) == true)
+		end
+	end)
 end
 
 return SoundVfx

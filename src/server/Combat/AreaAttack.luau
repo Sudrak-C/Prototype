@@ -32,6 +32,9 @@ function AreaAttack.schedule(attacker: Model, attack: Types.AreaDef, delay: numb
 			)
 		end
 		for _, target in targets do
+			if not Targets.canHit(attacker, target.Parent :: Model) then
+				continue
+			end
 			Damage.apply({
 				attacker = attacker,
 				target = target,

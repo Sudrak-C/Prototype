@@ -84,7 +84,7 @@ local function scan(char: Model, window: Window): boolean
 
 	local box = HitShape.box(frame, attack.Hitbox)
 	local found: { { target: Targets.Target, distance: number } } = {}
-	for _, target in Targets.list(char) do
+	for _, target in Targets.hittable(char) do
 		if window.hits[target.model] then
 			continue
 		end
@@ -201,7 +201,7 @@ local function onHit(player: Player, seq: any, target: any, reportedLook: any)
 	end
 
 	local char = player.Character
-	if not char or target == char or not target:IsDescendantOf(workspace) then
+	if not char or target == char or not target:IsDescendantOf(workspace) or not Targets.canHit(char, target) then
 		return
 	end
 	local _, attackerRoot = aliveParts(char)

@@ -28,8 +28,12 @@ type Item = {
 
 local VfxPool = {}
 
+local FLAT = Vector3.new(1, 0, 1)
+
 local live: { Item } = {}
 local planes, glasses = 0, 0
+local tint = VFX.Tint
+local bright = Color3.new(tint.R * VFX.Brightness, tint.G * VFX.Brightness, tint.B * VFX.Brightness)
 local free: { [string]: { Part } } = {}
 local folder: Folder? = nil
 local connection: RBXScriptConnection? = nil
@@ -127,10 +131,28 @@ local function add(item: Item)
 	end
 end
 
+-- Ends the plane that's closest to its end, which is hardly visible any more.
+local function makeRoom()
+	local now = os.clock()
+	local oldest, furthest = 0, -1
+	for i, item in live do
+		local t = (now - item.startedAt) / item.life
+		if not item.isGlass and t > furthest then
+			oldest, furthest = i, t
+		end
+	end
+	local item = live[oldest]
+	if item then
+		live[oldest] = live[#live]
+		live[#live] = nil
+		release(item)
+	end
+end
+
 -- Shows a texture on both sides of a thin, invisible part.
 function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 	if planes >= VFX.MaxPlanes then
-		return
+		makeRoom()
 	end
 	planes += 1
 	local part, isNew = take(texture.Id)
@@ -139,7 +161,7 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 			local decal = Instance.new("Decal")
 			decal.Face = face
 			decal.Texture = texture.Id
-			decal.Color3 = VFX.Tint
+			decal.Color3 = bright
 			decal.Parent = part
 		end
 	end
@@ -172,7 +194,7 @@ function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose:
 	if isNew then
 		part.Shape = if shape == "Disc" then Enum.PartType.Cylinder else Enum.PartType.Ball
 		part.Material = Enum.Material.Glass
-		part.Color = VFX.Tint
+		part.Color = tint
 	end
 	add({
 		kind = shape,
@@ -183,7 +205,7 @@ function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose:
 		update = function(t)
 			local place, size, transparency = pose(t)
 			local camera = workspace.CurrentCamera
-			local away = if camera then place.Position - camera.CFrame.Position else Vector3.zero
+			local away = if camera then (place.Position - camera.CFrame.Position) * FLAT else Vector3.zero
 			if away.Magnitude > 0.01 then
 				place += away.Unit * VFX.Glass.PushBack
 			end

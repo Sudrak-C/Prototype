@@ -1,10 +1,11 @@
 --!strict
 -- Siren Head (Protector). A tall, slow giant.
 -- Left click: slow right and left swings with a very long reach.
--- Q Sonic Blast: a cone in front that throws everyone back.
--- E Deafening Cry: slows everyone around it.
--- Both are channelled: it stands still until the clip ends, and everyone in
--- reach sees a sound wave on their screen.
+-- Q Sonic Blast: a cone in front that throws the Hunter back.
+-- E Deafening Cry: slows the Hunter anywhere around it.
+-- Both are channelled: they start on the key press and it stands still until the
+-- clip ends. Everyone in reach sees a sound wave on their screen, but only its
+-- TargetRoles are hurt, pushed or slowed.
 -- All numbers and asset ids are in shared/SirenHeadConfig; looks in VfxConfig.
 
 local Config = require(script.Parent.Parent.SirenHeadConfig)
@@ -19,6 +20,7 @@ local SirenHead: Types.CharacterDef = {
 	Role = "Protector",
 
 	Stats = Config.Stats,
+	TargetRoles = Config.TargetRoles,
 
 	-- Body: ServerStorage.Rigs.SirenHead. The mesh is 15 studs tall; the
 	-- collision box is the Wendigo's, so attacks line up with normal-sized players.
@@ -44,7 +46,6 @@ local SirenHead: Types.CharacterDef = {
 			Cooldown = Blast.Cooldown,
 			Aim = Blast.Aim,
 			Distortion = Blast.Distortion,
-			Attack = Blast.Attack,
 
 			Server = function(ctx: Types.ServerContext)
 				ctx.channel(Blast.Cast, Blast.Attack)

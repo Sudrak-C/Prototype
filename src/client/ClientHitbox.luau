@@ -61,7 +61,7 @@ function ClientHitbox.run(
 		local found: { { model: Model, distance: number } } = {}
 		local seen: { [Model]: boolean } = {}
 		local function add(model: Model)
-			if not hit[model] and not seen[model] then
+			if not hit[model] and not seen[model] and Targets.canHit(char, model) then
 				seen[model] = true
 				table.insert(found, {
 					model = model,

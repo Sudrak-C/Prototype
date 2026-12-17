@@ -15,6 +15,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
    - `Role`: `"Protector"`, `"Survivor"` or `"Hunter"`. Hunters automatically get Overload and an `R` (ultimate) slot.
    - `Stats.MaxHealth` and `Stats.WalkSpeed`
    - Optional `Sprint = { ... }`: override any field of `MatchConfig.Sprint` (`MaxStamina`, `DrainPerSecond`, `RegenPerSecond`, `RegenDelay`, `RefillMinimum`, `SpeedMultiplier`). Anything you leave out uses the default. `Wendigo.luau` has an example.
+   - Optional `TargetRoles = { Hunter = true, Dummy = true }`: the only roles its attacks hit and aim at. Without it they hit everyone. `SirenHead.luau` has an example.
    - Optional `Rig = { ... }`: use a custom body instead of the player's avatar (see below).
 4. Edit or replace the abilities under `Abilities.Q`, `Abilities.E` and (Hunters only) `Abilities.R`. Set a slot to `nil` to leave it empty; it shows as `-` on the HUD.
 5. Sync with Rojo, then in Studio type `/char <Id>`.
@@ -34,18 +35,22 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 `ctx.channel(cast, attack)` plays a clip and keeps hitting until it ends. Siren Head's Sonic Blast and Deafening Cry use it.
 
-- `cast` is a `CombatTypes.ChannelDef`. The sound starts at `HitTime` and stops at `RecoverTime` (1 = the end of the clip). With `LockMovement = true` the user can't walk or jump the whole time, but can still turn.
+- `cast` is a `CombatTypes.ChannelDef`. The sound, the hits and the waves start at `HitTime` (0 = on the key press) and stop at `RecoverTime` (1 = the end of the clip). With `LockMovement = true` the user can't walk or jump the whole time, but can still turn.
 - `attack` with a `Cone` hits that slice (and its `Hitbox`); with a `Radius` it hits everyone around. Who is in reach is checked again every `TickInterval` seconds, with the same forgiveness as other hits. Everyone is hit once, also if they walk in later.
 - Dying, being stunned or being parried stops it at once.
-- `Slow.ImmuneRoles` lists roles the slow doesn't work on. Deafening Cry doesn't slow Survivors.
-- An ability with `Distortion = { Intensity }` (0 to 1) also shows a sound wave on the screen of everyone in reach, for as long as they're in it. Survivors only get the rings and blur; for Saviors and the Hunter the view also pulses and shakes, 1.25 times as strong for the Hunter (`VfxConfig.Screen.Roles`).
+- Only the character's `TargetRoles` are hurt, pushed or slowed. Everyone else in reach still gets the effect on their screen.
+- An ability with `Distortion = { Intensity }` (0 to 1) is also felt by everyone in reach, for as long as they're in it. `VfxConfig.Roles` says how, per role: the Hunter gets the most, Saviors a lot, Survivors only rings and blur (their view never moves). `Caster` is the one doing it, `Nearby` anyone within `NearbyRange` times the reach.
 
 ### How they look
 
-Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Glass.MaxGlass`), and one group of numbers per ability. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
+Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Glass.MaxGlass`), the camera shake, and one group per attack. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
 
-- `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` is the screen effect. The server only sends the start and the stop (remote `Effects`).
-- Another character's channel gets its own waves with a function under its `Attack.Id` in `EFFECTS` (`client/SoundVfx.luau`) and a group with the same name in `VfxConfig`.
+- An attack is a list of layers in five sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`), `Beat` and `End`. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
+- `/vfxtest` (developers) puts a Siren Head in front of you that repeats both attacks without damage. Run it again to stop. `VfxConfig.Test` sets where it stands and whether you feel the camera shake as if it were yours.
+- `Origin.Bone` is where the waves come from. They follow it as the animation moves it. The client prints the bone it found once; without one it warns and uses the Head part.
+- `client/SoundVfx.luau` draws the waves for everyone, `client/VfxPool.luau` handles the parts, `client/SoundWave.luau` decides what each player feels. The server only sends the start and the stop (remote `Effects`).
+- `client/CameraShake.luau` is the only script that shakes the camera. Use its `kick` and `hold` for anything else that should shake. It never changes where you aim, and does nothing with Roblox's "Reduce Motion" setting on.
+- Another character's channel gets its own waves by adding its attack to `ATTACKS` (`client/SoundVfx.luau`) under its `Attack.Id` and a group with the same name in `VfxConfig`.
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
 - `Glass` bends the view behind each wave. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
 
@@ -101,6 +106,6 @@ Client = function(ctx) ctx.startHitbox(ctx.ability.Attack) end,
 Server = function(ctx) ctx.openAttack(ctx.ability.Attack) end,
 ```
 
-`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration, ImmuneRoles }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback and Overload all apply automatically.
+`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback and Overload all apply automatically.
 
 Shared rules, such as M1, parry, Overload and knockback, stay in `src/shared/CombatConfig.luau`.

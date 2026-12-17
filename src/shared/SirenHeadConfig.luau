@@ -19,6 +19,11 @@ local SirenHeadConfig = {
 		DeafeningCry = 1.2,
 	},
 
+	-- The only roles any of its hits work on: punches, Sonic Blast and Deafening
+	-- Cry. Survivors and Saviors (Protector) in a sound attack only get the
+	-- effect on their screen (VfxConfig.Roles).
+	TargetRoles = { Hunter = true, Dummy = true },
+
 	Stats = {
 		MaxHealth = 180,
 		WalkSpeed = 14, -- studs/s; the Wendigo's is 16
@@ -82,22 +87,21 @@ local SirenHeadConfig = {
 	SonicBlast = {
 		Cooldown = 12,
 
-		-- Can't move for the whole clip (4.0 s). The sound starts at HitTime and
-		-- lasts until the clip ends, or it dies, is stunned or is parried.
+		-- Can't move for the whole clip (4.0 s). The sound, the hits and the waves
+		-- start at HitTime and last until the clip ends, or it dies, is stunned or
+		-- is parried.
 		Cast = {
 			Animation = "rbxassetid://93901318490773",
 			SoundId = "", -- plays when the cast starts
 			PlaybackSpeed = 0.7,
 			FallbackLength = 2.833,
-			-- Both arms are thrust out at 0.21. 0.22 = 0.89 s after the key press.
-			HitTime = 0.22,
-			Marker = "Hit",
+			HitTime = 0, -- as soon as the key is pressed
 			RecoverTime = 1, -- fraction of the clip where the sound stops
 			EndFade = 0.3, -- seconds the clip blends out
 			LockMovement = true,
 			-- Seconds between checks of who is in the cone. Everyone is hit once,
 			-- also if they walk in later.
-			TickInterval = 0.2,
+			TickInterval = 0.1,
 		},
 		Attack = {
 			Id = "SonicBlast",
@@ -117,8 +121,9 @@ local SirenHeadConfig = {
 			AimTurnMaxAngle = 120,
 			AimHoldTime = 4.2, -- covers the whole clip plus network delay
 		},
-		-- On the screen of everyone in the cone (VfxConfig.Screen). 0 to 1.
-		Distortion = { Intensity = 0.4 },
+		-- How strong the screen effect and camera shake are for everyone in the
+		-- cone (VfxConfig.Roles). 0 to 1.
+		Distortion = { Intensity = 0.8 },
 	},
 
 	DeafeningCry = {
@@ -129,14 +134,11 @@ local SirenHeadConfig = {
 			SoundId = "",
 			PlaybackSpeed = 1.4,
 			FallbackLength = 3.367,
-			-- Shakes with both hands on the head, then bends down into the cry
-			-- at 0.5 = 1.2 s after the key press.
-			HitTime = 0.5,
-			Marker = "Hit",
+			HitTime = 0,
 			RecoverTime = 1, -- 2.4 s
 			EndFade = 0.3,
 			LockMovement = true,
-			TickInterval = 0.2,
+			TickInterval = 0.1,
 		},
 		Attack = {
 			Id = "DeafeningCry",
@@ -144,9 +146,10 @@ local SirenHeadConfig = {
 			Stun = 0,
 			Knockback = 0,
 			Parryable = false,
-			Radius = 20, -- studs, from the middle of the body, all the way round
-			-- x speed, seconds. Survivors only get the sound wave on their screen.
-			Slow = { Multiplier = 0.5, Duration = 3, ImmuneRoles = { Survivor = true } },
+			-- Studs from the middle of the body, all the way round. x HitboxScale
+			-- this is 36.
+			Radius = 30,
+			Slow = { Multiplier = 0.5, Duration = 3 }, -- x speed, seconds
 		},
 		Distortion = { Intensity = 1 },
 	},

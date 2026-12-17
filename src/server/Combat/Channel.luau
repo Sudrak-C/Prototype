@@ -1,9 +1,14 @@
 --!strict
 -- A cast (Combat/Cast) that keeps going: from its HitTime until it ends,
--- everyone in reach is checked every TickInterval and hit once each, also if
--- they walk in later. Dying or being stunned (so also being parried) stops it.
--- Clients draw it (client/SoundVfx): the Effects remote tells them when it
--- starts and stops, and the attribute "ChannelLook" which way it goes.
+-- everyone in reach is checked every TickInterval. The ones it can hit
+-- (Targets.canHit) are hit once each, also if they walk in later; the others
+-- only get the effect on their screen. Dying or being stunned (so also being
+-- parried) stops it.
+-- Clients draw it (client/SoundVfx). The Effects remote tells everyone,
+-- the caster too:
+--   "Start", id, caster, attack.Id, seconds
+--   "Stop", id, interrupted (false = it ended by itself)
+-- and the caster's attribute "ChannelLook" says which way it goes.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -20,6 +25,12 @@ local Channel = {}
 
 local lastId = 0
 
+-- A number no other effect has.
+function Channel.newId(): number
+	lastId += 1
+	return lastId
+end
+
 -- `attack` is an AttackDef with a Cone, or an AreaDef.
 function Channel.start(
 	caster: Model,
@@ -30,8 +41,7 @@ function Channel.start(
 	distortion: Types.DistortionDef?,
 	aim: Types.AimState?
 )
-	lastId += 1
-	local id = lastId
+	local id = Channel.newId()
 	local effects = ReplicatedStorage.Remotes.Effects :: RemoteEvent
 	local running = false
 	local hits: { [Humanoid]: boolean } = {}
@@ -58,7 +68,9 @@ function Channel.start(
 		end
 
 		for _, target in found do
-			if hits[target] then
+			-- By role: Siren Head only ever hurts, pushes or slows the Hunter and
+			-- the dummy.
+			if hits[target] or not Targets.canHit(caster, target.Parent :: Model) then
 				continue
 			end
 			if count >= (attack.MaxTargets or math.huge) or Status.isStunned(caster) then
@@ -83,17 +95,18 @@ function Channel.start(
 		running = true
 		look()
 		local hitAt = AnimationTiming.at(spec, spec.Marker, spec.HitTime)
-		effects:FireAllClients(id, caster, attack.Id, AnimationTiming.length(spec) * spec.RecoverTime - hitAt)
+		local seconds = AnimationTiming.length(spec) * spec.RecoverTime - hitAt
+		effects:FireAllClients("Start", id, caster, attack.Id, seconds)
 		while running do
 			check()
 			task.wait(spec.TickInterval)
 		end
-	end, function()
+	end, function(interrupted)
 		if not running then
 			return -- stopped before it made a sound
 		end
 		running = false
-		effects:FireAllClients(id)
+		effects:FireAllClients("Stop", id, interrupted)
 		SoundWave.clear(id)
 		caster:SetAttribute("ChannelLook", nil)
 	end)
