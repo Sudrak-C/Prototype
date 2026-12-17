@@ -9,19 +9,24 @@
 -- pop. Roblox only draws such glass with a Highlight in it, even one that's turned
 -- off. It's a side effect of the engine rather than a real feature, so if the
 -- bubbles are ever gone, look there first.
--- Numbers are in shared/VfxConfig.Bubbles.
+-- The middle goes on the floor: the floor is solid, so every bubble bends its own
+-- ring of it, which shows better than a bubble against the sky.
+-- Numbers are in shared/VfxConfig.Glass.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-local Settings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxConfig")).Bubbles
+local Settings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxConfig")).Glass
 local VfxPool = require(script.Parent.VfxPool)
+
+-- The tutorial's own look is in VfxConfig.BubbleTest; everything else uses Glass.
+export type Look = { Tint: Color3, PushBack: number, PushPerStud: number }
 
 type Bubble = {
 	part: Part,
-	from: Vector3,
-	to: Vector3,
+	at: Vector3,
+	look: Look,
 	size: number, -- studs across at the end
 	transparency: number, -- at the start; above 1
 	startedAt: number,
@@ -42,14 +47,14 @@ end
 local function place(bubble: Bubble, t: number)
 	local grown = TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 	local size = lerp(Settings.StartSize, bubble.size, grown)
-	local position = bubble.from:Lerp(bubble.to, grown)
+	local position = bubble.at
 	-- Glass hides see-through things behind it, also other glass. So it's moved away
 	-- from the camera, and further the bigger it is: rings show on top of it, and
 	-- new small bubbles on top of old big ones.
 	local camera = workspace.CurrentCamera
 	local away = if camera then (position - camera.CFrame.Position) * FLAT else Vector3.zero
 	if away.Magnitude > 0.01 then
-		position += away.Unit * (Settings.PushBack + size * Settings.PushPerStud)
+		position += away.Unit * (bubble.look.PushBack + size * bubble.look.PushPerStud)
 	end
 	bubble.part.Size = Vector3.one * size
 	bubble.part.CFrame = CFrame.new(position)
@@ -75,19 +80,20 @@ local function step()
 	end
 end
 
--- Grows from nothing at `from` to `size` studs across at `to`, bending as hard as
+-- Grows from nothing to `size` studs across around `at`, bending as hard as
 -- `transparency` (above 1) says and then less and less. Every one gets a new part
 -- and nothing carries over, so they're all the same. Left out without a word when
 -- there are too many already.
-function DistortionBubble.create(from: Vector3, to: Vector3, size: number, life: number, transparency: number)
-	if not Settings.Enabled or #live >= Settings.MaxBubbles then
+function DistortionBubble.create(at: Vector3, size: number, life: number, transparency: number, look: Look?)
+	if #live >= Settings.MaxBubbles then
 		return
 	end
+	local style: Look = look or Settings
 	local part = VfxPool.makePart()
 	part.Name = "Bubble"
 	part.Shape = Enum.PartType.Ball
 	part.Material = Enum.Material.Glass
-	part.Color = Settings.Tint
+	part.Color = style.Tint
 	part.Reflectance = 0
 	part.CastShadow = false
 	local highlight = Instance.new("Highlight") -- see the top of this file
@@ -96,8 +102,8 @@ function DistortionBubble.create(from: Vector3, to: Vector3, size: number, life:
 
 	local bubble: Bubble = {
 		part = part,
-		from = from,
-		to = to,
+		at = at,
+		look = style,
 		size = size,
 		transparency = transparency,
 		startedAt = os.clock(),

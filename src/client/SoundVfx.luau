@@ -57,6 +57,7 @@ type Session = {
 	position: number, -- where the clip was last frame
 	nextPulse: number,
 	nextBubble: number,
+	bubbles: number, -- how many have been
 	beats: number, -- how many have been
 	nextAt: { [any]: number }, -- of each Stream layer
 	isRunning: boolean,
@@ -338,19 +339,26 @@ function KINDS.Smoke(session, layer)
 	end
 end
 
--- One more of the attack's bubbles.
+-- One more of the attack's bubbles, with its middle on the floor: at the next of its
+-- Spots down the cone, or at the feet.
 local function blowBubble(session: Session)
-	local bubble = session.settings.Bubble
-	local from: Vector3, to: Vector3
-	if bubble.Reach then
-		local origin = originOf(session)
-		from = origin.Position
-		to = from:Lerp(endOf(session, origin), bubble.Reach)
-	else
-		from = feetOf(session) - Vector3.new(0, bubble.Depth, 0)
-		to = from
+	if not VFX.Glass.Enabled then
+		return
 	end
-	DistortionBubble.create(from, to, session.width * bubble.EndScale, bubble.Time, bubble.StartTransparency)
+	local bubble = session.settings.Bubble
+	local at: Vector3?, width = nil, session.width
+	if bubble.Spots then
+		local distance = bubble.Spots[session.bubbles % #bubble.Spots + 1] * session.reach
+		at = floorUnder(session, session.root.Position + session.look * distance)
+		-- The biggest circle there that stays inside the cone.
+		width = 2 * distance * math.sin(math.rad(math.min(session.angle, 180) / 2))
+	else
+		at = feetOf(session)
+	end
+	session.bubbles += 1
+	if at then
+		DistortionBubble.create(at, width * bubble.EndScale, bubble.Time, bubble.StartTransparency)
+	end
 end
 
 local function play(session: Session, layer: any)
@@ -555,6 +563,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		position = 0,
 		nextPulse = now + settings.PulseInterval,
 		nextBubble = now + settings.Bubble.Interval,
+		bubbles = 0,
 		beats = 0,
 		nextAt = {},
 		isRunning = true,
@@ -591,7 +600,7 @@ function SoundVfx.init()
 	VfxPool.init()
 	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Effects") :: RemoteEvent
 	-- What these are is explained in server/Combat/Channel. The last one is only
-	-- sent by /vfxtest.
+	-- sent by /vfxtest; /bubbletest's own message is for client/BubbleTest.
 	remote.OnClientEvent:Connect(function(action: string, id: number, ...: any)
 		if action == "Start" then
 			start(id, ...)

@@ -43,7 +43,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 
 ### How they look
 
-Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Bubbles.MaxBubbles`), the camera shake, and one group per attack. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
+Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the limits (`MaxPlanes`, `Glass.MaxBubbles`), the camera shake, and one group per attack. Waves reach exactly as far as the attack in `SirenHeadConfig.luau`, so you never set their range.
 
 - An attack is a list of layers in four sets: `Release` (key press), `Stream` (all the time), `Pulse` (every `PulseInterval`) and `Beat`. Nothing new appears once the clip starts to blend out or is interrupted. One line is one layer, so you can add, copy or delete lines without touching code. The top of the file explains every field.
 - `/vfxtest` (developers) puts a Siren Head in front of you that repeats both attacks without damage. Run it again to stop. `VfxConfig.Test` sets where it stands and whether you feel the camera shake as if it were yours.
@@ -54,7 +54,8 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
 - The steady rings are in `Pulse`. Their `Delay`s spread them evenly over one `PulseInterval`, so change both together.
 - Every ring fades in and out over `FadeIn` and `FadeOut` (shares of its life). `FadeFrom` is its transparency at its clearest.
-- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and one every `Interval`, all the same. `StartTransparency` is how strong they bend and has to be above 1; further above 1 also makes them shinier. `VfxConfig.Bubbles` has the rest. They only show on high graphics quality and never on phones. Turn them off with `Bubbles.Enabled = false`.
+- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and one every `Interval`. Their middle is on the floor, so each bends its own ring of it: at the feet, or at each of the `Spots` down the cone in turn. `StartTransparency` is how strong they bend and has to be above 1; further above 1 also makes them shinier. `VfxConfig.Glass` has the rest. They only show on high graphics quality and never on phones. Turn them off with `Glass.Enabled = false`.
+- `/bubbletest` (developers) shows only those bubbles on the floor in front of you, as in the tutorial they come from; `/bubbletest 36` the big ones, and `/bubbletest 36 push` drawn in the order the attacks use. Run it without anything after it to stop.
 - The bubbles (`client/DistortionBubble.luau`) use a side effect of Roblox's Glass that isn't an official feature. An update broke it for a few days in November 2026. Everything else still shows without it.
 
 ## Custom bodies
