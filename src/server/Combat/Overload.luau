@@ -63,7 +63,7 @@ local function activate(model: Model)
 end
 
 -- Record CC that was just applied to model.
-function Overload.addCC(model: Model, stunSeconds: number, knockedBack: boolean)
+function Overload.addCC(model: Model, stunSeconds: number, knockedBack: boolean, slowed: boolean)
 	if model:GetAttribute("OverloadEnabled") ~= true then
 		return
 	end
@@ -71,7 +71,9 @@ function Overload.addCC(model: Model, stunSeconds: number, knockedBack: boolean)
 		return
 	end
 
-	local fill = stunSeconds * Config.StunFillPerSecond + (if knockedBack then Config.KnockbackFill else 0)
+	local fill = stunSeconds * Config.StunFillPerSecond
+		+ (if knockedBack then Config.KnockbackFill else 0)
+		+ (if slowed then Config.SlowFill else 0)
 	local meter = math.min(Config.MaxMeter, ((model:GetAttribute("OverloadMeter") :: number?) or 0) + fill)
 	model:SetAttribute("OverloadMeter", meter)
 

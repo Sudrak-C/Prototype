@@ -56,7 +56,7 @@ function LocalState.blockedBy(): string?
 	elseif char:GetAttribute("Stunned") == true then
 		return "stunned"
 	elseif char:GetAttribute("Busy") == true then
-		return "in the middle of a grab"
+		return "in the middle of a grab or cast"
 	elseif char:GetAttribute("AnimationsReady") ~= true or not AnimationPreload.isReady() then
 		return "animations are still loading"
 	end

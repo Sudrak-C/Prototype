@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Parry
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
 local Animations = require(script.Parent.Animations)
+local SoundFx = require(script.Parent.SoundFx)
 local Status = require(script.Parent.Status)
 
 local Parry = {}
@@ -39,6 +40,7 @@ local function onRequest(player: Player)
 			fadeOut = clip.ParryFadeOut,
 			startOffset = clip.ParryStartOffset,
 		})
+		SoundFx.play(char:FindFirstChild("HumanoidRootPart"), clip.SoundId)
 	end
 	if player:GetAttribute("NoCooldowns") ~= true then -- /nocooldowns
 		player:SetAttribute("CD_F", now + Config.Cooldown)

@@ -90,6 +90,7 @@ local CombatConfig = {
 		MaxMeter = 100,
 		StunFillPerSecond = 25, -- meter gained per second of stun received
 		KnockbackFill = 15, -- meter gained per knockback received
+		SlowFill = 10, -- meter gained per slow received
 		Duration = 15,
 		RecoveryTime = 4,
 	},

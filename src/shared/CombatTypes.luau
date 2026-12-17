@@ -5,6 +5,7 @@
 --   HitTime is a fraction of the clip; a marker with that name wins over it.
 export type ClipDef = {
 	Animation: string,
+	SoundId: string?, -- played with it; "" = none. Grabs and Overload don't use it.
 	PlaybackSpeed: number,
 	FallbackLength: number, -- seconds, if the clip can't be read
 }
@@ -35,16 +36,49 @@ export type AimDef = {
 -- One attack's aim: the camera's flat direction, and who that picked.
 export type AimState = { look: Vector3, config: AimDef, target: Model? }
 
+-- Slows the target to Multiplier of its speed for Duration seconds.
+export type SlowDef = { Multiplier: number, Duration: number }
+
 export type AttackDef = {
 	Id: string,
 	Damage: number,
 	Stun: number?, -- seconds
 	Knockback: number?, -- studs/second away from the attacker
+	Slow: SlowDef?,
 	Parryable: boolean?, -- default true
 	Range: number, -- max root-to-root distance (server check)
 	MaxTargets: number?, -- default 1
 	Hitbox: HitboxDef,
 	Cone: ConeDef?, -- hits this too, and the server tests both itself
+}
+
+-- An attack that hits everyone around the attacker (server/Combat/AreaAttack).
+export type AreaDef = {
+	Id: string,
+	Damage: number,
+	Stun: number?,
+	Knockback: number?,
+	Slow: SlowDef?,
+	Parryable: boolean?, -- default true
+	Radius: number, -- studs
+}
+
+-- An ability's wind-up (server/Combat/Cast). Times are fractions of the clip.
+export type CastDef = ClipDef & {
+	HitTime: number,
+	Marker: string,
+	RecoverTime: number, -- can act again, and the clip blends out
+	EndFade: number, -- seconds that takes
+	MoveMultiplier: number, -- x speed until then
+}
+
+-- The sound wave a sound ability shows its victims (shared/SoundWaveConfig).
+export type DistortionDef = { Duration: number, Intensity: number, Radius: number }
+
+-- Played when the character dies (server/Combat/Death).
+export type DeathClip = ClipDef & {
+	HoldMargin: number, -- seconds before the end it freezes
+	MaxDrop: number, -- studs it can fall to the floor
 }
 
 -- Where a grabbed character is held.
@@ -132,6 +166,9 @@ export type ServerContext = {
 	openAttack: (attack: AttackDef) -> (), -- accept hits from the client hitbox
 	addBuff: (id: string, mods: BuffMods, duration: number) -> (),
 	grab: (grab: GrabDef) -> (),
+	-- Plays a wind-up and calls onHit partway through, unless it's interrupted.
+	cast: (cast: CastDef, onHit: () -> ()) -> (),
+	hitArea: (attack: AreaDef) -> (), -- hits everyone around, right now
 }
 
 -- Passed to OnOverload (server).
@@ -159,6 +196,8 @@ export type AbilityDef = {
 	Name: string,
 	Cooldown: number,
 	Aim: AimDef?, -- aim assist for its attack (openAttack, startHitbox, grab, leap)
+	Sound: boolean?, -- a sound attack: its cast shows Distortion to everyone it reaches
+	Distortion: DistortionDef?,
 	Client: ((ctx: ClientContext) -> ())?,
 	Server: ((ctx: ServerContext) -> ())?,
 }
@@ -185,7 +224,8 @@ export type CharacterDef = {
 	Combo: ComboDef?, -- nil = the shared combo in CombatConfig.M1
 	OnOverload: ((ctx: OverloadContext) -> ())?, -- runs when it enters Overload
 	ParryAnimation: ParryClip?, -- nil = no animation
-	Preload: { string }?, -- every attack, parry and Overload animation it uses
+	DeathAnimation: DeathClip?, -- only with a Rig; nil = no animation
+	Preload: { string }?, -- every attack, parry, death and Overload animation it uses
 	Rig: RigDef?, -- nil = the player's own avatar
 	LockOffsetScale: number?, -- x CameraConfig.Lock's shoulder offset; default 1
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).

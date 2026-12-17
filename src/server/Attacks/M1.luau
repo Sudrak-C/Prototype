@@ -17,6 +17,7 @@ local AimCheck = require(script.Parent.Parent.Combat.AimCheck)
 local AreaAttack = require(script.Parent.Parent.Combat.AreaAttack)
 local HitboxDebug = require(script.Parent.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Parent.Combat.Melee)
+local SoundFx = require(script.Parent.Parent.Combat.SoundFx)
 local Status = require(script.Parent.Parent.Combat.Status)
 
 local M1 = {}
@@ -55,6 +56,7 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 		FallbackLength = source.FallbackLength,
 	}
 	Animations.play(humanoid, clip.Animation, clip.PlaybackSpeed)
+	SoundFx.play(char:FindFirstChild("HumanoidRootPart"), source.SoundId)
 	local length = AnimationTiming.length(clip)
 	local delay = AnimationTiming.at(clip, source.Marker, source.HitTime)
 	-- Never before this hit has landed.
@@ -113,8 +115,14 @@ local function onRequest(player: Player, seq: any, look: any)
 	local combo = Registry.get(player:GetAttribute("Character")).Combo
 	local hitCount = if combo then #combo.Hits else #Config.Hits
 	if now > state.expiresAt or state.step >= hitCount then
+		local last = combo and combo.Hits[state.step]
+		if last and not last.Animation and now <= state.expiresAt then
+			-- The combo ended on a hand and goes straight on: use the other one.
+			state.hand = (state.hand + state.step) % 2
+		else
+			state.hand = math.random(0, 1)
+		end
 		state.step = 0
-		state.hand = math.random(0, 1)
 	end
 	state.step += 1
 

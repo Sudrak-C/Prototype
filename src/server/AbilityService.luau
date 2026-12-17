@@ -8,10 +8,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Abilities
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local AimCheck = require(script.Parent.Combat.AimCheck)
+local AreaAttack = require(script.Parent.Combat.AreaAttack)
 local Buffs = require(script.Parent.Combat.Buffs)
+local Cast = require(script.Parent.Combat.Cast)
 local Grab = require(script.Parent.Combat.Grab)
 local HitboxDebug = require(script.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Combat.Melee)
+local SoundWave = require(script.Parent.Combat.SoundWave)
 local Status = require(script.Parent.Combat.Status)
 local CharacterService = require(script.Parent.CharacterService)
 
@@ -41,7 +44,7 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 		return
 	end
 	if not Status.canAct(char) then
-		HitboxDebug.log(`[{ability.Name}] server refused {player.Name}: stunned, grabbing or still loading`)
+		HitboxDebug.log(`[{ability.Name}] server refused {player.Name}: stunned, busy or still loading`)
 		return
 	end
 
@@ -72,6 +75,15 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 		end,
 		grab = function(grab)
 			Grab.start(char, grab, aim)
+		end,
+		cast = function(cast, onHit)
+			Cast.start(char, humanoid, root, cast, function()
+				SoundWave.emit(char, root, key, ability, aim)
+				onHit()
+			end)
+		end,
+		hitArea = function(attack)
+			AreaAttack.schedule(char, attack, 0)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

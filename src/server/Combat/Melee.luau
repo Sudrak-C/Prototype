@@ -27,6 +27,7 @@ type Window = {
 	hits: { [Model]: boolean },
 	count: number,
 	note: string, -- why it missed, for /hitboxes
+	isCast: boolean, -- it's what the attacker is busy with (Cast)
 }
 
 local Melee = {}
@@ -56,6 +57,7 @@ local function land(char: Model, window: Window, target: Model, humanoid: Humano
 		amount = attack.Damage,
 		stun = attack.Stun,
 		knockback = attack.Knockback,
+		slow = attack.Slow,
 		parryable = attack.Parryable ~= false,
 		source = attack.Id,
 	})
@@ -66,8 +68,9 @@ end
 local function scan(char: Model, window: Window): boolean
 	local attack = window.attack
 	local _, root = aliveParts(char)
-	if not root or not char:IsDescendantOf(workspace) or Status.isStunned(char) or Status.isBusy(char) then
-		window.note = "the attacker died, was stunned or started a grab"
+	local busy = Status.isBusy(char) and not window.isCast
+	if not root or not char:IsDescendantOf(workspace) or Status.isStunned(char) or busy then
+		window.note = "the attacker died, was stunned or became busy"
 		return false
 	end
 	local frame = Targets.hitFrame(char, root, window.aim)
@@ -121,14 +124,28 @@ function Melee.open(player: Player, seq: number, attack: Types.AttackDef, delay:
 		list = {}
 		windows[player] = list
 	end
-	local window: Window =
-		{ attack = attack, aim = aim, openedAt = now() + opensIn, hits = {}, count = 0, note = "" }
+	local char = player.Character
+	local window: Window = {
+		attack = attack,
+		aim = aim,
+		openedAt = now() + opensIn,
+		hits = {},
+		count = 0,
+		note = "",
+		isCast = char ~= nil and Status.isBusy(char),
+	}
 	list[seq] = window
 
-	local char = player.Character
 	if char then
 		task.delay(opensIn, function()
 			local startedAt = os.clock()
+			local root = char:FindFirstChild("HumanoidRootPart")
+			if window.isCast and attack.Cone and root and root:IsA("BasePart") then
+				-- The client doesn't run casts, so it doesn't draw them either.
+				local frame = Targets.hitFrame(char, root, aim)
+				HitboxDebug.show(HitShape.box(frame, attack.Hitbox), attack.Hitbox.Size)
+				HitboxDebug.showCone(frame, attack.Cone)
+			end
 			if not scan(char, window) then
 				return
 			end
