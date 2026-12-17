@@ -10,42 +10,48 @@
 --
 -- Each attack is a pile of layers, in sets:
 --   Release  once, on the key press
---   Stream   each layer again and again, every Interval
+--   Stream   each layer again and again, steadily, every Interval
 --   Pulse    all of them together, every PulseInterval
 --   Beat     once at each of the Beats (shares of the attack's time)
 --   End      once when it ends by itself (not when it's interrupted)
 --
 -- A layer's Kind says where it goes:
 --   Fly     upright, from the origin to the end of the cone
---   Streak  a line along the side of the cone, flying outwards
 --   Skid    flat on the floor, sliding down the cone
 --   Ground  flat on the floor around the feet, growing
+--   Dome    glass balls under the feet, so only their top shows
 --   Orbit   tilted, growing around the origin while it goes round it
 --   Face    at the origin, always facing the camera
 --   Smoke   puffs from one of the attack's smoke sources
 --
 -- Fields of every layer except Smoke:
 --   Textures   names from Textures below; one is picked at random each time
---   Glass      "Disc" or "Ball" instead of Textures: bends what's behind it
 --   Count      how many at once (default 1)
 --   Delay      seconds to wait first (Release, Pulse, Beat and End)
 --   Interval   seconds between two (Stream)
+--   Uneven     0 to 1: how much the Interval may differ (Stream, default 0)
 --   Time       how long one lives
 --   StartSize  size when it appears
 --   EndSize    size at the end, or...
 --   EndScale   ...a share of the attack's real width
 --   Ease       1 = grows evenly, higher = explodes first and then slows down
---   FadeFrom   transparency when it appears. It always ends at 1.
---   Hold       share of its life before it starts to fade
+--   FadeFrom   transparency at its clearest. It starts and ends at 1.
+--   FadeIn, FadeOut  shares of its life; only to differ from the ones below
 --   Spin       degrees per second, in a random direction
 --   Vary       0 to 1: random difference in size (only smaller) and time
 -- Only some kinds:
 --   Fly     Wobble (degrees it may tilt), Jitter (studs it may be off to the
 --           side), Reach (share of the cone it flies, default 1)
---   Streak  From, To (shares of the cone)
 --   Skid    Reach
+--   Dome    Depth (studs its middle is under the floor)
 --   Orbit   MinTilt, MaxTilt, Orbit (degrees per second around the origin)
 --   Face    Height (studs above the origin)
+-- Glass = "Disc" or "Ball" instead of Textures makes a layer bend what's behind
+-- it: a few shells around each other, set in Glass below. It uses StartSize and
+-- EndSize or EndScale (of the biggest shell) and the fields of its Kind. These
+-- are only needed to differ from Glass: Time (= GlassLife), ShellCount,
+-- ShellSizeStep, ShellDelay, ShellTransparency, Thickness and, in a Stream,
+-- Interval or Overlap.
 -- Smoke:
 --   Source  name in the attack's Smoke table
 --   Count   puffs from each of its spots
@@ -73,6 +79,7 @@ local VFX = {
 		-- Crescents
 		circle_7 = { Id = "rbxassetid://93662469130308", Fill = 0.94 },
 		circle_8 = { Id = "rbxassetid://124144428451593", Fill = 0.94 },
+		-- A line. Not used by any layer.
 		slash_3 = { Id = "rbxassetid://137181534675052", Fill = 0.73 },
 		-- Soft ball. Not used by any layer: it looks like a little sun.
 		circle_5 = { Id = "rbxassetid://97210179990300", Fill = 0.47 },
@@ -99,19 +106,36 @@ local VFX = {
 	-- faded one makes room.
 	MaxPlanes = 70,
 	PlaneThickness = 0.05, -- studs
-	FadePower = 1.6, -- 1 = fades evenly, 2 = stays clear longer and fades late
+	-- Shares of its life every ring takes to appear and to fade away, gently.
+	FadeIn = 0.15,
+	FadeOut = 0.5,
 	GroundSearch = 60, -- studs below the body to look for the floor
 	GroundGap = 0.35, -- studs flat rings float above the floor
 	TurnSpeed = 15, -- how fast the waves follow when the blast turns
 
-	-- Invisible except that it bends what's behind it. Only on high graphics
-	-- quality and never on phones.
+	-- Shockwaves of glass: nearly invisible shells around each other that bend
+	-- what's behind them. Only on high graphics quality and never on phones.
 	Glass = {
 		Enabled = true,
-		MaxGlass = 8,
-		-- Studs it's moved away from the camera, sideways. Glass hides see-through
-		-- things behind it; this puts it behind the rings instead.
-		PushBack = 2,
+		MaxGlass = 24, -- shells alive at once; more are left out
+		ShellCount = 4, -- in one shockwave
+		ShellSizeStep = 1.15, -- each is this much bigger than the one inside it
+		ShellDelay = 0.05, -- seconds each starts after the one inside it
+		ShellTransparency = 0.94, -- at its clearest. Lower = bends and shows more.
+		GlassLife = 1.05, -- seconds one shell lives
+		Overlap = 3, -- shockwaves alive at once: a new one every GlassLife / Overlap
+		-- Shares of its life, like FadeIn and FadeOut above.
+		FadeIn = 0.25,
+		FadeOut = 0.4,
+		-- Studs, of a disc. It gets this thin while it fades out; a ball can't, so
+		-- that one only fades.
+		Thickness = 1.2,
+		EndThickness = 0.05,
+		-- Glass hides see-through things behind it, also other glass. So it's moved
+		-- away from the camera, sideways, to be behind the rings...
+		PushBack = 2, -- studs
+		ShellGap = 0.3, -- ...and each bigger shell this much further
+		GroundGap = 0.1, -- studs flat glass floats above the floor, below the rings
 	},
 
 	-- Camera shake. An amount of 1 moves and turns the camera by Move and Turn.
@@ -195,70 +219,60 @@ local VFX = {
 		},
 		EndHeight = 5, -- studs above the middle of the body where the waves end up
 		ShakeScale = 1,
-		PulseInterval = 0.3,
+		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
 		Beats = { 0.21 }, -- both arms are thrust out here
 
 		Release = {
 			-- The burst out of the siren.
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.38, StartSize = 3, EndSize = 30, Ease = 3, FadeFrom = 0, Hold = 0.2, Spin = 60 },
-			{ Kind = "Face", Textures = { "circle_8" }, Count = 3, Time = 0.45, StartSize = 4, EndSize = 24, Ease = 3, FadeFrom = 0, Hold = 0.2, Spin = 420, Vary = 0.35 },
-			{ Kind = "Face", Textures = { "light_1" }, Time = 0.16, StartSize = 5, EndSize = 13, Ease = 2, FadeFrom = 0.25, Spin = 90 },
-			-- A wall of rings down the cone.
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.42, StartSize = 5, EndScale = 1, Ease = 2.4, FadeFrom = 0, Hold = 0.35, Spin = 60 },
-			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.05, Time = 0.46, StartSize = 4, EndScale = 0.92, Ease = 2.2, FadeFrom = 0, Hold = 0.3, Spin = 90 },
-			{ Kind = "Fly", Textures = { "light_3" }, Delay = 0.03, Time = 0.7, StartSize = 4, EndScale = 0.95, Ease = 2.8, FadeFrom = 0.1, Hold = 0.3, Spin = 50 },
+			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.5, StartSize = 3, EndSize = 30, Ease = 3, FadeFrom = 0.25, Spin = 20 },
+			{ Kind = "Face", Textures = { "light_1" }, Time = 0.3, StartSize = 5, EndSize = 13, Ease = 2, FadeFrom = 0.45, FadeIn = 0.3, Spin = 20 },
+			-- Three rings down the cone, evenly after each other.
+			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 2.2, FadeFrom = 0.25, Spin = 20 },
+			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.08, Time = 0.65, StartSize = 4, EndScale = 1, Ease = 2.2, FadeFrom = 0.35, Spin = 20 },
+			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.16, Time = 0.75, StartSize = 4, EndScale = 0.95, Ease = 2.2, FadeFrom = 0.5, Spin = 15 },
 			-- The shockwave on the floor.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.5, StartSize = 4, EndSize = 34, Ease = 2.6, FadeFrom = 0, Hold = 0.25, Spin = 60 },
-			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.06, Time = 0.8, StartSize = 4, EndSize = 26, Ease = 2.6, FadeFrom = 0.1, Hold = 0.2, Spin = 40 },
-			{ Kind = "Skid", Textures = { "circle_3" }, Time = 0.5, StartSize = 6, EndScale = 0.75, Reach = 0.6, Ease = 2.2, FadeFrom = 0, Hold = 0.3, Spin = 40 },
-			{ Kind = "Smoke", Source = "Feet", Count = 4 },
-			{ Kind = "Smoke", Source = "Trench", Count = 4, Sweep = 0.28 },
-			{ Kind = "Smoke", Source = "Mouth", Count = 10 },
-			{ Kind = "Face", Glass = "Ball", Time = 0.35, StartSize = 3, EndSize = 26, Ease = 2.5, FadeFrom = 0.75 },
-			{ Kind = "Fly", Glass = "Disc", Thickness = 1.5, Time = 0.4, StartSize = 5, EndScale = 0.9, Ease = 2.2, FadeFrom = 0.75 },
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.6, StartSize = 4, EndSize = 34, Ease = 2.4, FadeFrom = 0.25, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.7, StartSize = 4, EndSize = 26, Ease = 2.4, FadeFrom = 0.5, Spin = 20 },
+			{ Kind = "Skid", Textures = { "circle_2" }, Time = 0.6, StartSize = 6, EndScale = 0.75, Reach = 0.6, Ease = 2, FadeFrom = 0.5, Spin = 20 },
+			{ Kind = "Smoke", Source = "Feet", Count = 2 },
+			{ Kind = "Smoke", Source = "Trench", Count = 2, Sweep = 0.28 },
+			{ Kind = "Fly", Glass = "Disc", ShellCount = 5, Time = 1.2, StartSize = 5, EndScale = 0.9 },
 		} :: { any },
 		Stream = {
-			-- The tunnel: the dense main rings...
-			{ Kind = "Fly", Interval = 0.06, Textures = { "circle_2", "circle_3", "circle_2" }, Time = 0.5, StartSize = 2.5, EndScale = 1, Ease = 1.1, FadeFrom = 0, Hold = 0.3, Spin = 90, Wobble = 7, Jitter = 0.5, Vary = 0.16 },
-			-- ...thin ones that overtake them...
-			{ Kind = "Fly", Interval = 0.13, Textures = { "circle_2" }, Time = 0.28, StartSize = 1.5, EndScale = 0.62, Ease = 1, FadeFrom = 0.05, Hold = 0.4, Spin = 140, Wobble = 10, Jitter = 0.8, Vary = 0.25 },
-			-- ...slow thick ones that stay behind...
-			{ Kind = "Fly", Interval = 0.2, Textures = { "light_2", "light_3" }, Time = 0.85, StartSize = 4, EndScale = 0.95, Ease = 1.35, FadeFrom = 0.15, Hold = 0.25, Spin = 45, Wobble = 12, Jitter = 1, Vary = 0.2 },
-			-- ...and a faint haze of air between them.
-			{ Kind = "Fly", Interval = 0.17, Textures = { "circle_1", "circle_4" }, Time = 0.6, StartSize = 4, EndScale = 1, Ease = 1.2, FadeFrom = 0, Hold = 0.35, Spin = 60, Wobble = 5, Vary = 0.2 },
-			-- Crescents whirling round the front.
-			{ Kind = "Fly", Interval = 0.12, Count = 2, Textures = { "circle_7", "circle_8", "circle_8" }, Time = 0.38, StartSize = 3.5, EndScale = 1, Ease = 1.1, FadeFrom = 0, Hold = 0.35, Spin = 480, Wobble = 14, Jitter = 0.6, Vary = 0.3 },
-			-- Speed lines along the side of the cone.
-			{ Kind = "Streak", Interval = 0.08, Textures = { "slash_3" }, Time = 0.28, StartSize = 6, EndSize = 20, Ease = 1.1, From = 0.12, To = 0.85, FadeFrom = 0.3, Hold = 0.3, Vary = 0.4 },
-			-- Rings tearing along the floor.
-			{ Kind = "Skid", Interval = 0.2, Textures = { "circle_3", "light_2" }, Time = 0.55, StartSize = 5, EndScale = 0.75, Reach = 0.6, Ease = 1.6, FadeFrom = 0.1, Hold = 0.25, Spin = 90, Vary = 0.25 },
-			-- Quick light at the siren.
-			{ Kind = "Face", Interval = 0.15, Textures = { "light_1", "light_2" }, Time = 0.16, StartSize = 3, EndSize = 8, Ease = 2, FadeFrom = 0.4, Spin = 120, Vary = 0.3 },
-			{ Kind = "Smoke", Interval = 0.09, Source = "Trench", Count = 1, Chance = 0.55 },
-			{ Kind = "Smoke", Interval = 0.1, Source = "Mouth", Count = 1 },
+			-- The main rings are in Pulse. Now and then a crescent.
+			{ Kind = "Fly", Interval = 0.7, Textures = { "circle_7", "circle_8" }, Time = 0.8, StartSize = 3.5, EndScale = 0.95, FadeFrom = 0.75, Spin = 25 },
+			-- Along the floor.
+			{ Kind = "Skid", Interval = 0.35, Textures = { "circle_2" }, Time = 0.8, StartSize = 5, EndScale = 0.75, Reach = 0.6, Ease = 1.3, FadeFrom = 0.65, Spin = 20 },
+			-- The siren itself, like a speaker.
+			{ Kind = "Face", Interval = 0.175, Textures = { "light_1", "light_2" }, Time = 0.3, StartSize = 3, EndSize = 8, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
+			{ Kind = "Smoke", Interval = 0.18, Uneven = 0.3, Source = "Trench", Count = 1, Chance = 0.55 },
+			-- The air bending, starting with every strong ring.
+			{ Kind = "Fly", Glass = "Disc", StartSize = 4, EndScale = 0.9 },
 		} :: { any },
 		Pulse = {
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.4, StartSize = 5, EndScale = 1, Ease = 1.4, FadeFrom = 0, Hold = 0.45, Spin = 70 },
-			{ Kind = "Fly", Textures = { "circle_8" }, Count = 2, Time = 0.34, StartSize = 5, EndScale = 1, Ease = 1.3, FadeFrom = 0, Hold = 0.45, Spin = 560, Vary = 0.15 },
-			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.24, StartSize = 3, EndSize = 14, Ease = 2.5, FadeFrom = 0.1, Hold = 0.15, Vary = 0.2 },
-			{ Kind = "Fly", Glass = "Disc", Thickness = 1.2, Time = 0.3, StartSize = 4, EndScale = 0.8, Ease = 1.4, FadeFrom = 0.8 },
-			{ Kind = "Smoke", Source = "Trench", Count = 1, Sweep = 0.2 },
+			-- The main rings, with a Delay that puts them evenly behind each other:
+			-- a strong one, a thin one halfway, and faint ones between those.
+			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.45, Spin = 20 },
+			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.175, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.5, Spin = 20 },
+			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.0875, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.72, Spin = 15 },
+			{ Kind = "Fly", Textures = { "circle_1", "circle_4" }, Delay = 0.2625, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.7, Spin = 15 },
+			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.4, StartSize = 3, EndSize = 14, Ease = 2, FadeFrom = 0.55, Spin = 20 },
+			{ Kind = "Smoke", Source = "Trench", Count = 1, Chance = 0.5, Sweep = 0.4 },
 		} :: { any },
 		Beat = {
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.34, StartSize = 3, EndSize = 26, Ease = 3, FadeFrom = 0, Hold = 0.2, Spin = 60 },
-			{ Kind = "Fly", Textures = { "circle_3" }, Count = 2, Time = 0.45, StartSize = 5, EndScale = 1, Ease = 2.2, FadeFrom = 0, Hold = 0.4, Spin = 80, Wobble = 8, Vary = 0.15 },
-			{ Kind = "Fly", Textures = { "light_3" }, Delay = 0.04, Time = 0.75, StartSize = 4, EndScale = 0.95, Ease = 2.6, FadeFrom = 0.1, Hold = 0.3, Spin = 40 },
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.5, StartSize = 4, EndSize = 30, Ease = 2.6, FadeFrom = 0, Hold = 0.2 },
-			{ Kind = "Smoke", Source = "Feet", Count = 3 },
-			{ Kind = "Smoke", Source = "Trench", Count = 3, Sweep = 0.25 },
-			{ Kind = "Face", Glass = "Ball", Time = 0.3, StartSize = 3, EndSize = 20, Ease = 2.5, FadeFrom = 0.78 },
+			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.45, StartSize = 3, EndSize = 26, Ease = 3, FadeFrom = 0.3, Spin = 20 },
+			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.3, Spin = 20 },
+			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.08, Time = 0.65, StartSize = 4, EndScale = 1, Ease = 2, FadeFrom = 0.4, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.6, StartSize = 4, EndSize = 30, Ease = 2.4, FadeFrom = 0.35, Spin = 20 },
+			{ Kind = "Smoke", Source = "Feet", Count = 2, Chance = 0.75 },
+			{ Kind = "Smoke", Source = "Trench", Count = 2, Chance = 0.75, Sweep = 0.25 },
 		} :: { any },
 		End = {
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.6, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0, Hold = 0.35, Spin = 50 },
-			{ Kind = "Fly", Textures = { "light_2", "light_3" }, Count = 2, Delay = 0.05, Time = 1.3, StartSize = 6, EndScale = 0.95, Ease = 3, FadeFrom = 0.25, Hold = 0.2, Spin = 25, Wobble = 12, Vary = 0.2 },
-			{ Kind = "Smoke", Source = "Trench", Count = 2, Sweep = 0.2 },
-			{ Kind = "Smoke", Source = "Haze", Count = 3, Sweep = 0.15 },
-			{ Kind = "Smoke", Source = "Mouth", Count = 5 },
+			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.9, StartSize = 6, EndScale = 1, Ease = 1.8, FadeFrom = 0.3, Spin = 20 },
+			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.1, Time = 1.2, StartSize = 5, EndScale = 0.95, Ease = 1.8, FadeFrom = 0.65, Spin = 15 },
+			{ Kind = "Smoke", Source = "Trench", Count = 1, Sweep = 0.2 },
+			{ Kind = "Smoke", Source = "Haze", Count = 1, Sweep = 0.15 },
+			{ Kind = "Fly", Glass = "Disc", Time = 1.2, StartSize = 5, EndScale = 0.9 },
 		} :: { any },
 
 		-- Where smoke comes out, and how it looks.
@@ -273,62 +287,49 @@ local VFX = {
 				Distances = { 0.12, 0.34, 0.58, 0.82 },
 				Sides = { -0.6, 0, 0.6 },
 				Splay = 40,
-				Height = 0.5, -- studs above the floor
+				Height = 0.4, -- studs above the floor
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(0.6, 1.2),
-				Speed = NumberRange.new(14, 30), -- studs/s
+				Speed = NumberRange.new(8, 18), -- studs/s
 				Drag = 3,
-				LiftAngle = 22, -- upwards
-				Spread = 24,
-				Rise = 4, -- studs/s² upwards
-				StartSize = 5,
-				EndSize = 16,
-				FadeFrom = 0.1,
-				RotSpeed = NumberRange.new(-60, 60),
+				LiftAngle = 6, -- upwards
+				Spread = 12,
+				Rise = 0.5, -- studs/s² upwards
+				StartSize = 3.5,
+				EndSize = 9,
+				FadeFrom = 0.55,
+				RotSpeed = NumberRange.new(-30, 30),
 			},
 			Feet = {
 				Points = 10,
 				Radius = 3,
-				Height = 0.5,
+				Height = 0.4,
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(0.6, 1.1),
-				Speed = NumberRange.new(22, 40),
+				Speed = NumberRange.new(14, 26),
 				Drag = 4,
-				LiftAngle = 12,
-				Spread = 18,
-				Rise = 3,
-				StartSize = 5,
-				EndSize = 14,
-				FadeFrom = 0.1,
-				RotSpeed = NumberRange.new(-70, 70),
-			},
-			Mouth = {
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(0.35, 0.6),
-				Speed = NumberRange.new(30, 55),
-				Drag = 2.5,
-				LiftAngle = 0,
-				Spread = 22,
-				Rise = 2,
-				StartSize = 2,
-				EndSize = 10,
-				FadeFrom = 0.35,
-				RotSpeed = NumberRange.new(-90, 90),
+				LiftAngle = 5,
+				Spread = 10,
+				Rise = 0.5,
+				StartSize = 3.5,
+				EndSize = 9,
+				FadeFrom = 0.55,
+				RotSpeed = NumberRange.new(-30, 30),
 			},
 			Haze = {
 				Distances = { 0.25, 0.55, 0.85 },
 				Sides = { -0.5, 0.5 },
-				Height = 3,
+				Height = 1,
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(1.8, 3),
-				Speed = NumberRange.new(2, 6),
+				Speed = NumberRange.new(2, 5),
 				Drag = 1,
-				LiftAngle = 15,
-				Spread = 40,
-				Rise = 0.8,
-				StartSize = 11,
-				EndSize = 24,
-				FadeFrom = 0.55,
+				LiftAngle = 5,
+				Spread = 15,
+				Rise = 0.2,
+				StartSize = 6,
+				EndSize = 13,
+				FadeFrom = 0.78,
 				RotSpeed = NumberRange.new(-15, 15),
 			},
 		},
@@ -344,114 +345,115 @@ local VFX = {
 		},
 		EndHeight = 0, -- not used: there's no cone
 		ShakeScale = 1.15,
-		PulseInterval = 0.4,
+		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
 		Beats = { 0.5 }, -- it bends down into the cry here
 
 		Release = {
-			-- Out across the floor, in three speeds.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.5, StartSize = 5, EndScale = 1, Ease = 2.2, FadeFrom = 0, Hold = 0.4, Spin = 40 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.06, Time = 0.65, StartSize = 5, EndScale = 0.95, Ease = 2.2, FadeFrom = 0, Hold = 0.35, Spin = 60 },
-			{ Kind = "Ground", Textures = { "light_3" }, Delay = 0.03, Time = 1, StartSize = 5, EndScale = 0.85, Ease = 2.6, FadeFrom = 0.1, Hold = 0.25, Spin = 30 },
-			-- The edge of the dome, and crescents thrown out with it.
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.45, StartSize = 5, EndScale = 0.9, Ease = 2.4, FadeFrom = 0, Hold = 0.25, Spin = 40 },
-			{ Kind = "Orbit", Textures = { "circle_3", "circle_2" }, Count = 3, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.4, MinTilt = 25, MaxTilt = 75, Orbit = 140, FadeFrom = 0, Hold = 0.3, Spin = 60, Vary = 0.25 },
-			{ Kind = "Orbit", Textures = { "circle_8" }, Count = 4, Time = 0.5, StartSize = 5, EndScale = 0.8, Ease = 2.4, MinTilt = 10, MaxTilt = 80, Orbit = 220, FadeFrom = 0, Hold = 0.3, Spin = 420, Vary = 0.4 },
-			{ Kind = "Face", Textures = { "light_1" }, Time = 0.18, StartSize = 6, EndSize = 17, Ease = 2, FadeFrom = 0.3, Spin = 90 },
-			{ Kind = "Smoke", Source = "Core", Count = 6 },
-			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.28 },
-			-- Two domes inside each other. Their middle is under the floor, so they
-			-- never hide the rings.
-			{ Kind = "Face", Glass = "Ball", Height = -11, Time = 0.55, StartSize = 8, EndScale = 1, Ease = 2, FadeFrom = 0.72 },
-			{ Kind = "Face", Glass = "Ball", Height = -11, Delay = 0.1, Time = 0.6, StartSize = 8, EndScale = 0.75, Ease = 2, FadeFrom = 0.75 },
+			-- Out across the floor, evenly after each other.
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.7, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.25, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.8, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.35, Spin = 20 },
+			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.2, Time = 1, StartSize = 5, EndScale = 0.95, Ease = 2, FadeFrom = 0.6, Spin = 15 },
+			-- The edge of the dome.
+			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.2, FadeFrom = 0.45, Spin = 20 },
+			{ Kind = "Orbit", Textures = { "circle_2" }, Count = 2, Time = 0.8, StartSize = 5, EndScale = 0.9, Ease = 2, MinTilt = 30, MaxTilt = 80, Orbit = 40, FadeFrom = 0.7, Spin = 20 },
+			{ Kind = "Face", Textures = { "light_1" }, Time = 0.3, StartSize = 6, EndSize = 17, Ease = 2, FadeFrom = 0.45, FadeIn = 0.3, Spin = 20 },
+			{ Kind = "Smoke", Source = "Core", Count = 3 },
+			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
+			-- The big one, which bends the floor in a ring where it goes in.
+			{ Kind = "Dome", Glass = "Ball", ShellCount = 5, Time = 1.2, Depth = 2, StartSize = 8, EndScale = 1 },
+			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, Time = 1.2, StartSize = 8, EndScale = 1 },
 		} :: { any },
 		Stream = {
-			-- Thin fast rings and slow thick ones on the floor, between the pulses.
-			{ Kind = "Ground", Interval = 0.19, Textures = { "circle_2" }, Time = 0.5, StartSize = 4, EndScale = 1, Ease = 1.3, FadeFrom = 0.05, Hold = 0.35, Spin = 90, Vary = 0.12 },
-			{ Kind = "Ground", Interval = 0.3, Textures = { "light_2", "light_3" }, Time = 1.05, StartSize = 5, EndScale = 0.85, Ease = 1.8, FadeFrom = 0.15, Hold = 0.3, Spin = 35, Vary = 0.2 },
-			-- The dome: tilted rings going round the body...
-			{ Kind = "Orbit", Interval = 0.15, Textures = { "circle_2", "circle_3", "light_2" }, Time = 0.85, StartSize = 5, EndScale = 0.85, Ease = 1.8, MinTilt = 30, MaxTilt = 85, Orbit = 110, FadeFrom = 0.08, Hold = 0.3, Spin = 70, Vary = 0.4 },
-			-- ...crescents whipping round it...
-			{ Kind = "Orbit", Interval = 0.1, Count = 1, Textures = { "circle_7", "circle_8", "circle_8" }, Time = 0.55, StartSize = 6, EndScale = 0.75, Ease = 1.6, MinTilt = 5, MaxTilt = 85, Orbit = 260, FadeFrom = 0, Hold = 0.35, Spin = 380, Vary = 0.55 },
+			-- The main rings are in Pulse. The dome: tilted rings, now and then a crescent...
+			{ Kind = "Orbit", Interval = 0.35, Textures = { "circle_2", "light_2" }, Time = 1.1, StartSize = 5, EndScale = 0.85, Ease = 1.2, MinTilt = 30, MaxTilt = 85, Orbit = 30, FadeFrom = 0.75, Spin = 20, Vary = 0.2 },
+			{ Kind = "Orbit", Interval = 0.5, Textures = { "circle_7", "circle_8" }, Time = 0.9, StartSize = 6, EndScale = 0.75, Ease = 1.2, MinTilt = 20, MaxTilt = 80, Orbit = 60, FadeFrom = 0.82, Spin = 25, Vary = 0.2 },
 			-- ...and its faint skin.
-			{ Kind = "Face", Interval = 0.24, Textures = { "circle_1", "circle_4" }, Time = 0.7, StartSize = 6, EndScale = 0.95, Ease = 1.6, FadeFrom = 0, Hold = 0.4, Spin = 40, Vary = 0.3 },
-			-- Quick light at the chest.
-			{ Kind = "Face", Interval = 0.17, Textures = { "light_1", "light_2" }, Time = 0.18, StartSize = 4, EndSize = 11, Ease = 2, FadeFrom = 0.45, Spin = 120, Vary = 0.3 },
-			{ Kind = "Smoke", Interval = 0.12, Source = "Core", Count = 1, Chance = 0.5 },
+			{ Kind = "Face", Interval = 0.35, Textures = { "circle_1", "circle_4" }, Time = 0.9, StartSize = 6, EndScale = 0.95, FadeFrom = 0.7, Spin = 15 },
+			-- The chest itself, like a speaker.
+			{ Kind = "Face", Interval = 0.175, Textures = { "light_1" }, Time = 0.3, StartSize = 4, EndSize = 11, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
+			{ Kind = "Smoke", Interval = 0.24, Uneven = 0.3, Source = "Core", Count = 1, Chance = 0.5 },
+			-- The air and the floor bending.
+			{ Kind = "Dome", Glass = "Ball", Depth = 2, StartSize = 8, EndScale = 1 },
+			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, StartSize = 8, EndScale = 1 },
 		} :: { any },
 		Pulse = {
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 1.7, FadeFrom = 0, Hold = 0.4, Spin = 50 },
-			{ Kind = "Ground", Textures = { "circle_8" }, Count = 2, Time = 0.5, StartSize = 6, EndScale = 0.95, Ease = 1.6, FadeFrom = 0, Hold = 0.35, Spin = 300, Vary = 0.2 },
-			{ Kind = "Face", Textures = { "circle_3", "circle_2" }, Time = 0.5, StartSize = 5, EndScale = 0.7, Ease = 2, FadeFrom = 0.1, Hold = 0.2, Spin = 50, Vary = 0.15 },
+			-- The main rings on the floor, with a Delay that puts them evenly behind
+			-- each other: a strong one, a thin one halfway, and a faint one between.
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.45, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.175, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.5, Spin = 20 },
+			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.0875, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.72, Spin = 15 },
+			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.7, StartSize = 5, EndScale = 0.7, Ease = 1.5, FadeFrom = 0.72, Spin = 20 },
 			-- Goes off when the wave gets there.
-			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.3 },
-			{ Kind = "Face", Glass = "Ball", Height = -11, Time = 0.55, StartSize = 8, EndScale = 1, Ease = 1.6, FadeFrom = 0.75 },
+			{ Kind = "Smoke", Source = "Edge", Count = 1, Chance = 0.8, Delay = 0.65 },
 		} :: { any },
 		Beat = {
-			{ Kind = "Ground", Textures = { "circle_3" }, Count = 2, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 2.2, FadeFrom = 0, Hold = 0.4, Spin = 60, Vary = 0.15 },
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.45, StartSize = 5, EndScale = 0.9, Ease = 2.4, FadeFrom = 0, Hold = 0.25, Spin = 40 },
-			{ Kind = "Orbit", Textures = { "circle_3" }, Count = 2, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.2, MinTilt = 35, MaxTilt = 80, Orbit = 160, FadeFrom = 0, Hold = 0.3, Spin = 60, Vary = 0.2 },
-			{ Kind = "Smoke", Source = "Core", Count = 5 },
-			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.28 },
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.7, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.3, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.8, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.4, Spin = 20 },
+			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.2, FadeFrom = 0.5, Spin = 20 },
+			{ Kind = "Orbit", Textures = { "circle_2" }, Time = 0.8, StartSize = 5, EndScale = 0.9, Ease = 2, MinTilt = 35, MaxTilt = 80, Orbit = 40, FadeFrom = 0.7, Spin = 20 },
+			{ Kind = "Smoke", Source = "Core", Count = 2 },
+			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
 		} :: { any },
 		End = {
 			-- The last and biggest ring.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.8, StartSize = 6, EndScale = 1, Ease = 2.4, FadeFrom = 0, Hold = 0.5, Spin = 30 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.08, Time = 0.9, StartSize = 6, EndScale = 0.97, Ease = 2.4, FadeFrom = 0, Hold = 0.4, Spin = 50 },
-			{ Kind = "Ground", Textures = { "light_3" }, Delay = 0.04, Time = 1.5, StartSize = 6, EndScale = 0.95, Ease = 3, FadeFrom = 0.1, Hold = 0.25, Spin = 20 },
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.7, StartSize = 6, EndScale = 1, Ease = 2.4, FadeFrom = 0, Hold = 0.35, Spin = 30 },
-			{ Kind = "Face", Glass = "Ball", Height = -11, Time = 0.75, StartSize = 8, EndScale = 1, Ease = 2, FadeFrom = 0.7 },
-			{ Kind = "Smoke", Source = "Core", Count = 4 },
-			{ Kind = "Smoke", Source = "Edge", Count = 4, Delay = 0.35 },
-			{ Kind = "Smoke", Source = "Haze", Count = 2, Delay = 0.1 },
+			{ Kind = "Ground", Textures = { "circle_3" }, Time = 1.1, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.2, Spin = 20 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.12, Time = 1.2, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.35, Spin = 20 },
+			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.24, Time = 1.5, StartSize = 6, EndScale = 0.95, Ease = 2, FadeFrom = 0.55, Spin = 15 },
+			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.9, StartSize = 6, EndScale = 1, Ease = 2, FadeFrom = 0.45, Spin = 20 },
+			{ Kind = "Smoke", Source = "Core", Count = 2 },
+			{ Kind = "Smoke", Source = "Edge", Count = 2, Delay = 0.45 },
+			{ Kind = "Smoke", Source = "Haze", Count = 1, Delay = 0.1 },
+			{ Kind = "Dome", Glass = "Ball", ShellCount = 5, Time = 1.2, Depth = 2, StartSize = 8, EndScale = 1 },
+			{ Kind = "Ground", Glass = "Disc", ShellCount = 1, Thickness = 0.15, Time = 1.2, StartSize = 8, EndScale = 1 },
 		} :: { any },
 
 		Smoke = {
 			Core = {
 				Points = 10,
 				Radius = 3.5,
-				Height = 0.5,
+				Height = 0.4,
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(0.6, 1.2),
-				Speed = NumberRange.new(30, 60),
+				Speed = NumberRange.new(18, 36),
 				Drag = 3.5,
-				LiftAngle = 10,
-				Spread = 18,
-				Rise = 3,
-				StartSize = 5,
-				EndSize = 17,
-				FadeFrom = 0.1,
-				RotSpeed = NumberRange.new(-70, 70),
+				LiftAngle = 5,
+				Spread = 10,
+				Rise = 0.5,
+				StartSize = 3.5,
+				EndSize = 10,
+				FadeFrom = 0.55,
+				RotSpeed = NumberRange.new(-30, 30),
 			},
 			Edge = {
 				Points = 24,
 				Edge = 0.82, -- it blows the rest of the way
-				Height = 0.5,
+				Height = 0.4,
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(0.6, 1.1),
-				Speed = NumberRange.new(16, 30),
+				Speed = NumberRange.new(10, 20),
 				Drag = 3.5,
-				LiftAngle = 25,
-				Spread = 22,
-				Rise = 4,
-				StartSize = 9,
-				EndSize = 20,
-				FadeFrom = 0.1,
-				RotSpeed = NumberRange.new(-60, 60),
+				LiftAngle = 8,
+				Spread = 12,
+				Rise = 0.5,
+				StartSize = 5,
+				EndSize = 11,
+				FadeFrom = 0.55,
+				RotSpeed = NumberRange.new(-30, 30),
 			},
 			Haze = {
 				Points = 10,
 				Edge = 0.5,
-				Height = 2.5,
+				Height = 1,
 				Textures = SMOKE,
 				Lifetime = NumberRange.new(1.6, 2.6),
-				Speed = NumberRange.new(3, 8),
+				Speed = NumberRange.new(3, 6),
 				Drag = 1,
-				LiftAngle = 12,
-				Spread = 40,
-				Rise = 0.8,
-				StartSize = 12,
-				EndSize = 24,
-				FadeFrom = 0.6,
+				LiftAngle = 5,
+				Spread = 15,
+				Rise = 0.2,
+				StartSize = 6,
+				EndSize = 13,
+				FadeFrom = 0.8,
 				RotSpeed = NumberRange.new(-15, 15),
 			},
 		},

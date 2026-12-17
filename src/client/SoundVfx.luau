@@ -156,11 +156,11 @@ local function floorUnder(session: Session, point: Vector3): Vector3?
 end
 
 -- Where rings lie on the floor, around the middle of the body like the hitbox.
--- The height differs a little each time, so two rings never flicker.
-local function floorCentre(session: Session): Vector3
+-- Unless told how high, it differs a little each time, so two rings never flicker.
+local function floorCentre(session: Session, height: number?): Vector3
 	local root = session.root
 	local floor = floorUnder(session, root.Position) or root.Position - Vector3.new(0, root.Size.Y, 0)
-	return floor + Vector3.new(0, VFX.GroundGap * (1 + math.random()), 0)
+	return floor + Vector3.new(0, height or VFX.GroundGap * (1 + math.random()), 0)
 end
 
 -- Layers --------------------------------------------------------------------
@@ -178,36 +178,59 @@ local function later(session: Session, seconds: number, action: () -> ())
 	end)
 end
 
--- Shows one image (or glass shape) of this layer. `place` gets the time and how
--- much it has grown, both 0 to 1.
-local function show(session: Session, layer: any, place: (t: number, grown: number) -> CFrame)
-	local vary = layer.Vary or 0
-	local life = layer.Time * (1 + anyway() * vary)
-	local small = layer.StartSize
-	local big = (layer.EndSize or session.width * layer.EndScale) * (1 - math.random() * vary)
-	local hold, ease = layer.Hold or 0, layer.Ease or 1
-	local function pose(t: number): (CFrame, number, number)
-		local grown = 1 - (1 - t) ^ ease
-		local faded = math.max((t - hold) / (1 - hold), 0) ^ VFX.FadePower
-		return place(t, grown), lerp(small, big, grown), lerp(layer.FadeFrom, 1, faded)
+-- Where it is, from the time and how much it has grown, both 0 to 1.
+type Place = (t: number, grown: number) -> CFrame
+
+-- A shockwave of glass: ShellCount shells around each other. Each is bigger than
+-- the last and starts a little later, so they ripple outwards. They fade in and
+-- melt away, the discs also by getting thin.
+local function showShells(session: Session, layer: any, place: Place)
+	local glass = VFX.Glass
+	local count = layer.ShellCount or glass.ShellCount
+	local step = layer.ShellSizeStep or glass.ShellSizeStep
+	local clear = layer.ShellTransparency or glass.ShellTransparency
+	local big = layer.EndSize or session.width * layer.EndScale
+	local thick = layer.Thickness or glass.Thickness
+	for i = 1, count do
+		-- The outermost one ends at the real size.
+		local share = step ^ (i - count)
+		later(session, (i - 1) * (layer.ShellDelay or glass.ShellDelay), function()
+			-- Bigger ones further back, so the smaller ones show on top of them.
+			local push = glass.PushBack + (i - 1) * glass.ShellGap
+			VfxPool.glass(layer.Glass, push, layer.Time or glass.GlassLife, function(t)
+				local grown = VfxPool.smooth(t)
+				local melted = VfxPool.smooth((t - 1 + glass.FadeOut) / glass.FadeOut)
+				return place(t, grown),
+					lerp(layer.StartSize, big, grown) * share,
+					lerp(1, clear, VfxPool.visibility(t, glass.FadeIn, glass.FadeOut)),
+					lerp(thick, glass.EndThickness, melted)
+			end)
+		end)
 	end
+end
+
+-- Shows one image, or one set of glass shells, of this layer.
+local function show(session: Session, layer: any, place: Place)
 	if layer.Glass then
-		VfxPool.glass(layer.Glass, layer.Thickness or 1, life, pose)
+		showShells(session, layer, place)
 		return
 	end
 	local texture = VfxPool.pick(layer.Textures)
 	if not texture then
 		return
 	end
-	if layer.Kind == "Streak" then
-		VfxPool.plane(texture, life, pose) -- its direction matters, so it doesn't spin
-		return
-	end
+	local vary = layer.Vary or 0
+	local life = layer.Time * (1 + anyway() * vary)
+	local big = (layer.EndSize or session.width * layer.EndScale) * (1 - math.random() * vary)
+	local ease = layer.Ease or 1
+	local fadeIn, fadeOut = layer.FadeIn or VFX.FadeIn, layer.FadeOut or VFX.FadeOut
 	local start = math.random() * 2 * math.pi
 	local turn = math.rad(layer.Spin or 0) * life * eitherWay()
 	VfxPool.plane(texture, life, function(t)
-		local at, size, transparency = pose(t)
-		return at * CFrame.Angles(0, 0, start + turn * t), size, transparency
+		local grown = 1 - (1 - t) ^ ease
+		return place(t, grown) * CFrame.Angles(0, 0, start + turn * t),
+			lerp(layer.StartSize, big, grown),
+			lerp(1, layer.FadeFrom, VfxPool.visibility(t, fadeIn, fadeOut))
 	end)
 end
 
@@ -249,22 +272,6 @@ function KINDS.Fly(session, layer)
 	end)
 end
 
-function KINDS.Streak(session, layer)
-	local origin = originOf(session)
-	local along = endOf(session, origin) - origin.Position
-	local axis = CFrame.lookAlong(Vector3.zero, along)
-	local around = math.random() * 2 * math.pi
-	-- From the origin to a point on the rim at the end of the cone.
-	local out = axis.RightVector * math.cos(around) + axis.UpVector * math.sin(around)
-	local side = along + out * session.width / 2
-	local up = side.Unit
-	local back = (out - up * out:Dot(up)).Unit -- away from the middle of the cone
-	local facing = CFrame.fromMatrix(Vector3.zero, up:Cross(back), up, back)
-	show(session, layer, function(_, grown)
-		return facing + origin.Position + side * lerp(layer.From, layer.To, grown)
-	end)
-end
-
 function KINDS.Skid(session, layer)
 	local from = CFrame.new(floorCentre(session))
 	local move = session.look * session.reach * (layer.Reach or 1)
@@ -274,7 +281,18 @@ function KINDS.Skid(session, layer)
 end
 
 function KINDS.Ground(session, layer)
-	local place = CFrame.new(floorCentre(session)) * LIE
+	-- Glass lies lower than every ring, so it never hides them.
+	local centre = if layer.Glass then floorCentre(session, VFX.Glass.GroundGap) else floorCentre(session)
+	local place = CFrame.new(centre) * LIE
+	show(session, layer, function()
+		return place
+	end)
+end
+
+-- Only its top sticks out of the floor, which bends the floor in a ring where it
+-- goes in. With its middle down there it also never hides the rings.
+function KINDS.Dome(session, layer)
+	local place = CFrame.new(floorCentre(session, -layer.Depth))
 	show(session, layer, function()
 		return place
 	end)
@@ -311,6 +329,12 @@ function KINDS.Smoke(session, layer)
 			end
 		end)
 	end
+end
+
+-- Seconds between two of a Stream layer. With Overlap instead of Interval, so
+-- that about that many are alive at once.
+local function intervalOf(layer: any): number
+	return layer.Interval or (layer.Time or VFX.Glass.GlassLife) / (layer.Overlap or VFX.Glass.Overlap)
 end
 
 local function play(session: Session, layer: any)
@@ -456,8 +480,7 @@ local function step(dt: number)
 		end
 		for _, layer in settings.Stream do
 			if now >= session.nextAt[layer] then
-				-- Never quite evenly, so it doesn't look like a loop.
-				local wait = layer.Interval * (1 + anyway() * 0.25)
+				local wait = intervalOf(layer) * (1 + anyway() * (layer.Uneven or 0))
 				session.nextAt[layer] = math.max(session.nextAt[layer] + wait, now)
 				play(session, layer)
 			end
@@ -528,7 +551,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		session.smoke[source] = makeSpots(session, smoke)
 	end
 	for _, layer in settings.Stream do
-		session.nextAt[layer] = now + math.random() * layer.Interval
+		session.nextAt[layer] = now + intervalOf(layer) -- the Release layers are first
 	end
 	finish(id, true) -- should never be there already
 	sessions[id] = session

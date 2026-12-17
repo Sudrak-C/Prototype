@@ -13,9 +13,9 @@ local VFX = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxCo
 
 export type Texture = { Id: string, Fill: number }
 -- t goes from 0 to 1. Returns the place (its front is the flat side), the size
--- in studs across, and the transparency.
-export type Pose = (t: number) -> (CFrame, number, number)
-export type GlassShape = "Disc" | "Sphere"
+-- in studs across, the transparency and, for a glass disc, its thickness.
+export type Pose = (t: number) -> (CFrame, number, number, number?)
+export type GlassShape = "Disc" | "Ball"
 
 type Item = {
 	kind: string, -- what it can be reused as
@@ -24,6 +24,7 @@ type Item = {
 	startedAt: number,
 	life: number,
 	update: (t: number) -> (),
+	isOver: boolean, -- has had a frame at the very end of its life
 }
 
 local VfxPool = {}
@@ -40,6 +41,17 @@ local connection: RBXScriptConnection? = nil
 
 local failed: { [string]: boolean } = {} -- ids that couldn't be loaded
 local warned: { [string]: boolean } = {}
+
+-- Starts and ends gently (Sine InOut). Both 0 to 1.
+function VfxPool.smooth(t: number): number
+	return (1 - math.cos(math.clamp(t, 0, 1) * math.pi)) / 2
+end
+
+-- How visible something is at `t` of its life: 0 at both ends, 1 in between.
+-- `fadeIn` and `fadeOut` are the shares of its life that takes.
+function VfxPool.visibility(t: number, fadeIn: number, fadeOut: number): number
+	return VfxPool.smooth(t / math.max(fadeIn, 0.001)) * VfxPool.smooth((1 - t) / math.max(fadeOut, 0.001))
+end
 
 -- One of these textures at random, or nil (and one warning) if none is usable.
 function VfxPool.pick(names: { string }): Texture?
@@ -102,12 +114,14 @@ local function step()
 	local now = os.clock()
 	for i = #live, 1, -1 do
 		local item = live[i]
-		local t = (now - item.startedAt) / item.life
-		if t >= 1 then
+		if item.isOver then
 			live[i] = live[#live]
 			live[#live] = nil
 			release(item)
 		else
+			-- Shown at its invisible end for a frame before the part is taken away.
+			local t = math.min((now - item.startedAt) / item.life, 1)
+			item.isOver = t >= 1
 			item.update(t)
 		end
 	end
@@ -181,11 +195,15 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 				(decal :: Decal).Transparency = transparency
 			end
 		end,
+		isOver = false,
 	})
 end
 
--- A glass ball, or a disc of this thickness whose flat side is the front.
-function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose: Pose)
+-- A glass ball, or a disc whose flat side is the front. It's shown `push` studs
+-- further from the camera, sideways: glass hides see-through things behind it, also
+-- other glass, so whatever has to show on top needs a smaller push.
+-- Left out without a word when there's too much glass already.
+function VfxPool.glass(shape: GlassShape, push: number, life: number, pose: Pose)
 	if not VFX.Glass.Enabled or glasses >= VFX.Glass.MaxGlass then
 		return
 	end
@@ -203,15 +221,15 @@ function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose:
 		startedAt = os.clock(),
 		life = life,
 		update = function(t)
-			local place, size, transparency = pose(t)
+			local place, size, transparency, thickness = pose(t)
 			local camera = workspace.CurrentCamera
 			local away = if camera then (place.Position - camera.CFrame.Position) * FLAT else Vector3.zero
 			if away.Magnitude > 0.01 then
-				place += away.Unit * VFX.Glass.PushBack
+				place += away.Unit * push
 			end
 			if shape == "Disc" then
 				-- A cylinder's flat sides are left and right.
-				part.Size = Vector3.new(thickness, size, size)
+				part.Size = Vector3.new(thickness or 1, size, size)
 				part.CFrame = place * CFrame.Angles(0, math.pi / 2, 0)
 			else
 				part.Size = Vector3.one * size
@@ -219,6 +237,7 @@ function VfxPool.glass(shape: GlassShape, thickness: number, life: number, pose:
 			end
 			part.Transparency = transparency
 		end,
+		isOver = false,
 	})
 end
 

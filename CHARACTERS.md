@@ -52,7 +52,9 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - `client/CameraShake.luau` is the only script that shakes the camera. Use its `kick` and `hold` for anything else that should shake. It never changes where you aim, and does nothing with Roblox's "Reduce Motion" setting on.
 - Another character's channel gets its own waves by adding its attack to `ATTACKS` (`client/SoundVfx.luau`) under its `Attack.Id` and a group with the same name in `VfxConfig`.
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
-- `Glass` bends the view behind each wave. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
+- The steady rings are in `Pulse`. Their `Delay`s spread them evenly over one `PulseInterval`, so change both together.
+- Every ring fades in and out over `FadeIn` and `FadeOut` (shares of its life). `FadeFrom` is its transparency at its clearest.
+- A layer with `Glass` is a shockwave of `Glass.ShellCount` nearly invisible shells inside each other, which bends the view behind it. `ShellTransparency` sets how strong, `Overlap` how many shockwaves are alive at once, and shells over `MaxGlass` are left out. It only shows on high graphics quality and never on phones. Turn it off with `Glass.Enabled = false`.
 
 ## Custom bodies
 

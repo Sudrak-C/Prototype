@@ -114,7 +114,7 @@ local function updateRings(now: number)
 			local width = full * t / ring.fill
 			ring.image.Size = UDim2.fromOffset(width, width)
 			ring.image.Rotation = ring.from + ring.turn * t
-			ring.image.ImageTransparency = ring.fadeFrom + (1 - ring.fadeFrom) * t ^ VFX.FadePower
+			ring.image.ImageTransparency = 1 - (1 - ring.fadeFrom) * VfxPool.visibility(t, VFX.FadeIn, VFX.FadeOut)
 		end
 	end
 end
