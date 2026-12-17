@@ -1,6 +1,7 @@
 --!strict
 -- The shop's data: entities, prices, starting state and limits.
 -- How it looks and sounds is in ShopUiConfig.
+--   shared/ShopStats      the stats to show
 --   server/ShopService   money, owned entities and roll lists
 --   server/ShopModels    copies of the rigs for the preview
 --   client/Shop          the window
@@ -13,6 +14,8 @@ export type Ability = {
 	Icon: string, -- "rbxassetid://..." or "" for a blank square
 }
 
+export type Stats = { Health: number, WalkSpeed: number, SprintSpeed: number, Stamina: number }
+
 export type Entity = {
 	Name: string, -- also its id, so it must be unique
 	Tab: Tab,
@@ -20,7 +23,9 @@ export type Entity = {
 	OwnedByDefault: boolean,
 	Quote: string,
 	Icon: string, -- "rbxassetid://..." or "" for a blank square
-	Stats: { Health: number, WalkSpeed: number, SprintSpeed: number, Stamina: number }, -- only shown
+	-- Demo values, only for entities without a character in shared/Characters. The
+	-- others show that character's real stats (see ShopStats).
+	Stats: Stats?,
 	Abilities: { Ability },
 	RigPath: string, -- the model on the server; missing = "NO MODEL"
 	IdleAnimation: string, -- "rbxassetid://..." or "" for a static pose
@@ -61,7 +66,6 @@ local ShopConfig = {
 			OwnedByDefault = true,
 			Quote = "It was never the wind.",
 			Icon = "",
-			Stats = { Health = 120, WalkSpeed = 16, SprintSpeed = 24, Stamina = 100 },
 			Abilities = {
 				{ Name = "Pounce", Description = "Leap forward and strike whatever you land on.", Icon = "" },
 				{ Name = "Frenzy", Description = "Move faster and hit harder for a short time.", Icon = "" },
@@ -142,7 +146,6 @@ local ShopConfig = {
 			OwnedByDefault = true,
 			Quote = "It is always hungry.",
 			Icon = "",
-			Stats = { Health = 400, WalkSpeed = 16, SprintSpeed = 24, Stamina = 100 },
 			Abilities = {
 				{ Name = "Headbutt", Description = "Grab someone, headbutt them and let go.", Icon = "" },
 				{ Name = "Frenzy", Description = "Move and attack faster, and hit harder.", Icon = "" },
@@ -161,7 +164,7 @@ local ShopConfig = {
 			Stats = { Health = 350, WalkSpeed = 16, SprintSpeed = 25, Stamina = 110 },
 			Abilities = {
 				{ Name = "Harvest", Description = "A wide sweep of the scythe.", Icon = "" },
-				{ Name = "Last Breath", Description = "Marks the weakest Protector.", Icon = "" },
+				{ Name = "Last Breath", Description = "Marks the weakest Savior.", Icon = "" },
 			},
 			RigPath = "ServerStorage.Rigs.Grim Reaper",
 			IdleAnimation = "",
@@ -177,7 +180,7 @@ local ShopConfig = {
 			Stats = { Health = 300, WalkSpeed = 18, SprintSpeed = 27, Stamina = 90 },
 			Abilities = {
 				{ Name = "Desync", Description = "Jump a few steps back to where you were.", Icon = "" },
-				{ Name = "Corrupt", Description = "Scrambles a Protector's screen.", Icon = "" },
+				{ Name = "Corrupt", Description = "Scrambles a Savior's screen.", Icon = "" },
 			},
 			RigPath = "ServerStorage.Rigs.The Glitch",
 			IdleAnimation = "",

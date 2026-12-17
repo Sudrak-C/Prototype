@@ -1,6 +1,6 @@
 --!strict
 -- Everything about the role roll screen: the demo lobby, entities, layout,
--- timings and sounds. Colours and fonts come from UiConfig.
+-- timings and sounds. Colours (UiConfig.Accents) and fonts come from UiConfig.
 --   server/RollService   picks the results
 --   client/RollScreen    animates towards them
 
@@ -101,7 +101,7 @@ local RollConfig = {
 
 	Labels = {
 		Survivor = "SURVIVOR",
-		Protectors = "PROTECTORS",
+		Protectors = "SAVIORS",
 		Hunter = "HUNTER",
 	},
 

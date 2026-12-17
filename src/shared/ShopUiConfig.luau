@@ -1,6 +1,6 @@
 --!strict
 -- How the shop looks, moves and sounds. Entities and prices are in ShopConfig;
--- fonts and the colours shared with the HUD come from UiConfig.
+-- fonts, the accents and the colours shared with the HUD come from UiConfig.
 
 export type Texture = {
 	Image: string,
@@ -38,29 +38,43 @@ local ShopUiConfig = {
 		},
 	} :: { [string]: Texture },
 
+	-- Which of UiConfig.Accents each tab uses: for the selected tab's text, the
+	-- backdrop's tint, the prices, the stat bars, ABILITIES, the platform's ring,
+	-- the big button and the borders under the mouse.
+	TabAccents = { Protectors = "Savior", Hunters = "Hunter", RollList = "Neutral" } :: { [string]: string },
+	ButtonShade = 0.38, -- how much darker than the accent the big button is
+	ChosenPriceShade = 0.4, -- same, for the price on the selected row's light brush
+
 	Colors = {
 		Border = Color3.fromRGB(226, 220, 208),
-		BorderDim = Color3.fromRGB(110, 105, 98), -- rows and ability boxes
-		BorderHover = Color3.fromRGB(205, 24, 30),
-		PanelFill = Color3.fromRGB(13, 13, 13),
-		RowFill = Color3.fromRGB(20, 19, 19),
-		Brush = Color3.fromRGB(226, 220, 208),
-		OnBrush = Color3.fromRGB(14, 12, 12), -- text on the brush stroke
-		Owned = Color3.fromRGB(140, 135, 128),
+		BorderDim = Color3.fromRGB(126, 121, 116), -- rows and ability boxes
+		BorderHover = Color3.fromRGB(205, 24, 30), -- X, REMOVE and SHOP
+		PanelFill = Color3.fromRGB(22, 22, 27),
+		RowFill = Color3.fromRGB(32, 31, 37),
+		IconBack = Color3.fromRGB(50, 48, 55), -- blank icons
+		BarBack = Color3.fromRGB(46, 45, 52), -- behind the stat bars
+		Brush = Color3.fromRGB(226, 220, 208), -- selected row
+		OnBrush = Color3.fromRGB(14, 12, 12), -- text on it
+		TabBrush = Color3.fromRGB(56, 54, 62), -- selected tab; its text is the accent
+		TabText = Color3.fromRGB(166, 161, 153), -- the other tabs
+		Owned = Color3.fromRGB(150, 145, 138),
 		CantAfford = Color3.fromRGB(140, 52, 52), -- muted red
-		ButtonFill = Color3.fromRGB(128, 14, 18),
-		ButtonQuiet = Color3.fromRGB(26, 25, 24), -- remove, close, shop
-		ButtonDisabled = Color3.fromRGB(22, 20, 20),
-		TextDisabled = Color3.fromRGB(96, 90, 86),
+		ButtonQuiet = Color3.fromRGB(38, 37, 43), -- remove, close, shop
+		ButtonDisabled = Color3.fromRGB(32, 30, 34),
+		TextDisabled = Color3.fromRGB(106, 100, 98),
 		Warning = Color3.fromRGB(205, 24, 30),
 	},
-	PanelTransparency = 0.15, -- of the fill behind the heavy borders
+	PanelTransparency = 0.1, -- of the fill behind the heavy borders
 
+	-- Solid: nothing of the game shows through.
 	Background = {
-		Opacity = 0.85, -- black over the game
-		SmokeOpacity = 0.14, -- UiConfig.GrungeTextureId
+		TopColor = Color3.fromRGB(28, 28, 34),
+		BottomColor = Color3.fromRGB(14, 14, 18),
+		AccentTint = 0.05, -- how far both go towards the tab's accent; 0 = not at all
+		SmokeOpacity = 0.45, -- UiConfig.GrungeTextureId
+		SmokeTint = 0.35, -- how far the smoke goes towards the accent
 		SmokeScale = 1.9, -- x the screen's longest side
-		VignetteOpacity = 0.85,
+		VignetteOpacity = 0.4,
 		VignetteSize = 0.3, -- how far in, as a share of the screen
 	},
 
@@ -79,19 +93,32 @@ local ShopUiConfig = {
 		TopBarGap = 14, -- between the top bar and the panels
 		TopBarClearance = 10, -- between Roblox's own buttons and the tabs
 		Gap = 16, -- between the two roll list panels
-		TabSize = Vector2.new(176, 46),
+		TabSize = Vector2.new(229, 60), -- narrower if the screen is too
 		TabGap = 10,
-		TabTextSize = 23,
-		MoneyTextSize = 28,
-		CloseSize = 42,
+		MoneyTextSize = 32,
+		MoneyWidth = 190,
+		MoneyGap = 18, -- between the money and X
+		CloseSize = 55,
 		PanelPadding = 16,
-		RowHeight = 60,
+		RowHeight = 84,
 		RowGap = 8,
-		RowIcon = 40,
+		RowIcon = 56,
+		AbilityHeight = 84,
+		AbilityIcon = 56,
+		ButtonHeight = 68,
+		RemoveButton = Vector2.new(146, 50), -- in the roll list
+
+		TextScale = 1.2, -- multiplies all of these:
+		TabTextSize = 23,
 		RowTextSize = 22,
-		AbilityHeight = 64,
-		AbilityIcon = 42,
-		ButtonHeight = 52,
+		PriceTextSize = 19, -- in the rows
+		StatTextSize = 18,
+		HeaderTextSize = 20, -- ABILITIES, and the roll list's titles
+		AbilityTextSize = 19,
+		DescriptionTextSize = 15,
+		BigPriceTextSize = 28,
+		ButtonTextSize = 24,
+		RemoveTextSize = 17,
 	},
 
 	-- The button on the left of the screen.
@@ -103,28 +130,49 @@ local ShopUiConfig = {
 		TextSize = 21,
 	},
 
+	-- The bars under the stats.
+	StatBars = {
+		Height = 6, -- pixels
+		Full = { Health = 400, WalkSpeed = 20, SprintSpeed = 30, Stamina = 150 }, -- a full bar
+	},
+
 	Preview = {
-		FieldOfView = 30,
-		CameraMargin = 0.1, -- kept free around the whole model, as a share of the view
+		FieldOfView = 16, -- lower = flatter, with a little more room for the model
+		-- The most the model takes of the view's height. It gets less when the
+		-- platform wouldn't fit under it or the panels are too close.
+		ModelHeightFraction = 0.9,
+		CameraMargin = 0.06, -- kept free above and beside the model, as a share of the view
 		CameraHeight = 0.7, -- x the model's height above its feet (0.7 = chest)
-		-- The view's top and bottom, as shares of the screen's height. The model is
-		-- in the middle of it, so a lower top leaves more room above its head.
-		ViewTop = 0.12,
-		ViewBottom = 1,
+		-- The view's top and bottom, as shares of the screen's height: from below
+		-- the tabs to just above the edge.
+		ViewTop = 0.1,
+		ViewBottom = 0.98,
 		PoseSamples = 8, -- poses of the idle that are measured before it's shown
 		SpinSpeed = 14, -- degrees/s, when not dragging
 		DragSpeed = 0.5, -- degrees per pixel
 		LoadTimeout = 1.5, -- seconds to wait for the idle before showing the model
-		Ambient = Color3.fromRGB(96, 92, 92),
-		LightColor = Color3.fromRGB(255, 240, 224),
-		LightDirection = Vector3.new(-0.6, -1, -0.8), -- seen from the camera: from the upper right front
+
+		-- A ViewportFrame has exactly one light and an even fill.
+		LightColor = Color3.fromRGB(222, 234, 255), -- cool key light
+		LightDirection = Vector3.new(-0.6, -0.7, -1), -- seen from the camera: from the front, above, right
+		Ambient = Color3.fromRGB(70, 76, 94), -- the fill; darker = more contrast
+
+		-- Entities the player doesn't own.
+		LockedSilhouette = true,
+		SilhouetteColor = Color3.fromRGB(4, 4, 6),
+
 		Platform = {
 			Radius = 0.6, -- x the model's widest side...
 			MinRadius = 0.3, -- ...but at least this x its height
-			Thickness = 0.05, -- x the model's height
-			Color = Color3.fromRGB(30, 28, 28),
-			RimColor = Color3.fromRGB(74, 16, 18),
-			RimWidth = 0.05, -- x the radius
+			Thickness = 0.045, -- x the model's height
+			Material = Enum.Material.Slate,
+			Color = Color3.fromRGB(92, 91, 98),
+			Texture = "rbxassetid://79267713786011", -- worn look on top; "" = none
+			TextureColor = Color3.fromRGB(20, 19, 24),
+			TextureOpacity = 0.7,
+			TextureScale = 1, -- x the platform's width; smaller = repeated
+			RingWidth = 0.035, -- x the radius; in the tab's accent
+			RingThickness = 0.01, -- x the model's height
 		},
 	},
 
@@ -133,7 +181,7 @@ local ShopUiConfig = {
 	MessageTime = 2.5, -- seconds a message stays
 
 	Text = {
-		Tabs = { Protectors = "PROTECTORS", Hunters = "HUNTERS", RollList = "ROLL LIST" },
+		Tabs = { Protectors = "SAVIORS", Hunters = "HUNTERS", RollList = "ROLL LIST" },
 		Owned = "OWNED",
 		NoModel = "NO MODEL",
 		Abilities = "ABILITIES",
@@ -144,7 +192,7 @@ local ShopUiConfig = {
 		RemoveShort = "REMOVE",
 		Close = "X",
 		RollNote = "Each round, your entity is picked at random from this list. With only one in it, you are guaranteed to get it.",
-		EmptyProtectors = "No Protectors in your list. Add one from the Protectors tab.",
+		EmptyProtectors = "No Saviors in your list. Add one from the Saviors tab.",
 		EmptyHunters = "No Hunters in your list. Add one from the Hunters tab.",
 	},
 

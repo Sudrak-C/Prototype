@@ -66,7 +66,7 @@ local function fitText(label: TextLabel, size: number)
 	Rough.new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 8 }, label)
 end
 
-local function makeSlot(session: Session.Session, window: Frame, plate: Frame): Slot
+local function makeSlot(session: Session.Session, window: Frame, plate: Frame, accent: Color3): Slot
 	local picture = Rough.new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Config.FaceBack,
@@ -113,7 +113,7 @@ local function makeSlot(session: Session.Session, window: Frame, plate: Frame): 
 	}, names)
 	local name = Rough.text(names, "", Plate.NameTextSize)
 	fitText(name, Plate.NameTextSize)
-	local entity = Rough.text(names, "", Plate.EntityTextSize, C.Health)
+	local entity = Rough.text(names, "", Plate.EntityTextSize, accent)
 	fitText(entity, Plate.EntityTextSize)
 	entity.TextXAlignment = Enum.TextXAlignment.Left
 
@@ -190,7 +190,8 @@ local function makeSlot(session: Session.Session, window: Frame, plate: Frame): 
 	return slot
 end
 
--- `accent` is the outline's colour once it has landed (or been revealed).
+-- `accent` colours the entity's name, and the outline once it has landed (or been
+-- revealed).
 function Card.new(
 	session: Session.Session,
 	sounds: Sounds.Sounds,
@@ -218,7 +219,10 @@ function Card.new(
 		ZIndex = 2, -- over the pictures
 	}, window)
 
-	local slots: { Slot } = { makeSlot(session, window, plate), makeSlot(session, window, plate) }
+	local slots: { Slot } = {
+		makeSlot(session, window, plate, accent),
+		makeSlot(session, window, plate, accent),
+	}
 	local landed: Slot? = nil
 	local card = { frame = frame } :: Card
 

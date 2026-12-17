@@ -1,5 +1,5 @@
 --!strict
--- The ROLL LIST tab: the Protectors and Hunters the player can be rolled as,
+-- The ROLL LIST tab: the Saviors and Hunters the player can be rolled as,
 -- each with a remove button.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,7 +25,7 @@ local EDGE = Widgets.EDGE
 local HEADER = 36
 local WARNING = 30
 local NOTE = 56
-local REMOVE = Vector2.new(112, 38)
+local REMOVE = Layout.RemoveButton
 
 local entities: { [string]: Config.Entity } = {}
 for _, entity in Config.Entities do
@@ -48,7 +48,7 @@ local function makeGroup(
 		C.PanelFill,
 		Ui.PanelTransparency
 	)
-	local header = Widgets.text(panel, "", 24)
+	local header = Widgets.text(panel, "", Widgets.textSize(Layout.HeaderTextSize), Widgets.accent("RollList"))
 	header.Position = UDim2.fromOffset(pad, pad)
 	header.Size = UDim2.new(1, -pad * 2, 0, HEADER)
 	local warning = Widgets.text(panel, warningText, 19, C.Warning)
@@ -80,7 +80,7 @@ local function makeGroup(
 			Widgets.texture(row, "Double", C.BorderDim, Widgets.Z.Border)
 			Widgets.icon(row, entity.Icon, Layout.RowIcon, 12)
 			local left = 12 + Layout.RowIcon + 12
-			local label = Widgets.text(row, name, Layout.RowTextSize)
+			local label = Widgets.text(row, name, Widgets.textSize(Layout.RowTextSize))
 			label.Position = UDim2.fromOffset(left, 0)
 			label.Size = UDim2.new(1, -left - REMOVE.X - 24, 1, 0)
 			label.TextXAlignment = Enum.TextXAlignment.Left
@@ -88,7 +88,7 @@ local function makeGroup(
 				row,
 				UDim2.new(1, -REMOVE.X - 12, 0.5, -REMOVE.Y / 2),
 				UDim2.fromOffset(REMOVE.X, REMOVE.Y),
-				17,
+				Widgets.textSize(Layout.RemoveTextSize),
 				{ text = Ui.Text.RemoveShort, fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
 				function()
 					onRemove(entity)

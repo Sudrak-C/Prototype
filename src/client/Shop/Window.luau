@@ -1,6 +1,6 @@
 --!strict
--- The open shop, covering the whole screen: a dark backdrop, the top bar, a
--- panel on each side and the model in between. Made when the shop opens and
+-- The open shop, covering the whole screen: a solid dark backdrop, the top bar,
+-- a panel on each side and the model in between. Made when the shop opens and
 -- destroyed when it closes.
 
 local GuiService = game:GetService("GuiService")
@@ -37,6 +37,7 @@ local WINDOW_ORDER = 51
 
 local TABS: { TabName } = { "Protectors", "Hunters", "RollList" }
 local BLACK = Color3.new(0, 0, 0)
+local WHITE = Color3.new(1, 1, 1)
 
 local random = Random.new()
 
@@ -51,27 +52,29 @@ local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): 
 	return gui
 end
 
--- The backdrop: black, the smoke texture and darker edges, over the whole
--- screen. Keeps clicks from the game.
-local function makeBackground(): ScreenGui
+-- The backdrop: a solid dark gradient, the smoke texture and darker edges, over
+-- the whole screen. Keeps clicks from the game. The returned function
+-- tints it with an accent.
+local function makeBackground(): (ScreenGui, (accent: Color3) -> ())
 	local settings = Ui.Background
 	local gui = makeGui("ShopBackground", Enum.ScreenInsets.None, BACKGROUND_ORDER)
-	local black = Rough.new("TextButton", {
+	local back = Rough.new("TextButton", {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = BLACK,
-		BackgroundTransparency = 1 - settings.Opacity,
+		BackgroundColor3 = WHITE, -- the gradient's colours
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
 		Text = "",
 		Selectable = false,
 		Modal = true, -- frees the mouse in first person
 	}, gui)
+	local gradient = Rough.new("UIGradient", { Rotation = 90 }, back)
 
+	local smoke: ImageLabel? = nil
 	if UiConfig.GrungeTextureId ~= "" then
 		local camera = workspace.CurrentCamera
 		local screen = if camera then camera.ViewportSize else UiConfig.Scale.ReferenceSize
 		local side = math.max(screen.X, screen.Y) * settings.SmokeScale
-		Rough.new("ImageLabel", {
+		smoke = Rough.new("ImageLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(random:NextNumber(0.4, 0.6), random:NextNumber(0.4, 0.6)),
 			Size = UDim2.fromOffset(side, side),
@@ -80,7 +83,7 @@ local function makeBackground(): ScreenGui
 			Image = UiConfig.GrungeTextureId,
 			ImageTransparency = 1 - settings.SmokeOpacity,
 			ZIndex = 1,
-		}, black)
+		}, back)
 	end
 
 	local size = math.clamp(settings.VignetteSize, 0.01, 0.49)
@@ -91,7 +94,7 @@ local function makeBackground(): ScreenGui
 			BackgroundTransparency = 1 - settings.VignetteOpacity,
 			BorderSizePixel = 0,
 			ZIndex = 2,
-		}, black)
+		}, back)
 		Rough.new("UIGradient", {
 			Rotation = rotation,
 			Transparency = NumberSequence.new({
@@ -102,12 +105,21 @@ local function makeBackground(): ScreenGui
 			}),
 		}, edges)
 	end
-	return gui
+
+	return gui, function(accent)
+		gradient.Color = ColorSequence.new(
+			settings.TopColor:Lerp(accent, settings.AccentTint),
+			settings.BottomColor:Lerp(accent, settings.AccentTint)
+		)
+		if smoke then
+			smoke.ImageColor3 = WHITE:Lerp(accent, settings.SmokeTint)
+		end
+	end
 end
 
 -- Everything in front of the backdrop. The frame covers the screen but is laid
 -- out at 1/scale of its size, so all of it scales together.
-type Canvas = { frame: Frame, topBar: Frame, body: Frame, destroy: () -> () }
+type Canvas = { frame: Frame, topBar: Frame, tabRow: Frame, body: Frame, destroy: () -> () }
 
 local function makeCanvas(): Canvas
 	-- Up to the edges of the screen, except for a phone's notch.
@@ -118,6 +130,7 @@ local function makeCanvas(): Canvas
 	body.ZIndex = 2
 	local topBar = Rough.holder(frame, UDim2.fromScale(1, 1))
 	topBar.ZIndex = 3
+	local tabRow = Rough.holder(topBar, UDim2.fromScale(1, 1))
 
 	local function fit()
 		local space = gui.AbsoluteSize
@@ -139,7 +152,12 @@ local function makeCanvas(): Canvas
 			left = math.max(left, free.Min.X / s + Layout.TopBarClearance)
 		end
 		topBar.Position = UDim2.fromOffset(left, edge.Y)
-		topBar.Size = UDim2.fromOffset(size.X - left - edge.X, Layout.TabSize.Y)
+		local barWidth = size.X - left - edge.X
+		topBar.Size = UDim2.fromOffset(barWidth, Layout.TabSize.Y)
+		-- The tabs, narrower if they would reach the money.
+		local full = #TABS * (Layout.TabSize.X + Layout.TabGap) - Layout.TabGap
+		local room = barWidth - Layout.CloseSize - Layout.MoneyGap - Layout.MoneyWidth - Layout.TabGap
+		tabRow.Size = UDim2.new(0, math.min(full, room), 1, 0)
 
 		local margin = size * Screen.Margin
 		local top = math.max(edge.Y + Layout.TabSize.Y, free.Max.Y / s) + Layout.TopBarGap
@@ -153,6 +171,7 @@ local function makeCanvas(): Canvas
 	return {
 		frame = frame,
 		topBar = topBar,
+		tabRow = tabRow,
 		body = body,
 		destroy = function()
 			topbarChanged:Disconnect()
@@ -162,7 +181,7 @@ local function makeCanvas(): Canvas
 end
 
 function Window.new(onClose: () -> ()): Window
-	local background = makeBackground()
+	local background, tintBackground = makeBackground()
 	local canvas = makeCanvas()
 	local topBar, body = canvas.topBar, canvas.body
 	local alive = true
@@ -172,14 +191,14 @@ function Window.new(onClose: () -> ()): Window
 		topBar,
 		UDim2.new(1, -Layout.CloseSize, 0, 0),
 		UDim2.fromOffset(Layout.CloseSize, Layout.CloseSize),
-		22,
+		Widgets.textSize(Layout.ButtonTextSize),
 		{ text = Ui.Text.Close, fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
 		onClose
 	)
 	close.frame.Name = "Close"
 	local money = Widgets.text(topBar, "", Layout.MoneyTextSize)
-	money.Position = UDim2.new(1, -Layout.CloseSize - 18 - 220, 0, 0)
-	money.Size = UDim2.fromOffset(220, Layout.CloseSize)
+	money.Position = UDim2.new(1, -Layout.CloseSize - Layout.MoneyGap - Layout.MoneyWidth, 0, 0)
+	money.Size = UDim2.fromOffset(Layout.MoneyWidth, Layout.CloseSize)
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
 	-- The panels' widths as shares of the body, which leaves out the margins.
@@ -258,11 +277,18 @@ function Window.new(onClose: () -> ()): Window
 	end)
 	local list: EntityList.EntityList
 	local lastSelected: { [string]: Config.Entity } = {}
+	local previewed: Config.Entity? = nil
+	local previewLocked = false
+	local function updatePreview(entity: Config.Entity)
+		previewed = entity
+		previewLocked = not Store.owns(entity)
+		preview.show(entity, previewLocked, Widgets.accent(entity.Tab))
+	end
 	local function select(entity: Config.Entity)
 		lastSelected[entity.Tab] = entity
 		list.select(entity)
 		info.show(entity)
-		preview.show(entity)
+		updatePreview(entity)
 	end
 	list = EntityList.new(listFrame, function(entity)
 		if lastSelected[entity.Tab] ~= entity then
@@ -284,13 +310,15 @@ function Window.new(onClose: () -> ()): Window
 		currentTab = name
 		for other, tab in tabs do
 			tab.brush.Visible = other == name
-			tab.label.TextColor3 = if other == name then C.OnBrush else UiConfig.Colors.Text
+			tab.label.TextColor3 = if other == name then Widgets.accent(name) else C.TabText
 		end
+		tintBackground(Widgets.accent(name))
 		rollView.Visible = name == "RollList"
 		shopView.Visible = name ~= "RollList"
 		stage.Visible = name ~= "RollList"
 		if name == "RollList" then
 			preview.clear()
+			previewed = nil
 			return
 		end
 		list.showTab(name)
@@ -307,11 +335,14 @@ function Window.new(onClose: () -> ()): Window
 			select(entity)
 		end
 	end
+	local gaps = (#TABS - 1) * Layout.TabGap
 	for i, name in TABS do
+		-- Equal shares of the row, with TabGap in between.
+		local share = (i - 1) / #TABS
 		local button = Widgets.clickable(
-			topBar,
-			UDim2.fromOffset((i - 1) * (Layout.TabSize.X + Layout.TabGap), 0),
-			UDim2.fromOffset(Layout.TabSize.X, Layout.TabSize.Y),
+			canvas.tabRow,
+			UDim2.new(share, share * Layout.TabGap, 0, 0),
+			UDim2.new(1 / #TABS, -gaps / #TABS, 1, 0),
 			C.RowFill,
 			function()
 				Sounds.play("Click")
@@ -319,11 +350,11 @@ function Window.new(onClose: () -> ()): Window
 			end
 		)
 		button.BackgroundTransparency = 1
-		local brush = Widgets.texture(button, "Brush", C.Brush, Widgets.Z.Brush)
+		local brush = Widgets.texture(button, "Brush", C.TabBrush, Widgets.Z.Brush)
 		brush.Visible = false
 		tabs[name] = {
 			brush = brush,
-			label = Widgets.text(button, (Ui.Text.Tabs :: any)[name], Layout.TabTextSize),
+			label = Widgets.text(button, (Ui.Text.Tabs :: any)[name], Widgets.textSize(Layout.TabTextSize)),
 		}
 	end
 
@@ -332,6 +363,11 @@ function Window.new(onClose: () -> ()): Window
 		list.refresh()
 		info.refresh()
 		rollList.refresh()
+		-- Bought: the silhouette becomes the real thing.
+		local entity = previewed
+		if entity and previewLocked == Store.owns(entity) then
+			updatePreview(entity)
+		end
 	end
 	local stopListening = Store.onChange(refresh)
 	showTab("Protectors")

@@ -72,6 +72,15 @@ local UiConfig = {
 		},
 	},
 
+	-- The accent colour of each side, in the shop and on the roll screen. Flat
+	-- colours only.
+	Accents = {
+		Hunter = Color3.fromRGB(205, 24, 30), -- vibrant red
+		Savior = Color3.fromRGB(60, 141, 222), -- vibrant steel blue
+		Survivor = Color3.fromRGB(232, 226, 208), -- off-white
+		Neutral = Color3.fromRGB(232, 226, 208), -- the shop's ROLL LIST tab
+	},
+
 	PanelTransparency = 0.15,
 
 	-- The HUD is laid out for this screen size and scaled to fit others.

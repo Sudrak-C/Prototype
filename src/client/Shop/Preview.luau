@@ -1,6 +1,7 @@
 --!strict
 -- The 3D model in the middle of the shop: the entity's rig on a platform,
--- playing its idle. Drag to turn it; left alone it turns slowly by itself.
+-- playing its idle, or a black silhouette of it if the player doesn't own it.
+-- Drag to turn it; left alone it turns slowly by itself.
 -- The camera goes round the model, so the rig is never moved by the rotation.
 -- The platform and camera are fitted to the animated pose (ModelBounds).
 
@@ -16,7 +17,8 @@ local Rough = require(script.Parent.Parent.Hud.Rough)
 local ModelBounds = require(script.Parent.ModelBounds)
 
 export type Preview = {
-	show: (entity: Config.Entity) -> (),
+	-- `accent` colours the ring around the platform.
+	show: (entity: Config.Entity, locked: boolean, accent: Color3) -> (),
 	clear: () -> (), -- removes the model and stops its animation
 	destroy: () -> (),
 }
@@ -53,11 +55,29 @@ local function alignToMixamo(model: Model)
 	end
 end
 
-local function makeDisc(parent: Instance, color: Color3): Part
+-- Black from every side: no textures, no colours.
+local function makeSilhouette(model: Model)
+	for _, object in model:GetDescendants() do
+		if object:IsA("SurfaceAppearance") or object:IsA("Decal") then
+			object:Destroy()
+		elseif object:IsA("BasePart") then
+			object.Color = Settings.SilhouetteColor
+			object.Material = Enum.Material.SmoothPlastic
+			object.Reflectance = 0
+			if object:IsA("MeshPart") then
+				object.TextureID = ""
+			end
+		elseif object:IsA("SpecialMesh") then
+			object.TextureId = ""
+		end
+	end
+end
+
+local function makeDisc(parent: Instance, color: Color3, material: Enum.Material): Part
 	return Rough.new("Part", {
 		Shape = Enum.PartType.Cylinder,
 		Anchored = true,
-		Material = Enum.Material.SmoothPlastic,
+		Material = material,
 		Color = color,
 		TopSurface = Enum.SurfaceType.Smooth,
 		BottomSurface = Enum.SurfaceType.Smooth,
@@ -78,9 +98,19 @@ function Preview.new(parent: GuiObject, share: number): Preview
 	view.CurrentCamera = camera
 	local world = Rough.new("WorldModel", {}, view)
 
-	-- A dark disc on a slightly wider, thinner red one.
-	local platform = makeDisc(view, Settings.Platform.Color)
-	local rim = makeDisc(view, Settings.Platform.RimColor)
+	-- A rough stone disc with a thin flat ring around its top edge. The texture
+	-- is on the Right face, which is the one on top once the cylinder stands.
+	local platform = makeDisc(view, Settings.Platform.Color, Settings.Platform.Material)
+	local ring = makeDisc(view, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+	local wear: Texture? = nil
+	if Settings.Platform.Texture ~= "" then
+		wear = Rough.new("Texture", {
+			Texture = Settings.Platform.Texture,
+			Face = Enum.NormalId.Right,
+			Color3 = Settings.Platform.TextureColor,
+			Transparency = 1 - Settings.Platform.TextureOpacity,
+		}, platform)
+	end
 
 	local noModel = Rough.text(parent, Ui.Text.NoModel, 40, UiConfig.Colors.OutlineDim)
 	noModel.Visible = false
@@ -105,6 +135,7 @@ function Preview.new(parent: GuiObject, share: number): Preview
 	local aspect = 1 -- of the view; update() corrects it
 	local orbit = 0 -- degrees the camera has gone round from the front
 	local target, eyeHeight, distance = Vector3.zero, 0, 10
+	local pitch = 0 -- radians the camera looks up
 	local drag: InputObject? = nil
 	local dragX = 0
 
@@ -121,39 +152,43 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		end
 	end
 
-	-- Moves the camera back until the model and the platform are in view from
-	-- every side, with CameraMargin left over.
-	local function placeCamera(thickness: number, rimRadius: number)
+	-- Moves the camera back until the model fits with CameraMargin above and
+	-- beside it, and the platform fits below it, from every side. Then tilts it so
+	-- that both together are in the middle of the view.
+	local function placeCamera(thickness: number, ringRadius: number)
 		local height = box.high - box.low
 		target = Vector3.new(box.centre.X, (box.low + box.high) / 2, box.centre.Z)
 		eyeHeight = (Settings.CameraHeight - 0.5) * height
 
-		local usable = 1 - 2 * math.clamp(Settings.CameraMargin, 0, 0.45)
-		local tanY = math.tan(math.rad(Settings.FieldOfView) / 2) * usable
-		local tanX = tanY * aspect * share
-		-- Everything turns, so what has to fit is the circles it makes.
-		local circles = {
-			{ y = height / 2, radius = box.radius },
-			{ y = -height / 2, radius = box.radius },
-			{ y = -height / 2 - thickness, radius = rimRadius },
-		}
-		local function fits(from: number): boolean
-			local eye = CFrame.lookAt(Vector3.new(0, eyeHeight, from), Vector3.zero)
-			for _, circle in circles do
-				for i = 0, 15 do
-					local angle = i / 16 * 2 * math.pi
-					local point = eye:PointToObjectSpace(
-						Vector3.new(math.cos(angle) * circle.radius, circle.y, math.sin(angle) * circle.radius)
-					)
-					local depth = -point.Z
-					if depth <= 0.1 or math.abs(point.X) > tanX * depth or math.abs(point.Y) > tanY * depth then
-						return false
-					end
-				end
-			end
-			return true
+		local fov = math.rad(Settings.FieldOfView)
+		local margin = math.clamp(Settings.CameraMargin, 0, 0.45)
+		local halfWidth = math.tan(fov / 2) * aspect * share
+		local above = height / 2 - eyeHeight -- from the camera's height to the top...
+		local below = height / 2 + eyeHeight -- ...and down to the feet
+
+		-- Everything turns, so what has to fit is the circles it makes. The angle
+		-- up to the highest point of one, `rise` above the camera.
+		local function angle(rise: number, radius: number, from: number): number
+			return math.atan(rise / (if rise > 0 then from - radius else from + radius))
 		end
-		local near, far = 0, math.max(height, rimRadius, 1)
+		local function across(radius: number, from: number): number
+			return radius / math.sqrt(from * from - radius * radius)
+		end
+		-- The highest and lowest angles in view, the margin included.
+		local function extent(from: number): (number, number)
+			local top = angle(above, box.radius, from)
+			return top + margin * fov, -angle(below + thickness, ringRadius, from)
+		end
+		local function fits(from: number): boolean
+			local top, bottom = extent(from)
+			return top - bottom <= fov
+				and math.atan(above / from) + math.atan(below / from) <= Settings.ModelHeightFraction * fov
+				and across(box.radius, from) <= halfWidth * (1 - 2 * margin)
+				and across(ringRadius, from) <= halfWidth
+		end
+
+		local near = math.max(box.radius, ringRadius) * 1.01
+		local far = near + math.max(height, 1)
 		while not fits(far) and far < 1e5 do
 			near, far = far, far * 2
 		end
@@ -166,6 +201,8 @@ function Preview.new(parent: GuiObject, share: number): Preview
 			end
 		end
 		distance = far
+		local top, bottom = extent(far)
+		pitch = (top + bottom) / 2
 	end
 
 	-- Puts the platform right under the model's lowest point, then the camera.
@@ -175,18 +212,24 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		local height = box.high - box.low
 		local radius = math.max(box.radius * 2 * settings.Radius, height * settings.MinRadius)
 		local thickness = height * settings.Thickness
-		local rimRadius = radius * (1 + settings.RimWidth)
+		local ringRadius = radius * (1 + settings.RingWidth)
+		local ringThickness = height * settings.RingThickness
 		local top = CFrame.new(box.centre.X, box.low, box.centre.Z)
 		local upright = CFrame.Angles(0, 0, math.pi / 2) -- cylinders lie along X
 		platform.Size = Vector3.new(thickness, radius * 2, radius * 2)
 		platform.CFrame = top * CFrame.new(0, -thickness / 2, 0) * upright
-		rim.Size = Vector3.new(thickness * 0.6, rimRadius * 2, rimRadius * 2)
-		rim.CFrame = top * CFrame.new(0, -thickness * 0.7, 0) * upright
-		placeCamera(thickness, rimRadius)
+		ring.Size = Vector3.new(ringThickness, ringRadius * 2, ringRadius * 2)
+		ring.CFrame = top * CFrame.new(0, -ringThickness * 0.7, 0) * upright -- just below the top
+		if wear then
+			local tile = radius * 2 * settings.TextureScale
+			wear.StudsPerTileU, wear.StudsPerTileV = tile, tile
+		end
+		placeCamera(thickness, ringRadius)
 	end
 
-	local function show(entity: Config.Entity)
+	local function show(entity: Config.Entity, locked: boolean, accent: Color3)
 		clear()
+		ring.Color = accent
 		orbit = 0
 		local folder = ReplicatedStorage:FindFirstChild("ShopModels")
 		local template = folder and folder:FindFirstChild(entity.Name)
@@ -200,6 +243,9 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		clone:PivotTo(CFrame.Angles(0, math.rad(entity.Yaw), 0))
 		if entity.IdleAnimation ~= "" then
 			alignToMixamo(clone)
+		end
+		if locked and Settings.LockedSilhouette then
+			makeSilhouette(clone)
 		end
 		clone.Parent = world
 		model = clone
@@ -257,7 +303,8 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		end
 		local frame = CFrame.new(target)
 			* CFrame.Angles(0, math.pi + math.rad(orbit), 0)
-			* CFrame.lookAt(Vector3.new(0, eyeHeight, distance), Vector3.zero)
+			* CFrame.new(0, eyeHeight, distance)
+			* CFrame.Angles(pitch, 0, 0)
 		camera.CFrame = frame
 		-- The light stays with the viewer, as if the model itself turned.
 		view.LightDirection = frame:VectorToWorldSpace(Settings.LightDirection)

@@ -19,7 +19,7 @@ local Faces = require(script.Faces)
 local Session = require(script.Session)
 local Sounds = require(script.Sounds)
 
-local C = UiConfig.Colors
+local Accents = UiConfig.Accents
 local Layout = Config.Layout
 local Timing = Config.Timing
 
@@ -206,7 +206,7 @@ local function perform(session: Session.Session, results: Config.Results)
 
 	local function makeRow(row: number, label: string, cards: number, accent: Color3): { Card.Card }
 		local y = Layout.TopMargin + rowHeight * (row - 1)
-		local text = Rough.text(content, label, Layout.LabelTextSize)
+		local text = Rough.text(content, label, Layout.LabelTextSize, accent)
 		text.Position = UDim2.fromOffset(0, y)
 		text.Size = UDim2.new(1, 0, 0, Layout.LabelHeight)
 
@@ -218,9 +218,9 @@ local function perform(session: Session.Session, results: Config.Results)
 		end
 		return list
 	end
-	local survivor = makeRow(1, Config.Labels.Survivor, 1, C.Outline)[1]
-	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, C.Outline)
-	local hunter = makeRow(3, Config.Labels.Hunter, 1, C.Health)[1]
+	local survivor = makeRow(1, Config.Labels.Survivor, 1, Accents.Survivor)[1]
+	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, Accents.Savior)
+	local hunter = makeRow(3, Config.Labels.Hunter, 1, Accents.Hunter)[1]
 
 	local function roll(
 		card: Card.Card,

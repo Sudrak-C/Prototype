@@ -1,5 +1,5 @@
 --!strict
--- The right panel: the selected entity's name, quote, stats and abilities,
+-- The right panel: the selected entity's name, quote, stat bars and abilities,
 -- then its price and the buy / roll list button.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ShopConfig"))
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local ShopStats = require(Shared:WaitForChild("ShopStats"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Store = require(script.Parent.Store)
 local Widgets = require(script.Parent.Widgets)
@@ -24,6 +25,7 @@ local InfoPanel = {}
 
 local STATS = { "Health", "WalkSpeed", "SprintSpeed", "Stamina" }
 local EDGE = Widgets.EDGE
+local BLACK = Color3.new(0, 0, 0)
 
 -- `onAction` runs when the big button is clicked, whatever it says.
 function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): InfoPanel
@@ -50,33 +52,45 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 	divider.ZIndex = Widgets.Z.Content
 	y += 8
 
-	local values: { [string]: TextLabel } = {}
+	local bars: { [string]: { value: TextLabel, fill: Frame } } = {}
+	local statSize = Widgets.textSize(Layout.StatTextSize)
 	for _, key in STATS do
-		local label = line((Ui.Text.Stats :: any)[key], y, 24, 19, UiConfig.Colors.TextDim)
+		local label = line((Ui.Text.Stats :: any)[key], y, statSize + 4, statSize, UiConfig.Colors.TextDim)
 		label.TextXAlignment = Enum.TextXAlignment.Left
-		local value = line("", y, 24, 19)
+		local value = line("", y, statSize + 4, statSize)
 		value.TextXAlignment = Enum.TextXAlignment.Right
-		values[key] = value
-		y += 24
+		y += statSize + 4
+		local back = Rough.new("Frame", {
+			Position = UDim2.fromOffset(pad, y),
+			Size = UDim2.new(1, -pad * 2, 0, Ui.StatBars.Height),
+			BackgroundColor3 = C.BarBack,
+			BorderSizePixel = 0,
+			ZIndex = Widgets.Z.Content,
+		}, panel)
+		local fill = Rough.new("Frame", { BorderSizePixel = 0 }, back)
+		bars[key] = { value = value, fill = fill }
+		y += Ui.StatBars.Height + 5
 	end
 
-	y += 6
-	line(Ui.Text.Abilities, y, 24, 20, C.Warning)
-	y += 26
+	y += 5
+	local headerSize = Widgets.textSize(Layout.HeaderTextSize)
+	local header = line(Ui.Text.Abilities, y, headerSize + 4, headerSize)
+	y += headerSize + 6
 
 	-- The button and the price keep to the bottom; abilities get what's left.
 	local buttonY = pad + Layout.ButtonHeight -- from the bottom
-	local priceY = buttonY + 42
-	local price = line("", 0, 36, 28)
+	local priceSize = Widgets.textSize(Layout.BigPriceTextSize)
+	local priceY = buttonY + priceSize + 12
+	local price = line("", 0, priceSize + 4, priceSize)
 	price.Position = UDim2.new(0, pad, 1, -priceY)
-	local scroller, setHeight = Widgets.scroller(panel, pad, y, priceY + 6)
+	local scroller, setHeight = Widgets.scroller(panel, pad, y, priceY + 4)
 	local boxes: { Frame } = {}
 
 	local button = Widgets.button(
 		panel,
 		UDim2.new(0, pad, 1, -buttonY),
 		UDim2.new(1, -pad * 2, 0, Layout.ButtonHeight),
-		24,
+		Widgets.textSize(Layout.ButtonTextSize),
 		{ text = "", fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = false },
 		function()
 			if current then
@@ -95,14 +109,21 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 		Widgets.texture(box, "Double", C.BorderDim, Widgets.Z.Border)
 		Widgets.icon(box, ability.Icon, Layout.AbilityIcon, 12)
 
-		local left = 12 + Layout.AbilityIcon + 10
-		local title = Widgets.text(box, ability.Name, 19)
-		title.Position = UDim2.new(0, left, 0, 8)
-		title.Size = UDim2.new(1, -left - 12, 0, 20)
+		local left = 12 + Layout.AbilityIcon + 12
+		local titleSize = Widgets.textSize(Layout.AbilityTextSize)
+		local title = Widgets.text(box, ability.Name, titleSize)
+		title.Position = UDim2.fromOffset(left, 9)
+		title.Size = UDim2.new(1, -left - 10, 0, titleSize + 2)
 		title.TextXAlignment = Enum.TextXAlignment.Left
-		local description = Widgets.text(box, ability.Description, 15, UiConfig.Colors.TextDim)
-		description.Position = UDim2.new(0, left, 0, 27)
-		description.Size = UDim2.new(1, -left - 12, 0, 30)
+		local below = 9 + titleSize + 2
+		local description = Widgets.text(
+			box,
+			ability.Description,
+			Widgets.textSize(Layout.DescriptionTextSize),
+			UiConfig.Colors.TextDim
+		)
+		description.Position = UDim2.fromOffset(left, below)
+		description.Size = UDim2.new(1, -left - 10, 1, -below - 8)
 		description.TextWrapped = true
 		description.TextXAlignment = Enum.TextXAlignment.Left
 		description.TextYAlignment = Enum.TextYAlignment.Top
@@ -114,22 +135,37 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 		if not entity then
 			return
 		end
+		local accent = Widgets.accent(entity.Tab)
+		local accentFill = accent:Lerp(BLACK, Ui.ButtonShade)
 		local owned = Store.owns(entity)
 		local affordable = Store.canAfford(entity)
 		price.Text = if owned then Ui.Text.Owned else Widgets.price(entity.Price)
-		price.TextColor3 = if owned then C.Owned elseif affordable then UiConfig.Colors.Text else C.CantAfford
+		price.TextColor3 = if owned then C.Owned elseif affordable then accent else C.CantAfford
 
 		if not owned then
 			button.set({
 				text = Ui.Text.Purchase,
-				fill = if affordable then C.ButtonFill else C.ButtonDisabled,
+				fill = if affordable then accentFill else C.ButtonDisabled,
 				color = if affordable then UiConfig.Colors.Text else C.TextDisabled,
 				enabled = affordable,
+				hover = accent,
 			})
 		elseif Store.inRollList(entity) then
-			button.set({ text = Ui.Text.Remove, fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true })
+			button.set({
+				text = Ui.Text.Remove,
+				fill = C.ButtonQuiet,
+				color = UiConfig.Colors.Text,
+				enabled = true,
+				hover = accent,
+			})
 		else
-			button.set({ text = Ui.Text.Add, fill = C.ButtonFill, color = UiConfig.Colors.Text, enabled = true })
+			button.set({
+				text = Ui.Text.Add,
+				fill = accentFill,
+				color = UiConfig.Colors.Text,
+				enabled = true,
+				hover = accent,
+			})
 		end
 	end
 
@@ -138,8 +174,15 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			current = entity
 			name.Text = entity.Name
 			quote.Text = `"{entity.Quote}"`
-			for _, key in STATS do
-				values[key].Text = tostring((entity.Stats :: any)[key])
+			local accent = Widgets.accent(entity.Tab)
+			header.TextColor3 = accent
+			local stats = ShopStats.of(entity) :: any
+			for key, bar in bars do
+				local amount: number? = stats and stats[key]
+				local full = (Ui.StatBars.Full :: any)[key]
+				bar.value.Text = if amount then string.format("%g", math.round(amount * 10) / 10) else "-"
+				bar.fill.Size = UDim2.fromScale(math.clamp((amount or 0) / full, 0, 1), 1)
+				bar.fill.BackgroundColor3 = accent
 			end
 			for _, box in boxes do
 				box:Destroy()

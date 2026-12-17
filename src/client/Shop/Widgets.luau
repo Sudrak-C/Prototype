@@ -12,7 +12,13 @@ local Sounds = require(script.Parent.Sounds)
 
 local C = Ui.Colors
 
-export type ButtonLook = { text: string, fill: Color3, color: Color3, enabled: boolean }
+export type ButtonLook = {
+	text: string,
+	fill: Color3,
+	color: Color3,
+	enabled: boolean,
+	hover: Color3?, -- the border under the mouse; nil = Colors.BorderHover
+}
 
 export type Button = {
 	frame: TextButton,
@@ -33,6 +39,16 @@ Widgets.SCROLLBAR = 10
 local BORDER_SCALE = "BorderScale"
 local SLICE_SCALE = "SliceScale"
 local LAYOUT_SCALE = "LayoutScale"
+
+-- The accent colour of a tab.
+function Widgets.accent(tab: string): Color3
+	return (UiConfig.Accents :: any)[Ui.TabAccents[tab]]
+end
+
+-- A text size from ShopUiConfig.Layout, times its TextScale.
+function Widgets.textSize(base: number): number
+	return math.round(base * Ui.Layout.TextScale)
+end
 
 -- 9-slice borders keep their thickness when a UIScale shrinks the box, so on
 -- small screens they are thinned here. Call when the gui's scale changes.
@@ -98,7 +114,7 @@ function Widgets.icon(parent: Instance, image: string, size: number, x: number):
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, x, 0.5, 0),
 		Size = UDim2.fromOffset(size, size),
-		BackgroundColor3 = UiConfig.Colors.PanelLight,
+		BackgroundColor3 = C.IconBack,
 		BorderSizePixel = 0,
 		Image = image,
 		ScaleType = Enum.ScaleType.Crop,
@@ -124,11 +140,11 @@ function Widgets.clickable(parent: Instance, position: UDim2, size: UDim2, fill:
 	return frame
 end
 
--- The border turns red while the mouse is over the box.
-function Widgets.hoverBorder(frame: TextButton, normal: Color3): ImageLabel
+-- The border changes colour while the mouse is over the box.
+function Widgets.hoverBorder(frame: TextButton, normal: Color3, hover: Color3): ImageLabel
 	local border = Widgets.texture(frame, "Double", normal, Widgets.Z.Border)
 	frame.MouseEnter:Connect(function()
-		border.ImageColor3 = C.BorderHover
+		border.ImageColor3 = hover
 	end)
 	frame.MouseLeave:Connect(function()
 		border.ImageColor3 = normal
@@ -147,11 +163,13 @@ function Widgets.button(
 	local frame = Widgets.clickable(parent, position, size, look.fill, onClick)
 	local border = Widgets.texture(frame, "Double", C.Border, Widgets.Z.Border)
 	local label = Widgets.text(frame, look.text, textSize, look.color)
+	label.TextWrapped = true -- long ones take two lines
 
 	local enabled = true
 	local hovered = false
+	local hover = C.BorderHover
 	local function paint()
-		border.ImageColor3 = if not enabled then C.BorderDim elseif hovered then C.BorderHover else C.Border
+		border.ImageColor3 = if not enabled then C.BorderDim elseif hovered then hover else C.Border
 	end
 	frame.MouseEnter:Connect(function()
 		hovered = true
@@ -167,6 +185,7 @@ function Widgets.button(
 		label.TextColor3 = new.color
 		frame.BackgroundColor3 = new.fill
 		enabled = new.enabled
+		hover = new.hover or C.BorderHover
 		paint()
 	end
 	set(look)

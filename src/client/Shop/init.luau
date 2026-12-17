@@ -4,8 +4,8 @@
 --   Window        everything on screen while it's open
 --   Store         the player's money, entities and roll list
 --   EntityList, Preview, InfoPanel, RollListView   the parts of the window
--- While it's open the camera lock is paused, attacks are off, and the chat and
--- player list are hidden.
+-- While it's open the camera lock is paused, attacks are off, and the HUD, chat
+-- and player list are hidden.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local CameraLock = require(script.Parent.CameraLock)
+local Hud = require(script.Parent.Hud)
 local LocalState = require(script.Parent.LocalState)
 local Rough = require(script.Parent.Hud.Rough)
 local Sounds = require(script.Sounds)
@@ -63,6 +64,7 @@ function Shop.close()
 	old.destroy()
 	openButton.Enabled = true
 	showCovering()
+	Hud.setVisible(true)
 	LocalState.menuOpen = false
 	CameraLock.setMenuOpen("Shop", false)
 end
@@ -77,6 +79,7 @@ function Shop.open()
 	end)
 	openButton.Enabled = false
 	hideCovering()
+	Hud.setVisible(false)
 	LocalState.menuOpen = true
 	CameraLock.setMenuOpen("Shop", true)
 

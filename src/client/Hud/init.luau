@@ -17,17 +17,24 @@ local VitalsView = require(script.VitalsView)
 
 local Hud = {}
 
+local canvas: Frame
+
 function Hud.init()
 	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
 
 	Rough.watchStyle() -- /edges switches panel edges live
-	local canvas = HudRoot.create()
+	canvas = HudRoot.create()
 	local top = HudRoot.topStack(canvas, Vector2.new(420, TimerView.HEIGHT + 60), TimerView.WIDTH)
 	TimerView.init(top)
 	OverloadView.init(top, TimerView.HEIGHT)
 	VitalsView.init(canvas)
 	TeamCards.init(canvas)
 	AbilitySlots.init(canvas)
+end
+
+-- For full-screen menus. Everything keeps updating while it's hidden.
+function Hud.setVisible(visible: boolean)
+	(canvas.Parent :: ScreenGui).Enabled = visible
 end
 
 return Hud

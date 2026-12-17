@@ -1,5 +1,6 @@
 --!strict
--- The left panel: one row per entity of the open tab, with its price or OWNED.
+-- The left panel: one row per entity of the open tab, with its price or OWNED
+-- under the name.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -31,6 +32,7 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 	local scroller, setHeight = Widgets.scroller(panel, pad, pad - EDGE, pad - EDGE)
 	local rows: { Row } = {}
 	local selected: Config.Entity? = nil
+	local accent = C.Border -- of the open tab
 
 	local function paint(row: Row)
 		local chosen = row.entity == selected
@@ -43,8 +45,8 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 			row.price.Text = Widgets.price(row.entity.Price)
 			row.price.TextColor3 = if not Store.canAfford(row.entity)
 				then C.CantAfford
-				elseif chosen then C.OnBrush
-				else UiConfig.Colors.Text
+				elseif chosen then accent:Lerp(C.OnBrush, Ui.ChosenPriceShade)
+				else accent
 		end
 	end
 
@@ -65,21 +67,20 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 				onSelect(entity)
 			end
 		)
-		Widgets.hoverBorder(frame, C.BorderDim)
+		Widgets.hoverBorder(frame, C.BorderDim, accent)
 		local brush = Widgets.texture(frame, "Brush", C.Brush, Widgets.Z.Brush)
 		brush.Visible = false
 
 		Widgets.icon(frame, entity.Icon, Layout.RowIcon, 12)
-		local left = 12 + Layout.RowIcon + 12
-		local priceWidth = 76
-		local name = Widgets.text(frame, entity.Name, Layout.RowTextSize)
-		name.Position = UDim2.fromOffset(left, 0)
-		name.Size = UDim2.new(1, -left - priceWidth - 20, 1, 0)
+		local left = 12 + Layout.RowIcon + 14
+		local name = Widgets.text(frame, entity.Name, Widgets.textSize(Layout.RowTextSize))
+		name.Position = UDim2.new(0, left, 0.13, 0)
+		name.Size = UDim2.new(1, -left - 12, 0.4, 0)
 		name.TextXAlignment = Enum.TextXAlignment.Left
-		local price = Widgets.text(frame, "", Layout.RowTextSize - 3)
-		price.Position = UDim2.new(1, -priceWidth - 14, 0, 0)
-		price.Size = UDim2.new(0, priceWidth, 1, 0)
-		price.TextXAlignment = Enum.TextXAlignment.Right
+		local price = Widgets.text(frame, "", Widgets.textSize(Layout.PriceTextSize))
+		price.Position = UDim2.new(0, left, 0.52, 0)
+		price.Size = UDim2.new(1, -left - 12, 0.34, 0)
+		price.TextXAlignment = Enum.TextXAlignment.Left
 		return { entity = entity, frame = frame, brush = brush, name = name, price = price }
 	end
 
@@ -89,6 +90,7 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 				row.frame:Destroy()
 			end
 			table.clear(rows)
+			accent = Widgets.accent(tab)
 			for _, entity in Config.Entities do
 				if entity.Tab == tab then
 					table.insert(rows, makeRow(entity, #rows + 1))
