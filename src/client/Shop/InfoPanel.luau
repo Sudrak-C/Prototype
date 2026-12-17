@@ -25,7 +25,6 @@ local InfoPanel = {}
 
 local STATS = { "Health", "WalkSpeed", "SprintSpeed", "Stamina" }
 local EDGE = Widgets.EDGE
-local BLACK = Color3.new(0, 0, 0)
 
 -- `onAction` runs when the big button is clicked, whatever it says.
 function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): InfoPanel
@@ -67,7 +66,11 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			BorderSizePixel = 0,
 			ZIndex = Widgets.Z.Content,
 		}, panel)
-		local fill = Rough.new("Frame", { BorderSizePixel = 0 }, back)
+		local fill = Rough.new("Frame", {
+			BackgroundColor3 = C.Bar,
+			BackgroundTransparency = 1 - Ui.StatBars.Opacity,
+			BorderSizePixel = 0,
+		}, back)
 		bars[key] = { value = value, fill = fill }
 		y += Ui.StatBars.Height + 5
 	end
@@ -135,37 +138,23 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 		if not entity then
 			return
 		end
-		local accent = Widgets.accent(entity.Tab)
-		local accentFill = accent:Lerp(BLACK, Ui.ButtonShade)
+		local colors = (Ui.TabColors :: any)[entity.Tab]
 		local owned = Store.owns(entity)
 		local affordable = Store.canAfford(entity)
 		price.Text = if owned then Ui.Text.Owned else Widgets.price(entity.Price)
-		price.TextColor3 = if owned then C.Owned elseif affordable then accent else C.CantAfford
+		price.TextColor3 = if owned then C.Owned elseif affordable then UiConfig.Colors.Text else colors.CantAfford
 
 		if not owned then
 			button.set({
 				text = Ui.Text.Purchase,
-				fill = if affordable then accentFill else C.ButtonDisabled,
+				fill = if affordable then colors.Button else C.ButtonDisabled,
 				color = if affordable then UiConfig.Colors.Text else C.TextDisabled,
 				enabled = affordable,
-				hover = accent,
 			})
 		elseif Store.inRollList(entity) then
-			button.set({
-				text = Ui.Text.Remove,
-				fill = C.ButtonQuiet,
-				color = UiConfig.Colors.Text,
-				enabled = true,
-				hover = accent,
-			})
+			button.set({ text = Ui.Text.Remove, fill = C.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true })
 		else
-			button.set({
-				text = Ui.Text.Add,
-				fill = accentFill,
-				color = UiConfig.Colors.Text,
-				enabled = true,
-				hover = accent,
-			})
+			button.set({ text = Ui.Text.Add, fill = colors.Button, color = UiConfig.Colors.Text, enabled = true })
 		end
 	end
 
@@ -174,15 +163,13 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			current = entity
 			name.Text = entity.Name
 			quote.Text = `"{entity.Quote}"`
-			local accent = Widgets.accent(entity.Tab)
-			header.TextColor3 = accent
+			header.TextColor3 = Widgets.accent(entity.Tab)
 			local stats = ShopStats.of(entity) :: any
 			for key, bar in bars do
 				local amount: number? = stats and stats[key]
 				local full = (Ui.StatBars.Full :: any)[key]
 				bar.value.Text = if amount then string.format("%g", math.round(amount * 10) / 10) else "-"
 				bar.fill.Size = UDim2.fromScale(math.clamp((amount or 0) / full, 0, 1), 1)
-				bar.fill.BackgroundColor3 = accent
 			end
 			for _, box in boxes do
 				box:Destroy()

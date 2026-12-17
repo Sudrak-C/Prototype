@@ -17,7 +17,6 @@ export type ButtonLook = {
 	fill: Color3,
 	color: Color3,
 	enabled: boolean,
-	hover: Color3?, -- the border under the mouse; nil = Colors.BorderHover
 }
 
 export type Button = {
@@ -77,6 +76,7 @@ function Widgets.texture(parent: Instance, kind: string, color: Color3, z: numbe
 		Size = UDim2.new(1, bleed * 2, 1, bleed * 2),
 		Image = texture.Image,
 		ImageColor3 = color,
+		ImageTransparency = 0,
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = texture.SliceCenter,
 		SliceScale = math.max(texture.SliceScale * factor, 0.01),
@@ -141,10 +141,10 @@ function Widgets.clickable(parent: Instance, position: UDim2, size: UDim2, fill:
 end
 
 -- The border changes colour while the mouse is over the box.
-function Widgets.hoverBorder(frame: TextButton, normal: Color3, hover: Color3): ImageLabel
+function Widgets.hoverBorder(frame: TextButton, normal: Color3): ImageLabel
 	local border = Widgets.texture(frame, "Double", normal, Widgets.Z.Border)
 	frame.MouseEnter:Connect(function()
-		border.ImageColor3 = hover
+		border.ImageColor3 = C.BorderHover
 	end)
 	frame.MouseLeave:Connect(function()
 		border.ImageColor3 = normal
@@ -167,9 +167,8 @@ function Widgets.button(
 
 	local enabled = true
 	local hovered = false
-	local hover = C.BorderHover
 	local function paint()
-		border.ImageColor3 = if not enabled then C.BorderDim elseif hovered then hover else C.Border
+		border.ImageColor3 = if not enabled then C.BorderDim elseif hovered then C.BorderHover else C.Border
 	end
 	frame.MouseEnter:Connect(function()
 		hovered = true
@@ -185,7 +184,6 @@ function Widgets.button(
 		label.TextColor3 = new.color
 		frame.BackgroundColor3 = new.fill
 		enabled = new.enabled
-		hover = new.hover or C.BorderHover
 		paint()
 	end
 	set(look)

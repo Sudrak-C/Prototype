@@ -38,27 +38,38 @@ local ShopUiConfig = {
 		},
 	} :: { [string]: Texture },
 
-	-- Which of UiConfig.Accents each tab uses: for the selected tab's text, the
-	-- backdrop's tint, the prices, the stat bars, ABILITIES, the platform's ring,
-	-- the big button and the borders under the mouse.
-	TabAccents = { Protectors = "Savior", Hunters = "Hunter", RollList = "Neutral" } :: { [string]: string },
-	ButtonShade = 0.38, -- how much darker than the accent the big button is
-	ChosenPriceShade = 0.4, -- same, for the price on the selected row's light brush
+	-- Which of UiConfig.Accents each tab uses: for the line under the tab, the
+	-- ABILITIES header, the platform's ring and a hint of it in the backdrop.
+	TabAccents = {
+		Protectors = "SaviorAccent",
+		Hunters = "HunterAccent",
+		RollList = "NeutralAccent",
+	} :: { [string]: string },
+
+	-- What else differs between the two entity tabs.
+	TabColors = {
+		Protectors = {
+			CantAfford = Color3.fromRGB(120, 116, 112), -- price: muted grey
+			Button = Color3.fromRGB(60, 58, 66), -- PURCHASE and ADD TO ROLL LIST
+		},
+		Hunters = {
+			CantAfford = Color3.fromRGB(138, 46, 49), -- price: HunterAccent's hue, muted and dark
+			Button = Color3.fromRGB(128, 14, 18),
+		},
+	},
 
 	Colors = {
 		Border = Color3.fromRGB(226, 220, 208),
 		BorderDim = Color3.fromRGB(126, 121, 116), -- rows and ability boxes
-		BorderHover = Color3.fromRGB(205, 24, 30), -- X, REMOVE and SHOP
+		BorderHover = Color3.fromRGB(255, 253, 246), -- under the mouse
 		PanelFill = Color3.fromRGB(22, 22, 27),
 		RowFill = Color3.fromRGB(32, 31, 37),
 		IconBack = Color3.fromRGB(50, 48, 55), -- blank icons
-		BarBack = Color3.fromRGB(46, 45, 52), -- behind the stat bars
-		Brush = Color3.fromRGB(226, 220, 208), -- selected row
+		Bar = Color3.fromRGB(226, 220, 208), -- stat bars, in every tab
+		BarBack = Color3.fromRGB(46, 45, 52), -- behind them
+		Brush = Color3.fromRGB(226, 220, 208), -- selected tab and row
 		OnBrush = Color3.fromRGB(14, 12, 12), -- text on it
-		TabBrush = Color3.fromRGB(56, 54, 62), -- selected tab; its text is the accent
-		TabText = Color3.fromRGB(166, 161, 153), -- the other tabs
 		Owned = Color3.fromRGB(150, 145, 138),
-		CantAfford = Color3.fromRGB(140, 52, 52), -- muted red
 		ButtonQuiet = Color3.fromRGB(38, 37, 43), -- remove, close, shop
 		ButtonDisabled = Color3.fromRGB(32, 30, 34),
 		TextDisabled = Color3.fromRGB(106, 100, 98),
@@ -70,9 +81,8 @@ local ShopUiConfig = {
 	Background = {
 		TopColor = Color3.fromRGB(28, 28, 34),
 		BottomColor = Color3.fromRGB(14, 14, 18),
-		AccentTint = 0.05, -- how far both go towards the tab's accent; 0 = not at all
+		AccentTint = 0.08, -- how far all of it goes towards the tab's accent; 0 = not at all
 		SmokeOpacity = 0.45, -- UiConfig.GrungeTextureId
-		SmokeTint = 0.35, -- how far the smoke goes towards the accent
 		SmokeScale = 1.9, -- x the screen's longest side
 		VignetteOpacity = 0.4,
 		VignetteSize = 0.3, -- how far in, as a share of the screen
@@ -130,9 +140,17 @@ local ShopUiConfig = {
 		TextSize = 21,
 	},
 
+	-- The thin line under the selected tab, in its accent.
+	TabLine = {
+		Width = 0.7, -- x the tab's width
+		Height = 2, -- pixels
+		Gap = 4, -- below the tab
+	},
+
 	-- The bars under the stats.
 	StatBars = {
 		Height = 6, -- pixels
+		Opacity = 0.8, -- of the filled part
 		Full = { Health = 400, WalkSpeed = 20, SprintSpeed = 30, Stamina = 150 }, -- a full bar
 	},
 

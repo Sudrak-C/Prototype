@@ -32,7 +32,6 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 	local scroller, setHeight = Widgets.scroller(panel, pad, pad - EDGE, pad - EDGE)
 	local rows: { Row } = {}
 	local selected: Config.Entity? = nil
-	local accent = C.Border -- of the open tab
 
 	local function paint(row: Row)
 		local chosen = row.entity == selected
@@ -44,9 +43,9 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 		else
 			row.price.Text = Widgets.price(row.entity.Price)
 			row.price.TextColor3 = if not Store.canAfford(row.entity)
-				then C.CantAfford
-				elseif chosen then accent:Lerp(C.OnBrush, Ui.ChosenPriceShade)
-				else accent
+				then (Ui.TabColors :: any)[row.entity.Tab].CantAfford
+				elseif chosen then C.OnBrush
+				else UiConfig.Colors.Text
 		end
 	end
 
@@ -67,7 +66,7 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 				onSelect(entity)
 			end
 		)
-		Widgets.hoverBorder(frame, C.BorderDim, accent)
+		Widgets.hoverBorder(frame, C.BorderDim)
 		local brush = Widgets.texture(frame, "Brush", C.Brush, Widgets.Z.Brush)
 		brush.Visible = false
 
@@ -90,7 +89,6 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 				row.frame:Destroy()
 			end
 			table.clear(rows)
-			accent = Widgets.accent(tab)
 			for _, entity in Config.Entities do
 				if entity.Tab == tab then
 					table.insert(rows, makeRow(entity, #rows + 1))

@@ -112,7 +112,7 @@ local function makeBackground(): (ScreenGui, (accent: Color3) -> ())
 			settings.BottomColor:Lerp(accent, settings.AccentTint)
 		)
 		if smoke then
-			smoke.ImageColor3 = WHITE:Lerp(accent, settings.SmokeTint)
+			smoke.ImageColor3 = WHITE:Lerp(accent, settings.AccentTint)
 		end
 	end
 end
@@ -301,7 +301,7 @@ function Window.new(onClose: () -> ()): Window
 	end)
 
 	-- Tabs.
-	local tabs: { [TabName]: { brush: ImageLabel, label: TextLabel } } = {}
+	local tabs: { [TabName]: { brush: ImageLabel, label: TextLabel, line: Frame } } = {}
 	local currentTab: TabName? = nil
 	local function showTab(name: TabName)
 		if name == currentTab then
@@ -310,7 +310,8 @@ function Window.new(onClose: () -> ()): Window
 		currentTab = name
 		for other, tab in tabs do
 			tab.brush.Visible = other == name
-			tab.label.TextColor3 = if other == name then Widgets.accent(name) else C.TabText
+			tab.line.Visible = other == name
+			tab.label.TextColor3 = if other == name then C.OnBrush else UiConfig.Colors.Text
 		end
 		tintBackground(Widgets.accent(name))
 		rollView.Visible = name == "RollList"
@@ -350,10 +351,19 @@ function Window.new(onClose: () -> ()): Window
 			end
 		)
 		button.BackgroundTransparency = 1
-		local brush = Widgets.texture(button, "Brush", C.TabBrush, Widgets.Z.Brush)
+		local brush = Widgets.texture(button, "Brush", C.Brush, Widgets.Z.Brush)
 		brush.Visible = false
 		tabs[name] = {
 			brush = brush,
+			line = Rough.new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 1, Ui.TabLine.Gap),
+				Size = UDim2.new(Ui.TabLine.Width, 0, 0, Ui.TabLine.Height),
+				BackgroundColor3 = Widgets.accent(name),
+				BorderSizePixel = 0,
+				Visible = false,
+				ZIndex = Widgets.Z.Content,
+			}, button),
 			label = Widgets.text(button, (Ui.Text.Tabs :: any)[name], Widgets.textSize(Layout.TabTextSize)),
 		}
 	end

@@ -206,7 +206,7 @@ local function perform(session: Session.Session, results: Config.Results)
 
 	local function makeRow(row: number, label: string, cards: number, accent: Color3): { Card.Card }
 		local y = Layout.TopMargin + rowHeight * (row - 1)
-		local text = Rough.text(content, label, Layout.LabelTextSize, accent)
+		local text = Rough.text(content, label, Layout.LabelTextSize)
 		text.Position = UDim2.fromOffset(0, y)
 		text.Size = UDim2.new(1, 0, 0, Layout.LabelHeight)
 
@@ -218,9 +218,9 @@ local function perform(session: Session.Session, results: Config.Results)
 		end
 		return list
 	end
-	local survivor = makeRow(1, Config.Labels.Survivor, 1, Accents.Survivor)[1]
-	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, Accents.Savior)
-	local hunter = makeRow(3, Config.Labels.Hunter, 1, Accents.Hunter)[1]
+	local survivor = makeRow(1, Config.Labels.Survivor, 1, Accents.SurvivorAccent)[1]
+	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, Accents.SaviorAccent)
+	local hunter = makeRow(3, Config.Labels.Hunter, 1, Accents.HunterAccent)[1]
 
 	local function roll(
 		card: Card.Card,
