@@ -9,7 +9,7 @@ local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local AnimationPreload = require(script.Parent.AnimationPreload)
 
 local LocalState = {
-	menuOpen = false, -- a full-screen menu (Shop) is open: no attacks or parry
+	menuOpen = false, -- a full-screen menu (Shop, Armory) is open: no attacks or parry. Set by MenuChrome.
 }
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.

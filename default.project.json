@@ -22,7 +22,13 @@
         "ShopBuy": { "$className": "RemoteFunction" },
         "ShopSetEquipped": { "$className": "RemoteFunction" },
         "ShopState": { "$className": "RemoteEvent" },
-        "ShopOpen": { "$className": "RemoteEvent" }
+        "ShopOpen": { "$className": "RemoteEvent" },
+        "ArmoryGetState": { "$className": "RemoteFunction" },
+        "ArmoryBuy": { "$className": "RemoteFunction" },
+        "ArmoryEquip": { "$className": "RemoteFunction" },
+        "ArmoryAvatar": { "$className": "RemoteFunction" },
+        "ArmoryState": { "$className": "RemoteEvent" },
+        "ArmoryOpen": { "$className": "RemoteEvent" }
       }
     },
 

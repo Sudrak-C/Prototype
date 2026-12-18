@@ -1,6 +1,7 @@
 --!strict
 -- The left panel: one row per entity of the open tab, with its price or OWNED
--- under the name.
+-- under the name. On a tab switch the rows slide in from the left one after
+-- another (ShopUiConfig.Motion).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,12 +9,15 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ShopConfig"))
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local Motion = require(script.Parent.Motion)
 local Sounds = require(script.Parent.Sounds)
 local Store = require(script.Parent.Store)
+local Tint = require(script.Parent.Tint)
 local Widgets = require(script.Parent.Widgets)
 
 local C = Ui.Colors
 local Layout = Ui.Layout
+local M = Ui.Motion
 
 type Row = { entity: Config.Entity, frame: TextButton, brush: ImageLabel, name: TextLabel, price: TextLabel }
 
@@ -27,7 +31,8 @@ local EntityList = {}
 
 local EDGE = Widgets.EDGE
 
-function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): EntityList
+-- The rows' shading follows `tint`.
+function EntityList.new(panel: Frame, tint: Tint.Tint, onSelect: (entity: Config.Entity) -> ()): EntityList
 	local pad = Layout.PanelPadding
 	local scroller, setHeight = Widgets.scroller(panel, pad, pad - EDGE, pad - EDGE)
 	local rows: { Row } = {}
@@ -66,6 +71,7 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 				onSelect(entity)
 			end
 		)
+		Widgets.rowShade(frame, tint)
 		Widgets.hoverBorder(frame, C.BorderDim)
 		local brush = Widgets.texture(frame, "Brush", C.Brush, Widgets.Z.Brush)
 		brush.Visible = false
@@ -97,6 +103,11 @@ function EntityList.new(panel: Frame, onSelect: (entity: Config.Entity) -> ()): 
 			scroller.CanvasPosition = Vector2.zero
 			setHeight(EDGE * 2 + #rows * (Layout.RowHeight + Layout.RowGap) - Layout.RowGap)
 			refresh()
+			for i, row in rows do
+				local delay = (i - 1) * M.RowStagger
+				Motion.slideIn(row.frame, Vector2.new(-M.RowSlide, 0), M.RowSlideTime, M.RowSlideStyle, delay)
+				Motion.fadeIn(row.frame, M.RowSlideTime, delay)
+			end
 		end,
 		select = function(entity)
 			selected = entity

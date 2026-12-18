@@ -58,12 +58,20 @@ local ShopUiConfig = {
 		},
 	},
 
+	-- The dark colour of each side, behind everything: the backdrop, the edges of
+	-- the panels and the rows. Changes smoothly with the tab.
+	RoleTints = {
+		Protectors = Color3.fromRGB(14, 32, 56), -- deep steel blue
+		Hunters = Color3.fromRGB(72, 4, 8), -- deep blood red
+		RollList = Color3.fromRGB(26, 25, 28), -- neutral
+	} :: { [string]: Color3 },
+
 	Colors = {
 		Border = Color3.fromRGB(226, 220, 208),
 		BorderDim = Color3.fromRGB(126, 121, 116), -- rows and ability boxes
 		BorderHover = Color3.fromRGB(255, 253, 246), -- under the mouse
-		PanelFill = Color3.fromRGB(22, 22, 27),
-		RowFill = Color3.fromRGB(32, 31, 37),
+		PanelFill = Color3.fromRGB(12, 12, 14), -- near-black, against the off-white borders
+		RowFill = Color3.fromRGB(18, 17, 21),
 		IconBack = Color3.fromRGB(50, 48, 55), -- blank icons
 		Bar = Color3.fromRGB(226, 220, 208), -- stat bars, in every tab
 		BarBack = Color3.fromRGB(46, 45, 52), -- behind them
@@ -75,17 +83,44 @@ local ShopUiConfig = {
 		TextDisabled = Color3.fromRGB(106, 100, 98),
 		Warning = Color3.fromRGB(205, 24, 30),
 	},
-	PanelTransparency = 0.1, -- of the fill behind the heavy borders
+	PanelTransparency = 0.04, -- of the fill behind the heavy borders
 
-	-- Solid: nothing of the game shows through.
+	-- Grunge inside every panel, over the fill and behind the borders, rows and
+	-- text. Clipped to the panel.
+	PanelSmoke = {
+		Image = "rbxassetid://79267713786011", -- "" = none
+		Color = Color3.fromRGB(226, 220, 208),
+		Transparency = 0.87, -- 1 = invisible
+		ScaleType = Enum.ScaleType.Crop, -- or Tile, which repeats it TileSize apart
+		TileSize = 256, -- pixels, only for Tile
+		Inset = 4, -- pixels kept free inside the panel's edge, under the border
+	},
+
+	-- The role tint creeping in from the edges of every panel, so none looks flat.
+	PanelShade = {
+		Opacity = 0.6, -- at the very edge; 0 = none
+		Size = 0.3, -- how far in it reaches, as a share of the panel (at most 0.5)
+	},
+
+	-- The role tint in the entity rows: strongest on the left, gone further right.
+	RowShade = {
+		Opacity = 0.45, -- at the left edge; 0 = none
+		Reach = 0.75, -- share of the row it covers
+	},
+
+	-- Solid: nothing of the game shows through. Also behind the armory.
 	Background = {
-		TopColor = Color3.fromRGB(28, 28, 34),
-		BottomColor = Color3.fromRGB(14, 14, 18),
-		AccentTint = 0.08, -- how far all of it goes towards the tab's accent; 0 = not at all
-		SmokeOpacity = 0.45, -- UiConfig.GrungeTextureId
+		TopColor = Color3.fromRGB(10, 10, 12),
+		BottomColor = Color3.fromRGB(3, 3, 4),
+		TintOpacity = 0.35, -- the role tint at the bottom of the screen...
+		TintTopOpacity = 0.12, -- ...and at the top
+		SmokeImage = "rbxassetid://79267713786011", -- "" = none
+		SmokeOpacity = 0.22,
+		SmokeTint = 0.5, -- how far the smoke goes towards the role tint
 		SmokeScale = 1.9, -- x the screen's longest side
-		VignetteOpacity = 0.4,
-		VignetteSize = 0.3, -- how far in, as a share of the screen
+		VignetteOpacity = 0.92, -- black at the very edges
+		VignetteSize = 0.34, -- how far in it reaches, as a share of the screen
+		VignetteLayers = 2, -- drawn this many times; more = darker corners
 	},
 
 	-- The shop covers the whole screen. These are shares of its width and height.
@@ -194,8 +229,50 @@ local ShopUiConfig = {
 		},
 	},
 
-	OpenTime = 0.18, -- seconds
-	OpenSlide = 24, -- pixels the contents slide up
+	-- Everything that moves, in the shop and the armory. Times in seconds,
+	-- distances in pixels on a screen of Layout.ReferenceSize.
+	Motion = {
+		TintTime = 0.45, -- the role tint following the tab
+
+		-- Opening the shop.
+		BackgroundFadeTime = 0.25,
+		PanelSlide = 110, -- the panels come in from their sides this far
+		PanelSlideTime = 0.4,
+		PanelSlideStyle = Enum.EasingStyle.Quart, -- Out
+		TopBarDrop = 30, -- the tabs, the money and X come down this far
+		TopBarDropTime = 0.3,
+
+		-- Stat bars fill from 0 and their numbers count up, on every selection.
+		StatFillTime = 0.45,
+		StatFillStyle = Enum.EasingStyle.Quart, -- Out
+		StatStagger = 0.06, -- from one bar to the next
+
+		-- The line under the selected tab spreads out from its middle; the old one
+		-- shrinks back into its middle.
+		TabLineGrowTime = 0.25,
+		TabLineGrowStyle = Enum.EasingStyle.Back, -- Out
+		TabLineShrinkTime = 0.15,
+
+		-- On a tab switch the rows slide in from the left, one after another.
+		RowSlide = 46,
+		RowSlideTime = 0.3,
+		RowSlideStyle = Enum.EasingStyle.Quart, -- Out
+		RowStagger = 0.045,
+
+		-- The model fades in and rises a little whenever it changes.
+		ModelFadeTime = 0.35,
+		ModelRise = 16,
+
+		InfoFadeTime = 0.25, -- the right panel's contents, on a tab switch or selection
+
+		-- Buttons, tabs, rows and armory slots.
+		PressScale = 0.94, -- while held down
+		PressTime = 0.06,
+		ReleaseTime = 0.25, -- springs back with Back Out
+		HoverBrighten = 0.06, -- the fill goes this far towards white; 0 = not at all
+		HoverTime = 0.1,
+	},
+
 	MessageTime = 2.5, -- seconds a message stays
 
 	Text = {
@@ -230,6 +307,7 @@ local ShopUiConfig = {
 		Click = { Id = "", Volume = 0.5, PlaybackSpeed = 1 },
 		Purchase = { Id = "", Volume = 0.8, PlaybackSpeed = 1 },
 		Error = { Id = "", Volume = 0.6, PlaybackSpeed = 1 },
+		Equip = { Id = "", Volume = 0.7, PlaybackSpeed = 1 }, -- an item stamped into an armory slot
 	} :: { [string]: { Id: string, Volume: number, PlaybackSpeed: number } },
 }
 

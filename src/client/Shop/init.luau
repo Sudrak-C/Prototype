@@ -4,21 +4,19 @@
 --   Window        everything on screen while it's open
 --   Store         the player's money, entities and roll list
 --   EntityList, Preview, InfoPanel, RollListView   the parts of the window
+--   Backdrop, Tint, Motion, Widgets   shared with the armory
 -- While it's open the camera lock is paused, attacks are off, and the HUD, chat
--- and player list are hidden.
+-- and player list are hidden (MenuChrome).
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
-local CameraLock = require(script.Parent.CameraLock)
-local Hud = require(script.Parent.Hud)
-local LocalState = require(script.Parent.LocalState)
+local MenuChrome = require(script.Parent.MenuChrome)
 local Rough = require(script.Parent.Hud.Rough)
 local Sounds = require(script.Sounds)
 local Store = require(script.Store)
@@ -27,28 +25,14 @@ local Window = require(script.Window)
 
 local Shop = {}
 
+local NAME = "Shop"
+
 local window: Window.Window? = nil
 local connections: { RBXScriptConnection } = {} -- only while it's open
 local openButton: ScreenGui
 
--- Roblox's own windows that would cover the tabs and the money.
-local COVERING = { Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList }
-local hidden: { Enum.CoreGuiType } = {} -- the ones the shop turned off
-
-local function hideCovering()
-	for _, kind in COVERING do
-		if StarterGui:GetCoreGuiEnabled(kind) then
-			StarterGui:SetCoreGuiEnabled(kind, false)
-			table.insert(hidden, kind)
-		end
-	end
-end
-
-local function showCovering()
-	for _, kind in hidden do
-		StarterGui:SetCoreGuiEnabled(kind, true)
-	end
-	table.clear(hidden)
+function Shop.isOpen(): boolean
+	return window ~= nil
 end
 
 function Shop.close()
@@ -63,14 +47,12 @@ function Shop.close()
 	table.clear(connections)
 	old.destroy()
 	openButton.Enabled = true
-	showCovering()
-	Hud.setVisible(true)
-	LocalState.menuOpen = false
-	CameraLock.setMenuOpen("Shop", false)
+	MenuChrome.leave(NAME)
 end
 
 function Shop.open()
-	if window then
+	-- Not over another menu (the armory).
+	if window or MenuChrome.anyOpen() then
 		return
 	end
 	window = Window.new(function()
@@ -78,10 +60,7 @@ function Shop.open()
 		Shop.close()
 	end)
 	openButton.Enabled = false
-	hideCovering()
-	Hud.setVisible(false)
-	LocalState.menuOpen = true
-	CameraLock.setMenuOpen("Shop", true)
+	MenuChrome.enter(NAME, Shop.close)
 
 	-- Escape belongs to Roblox: it always opens Roblox's own menu too, and may
 	-- not reach scripts as a key. So that menu opening also closes the shop.
@@ -103,10 +82,13 @@ local function makeOpenButton()
 	openButton.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	openButton.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
+	-- Sized like the HUD. The scale is on a holder: the button has its own for
+	-- the press.
+	local holder = Rough.holder(openButton, UDim2.fromOffset(settings.Size.X, settings.Size.Y), settings.Position)
 	local button = Widgets.button(
-		openButton,
-		settings.Position,
-		UDim2.fromOffset(settings.Size.X, settings.Size.Y),
+		holder,
+		UDim2.new(),
+		UDim2.fromScale(1, 1),
 		settings.TextSize,
 		{ text = settings.Text, fill = Ui.Colors.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
 		function()
@@ -115,8 +97,7 @@ local function makeOpenButton()
 		end
 	)
 
-	-- Sized like the HUD.
-	local scale = Rough.new("UIScale", {}, button.frame)
+	local scale = Rough.new("UIScale", {}, holder)
 	local function fit()
 		local space, reference = openButton.AbsoluteSize, UiConfig.Scale.ReferenceSize
 		scale.Scale = math.clamp(

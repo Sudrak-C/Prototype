@@ -1,9 +1,11 @@
 --!strict
 -- The 3D model in the middle of the shop: the entity's rig on a platform,
 -- playing its idle, or a black silhouette of it if the player doesn't own it.
+-- The armory shows the player's own avatar with it (showModel).
 -- Drag to turn it; left alone it turns slowly by itself.
 -- The camera goes round the model, so the rig is never moved by the rotation.
 -- The platform and camera are fitted to the animated pose (ModelBounds).
+-- Every new model fades in and rises a little (ShopUiConfig.Motion).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,9 +18,19 @@ local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local ModelBounds = require(script.Parent.ModelBounds)
 
+export type ModelOptions = {
+	idle: string, -- "rbxassetid://..." or "" for a static pose
+	yaw: number, -- degrees
+	locked: boolean, -- shown as a silhouette
+	accent: Color3, -- the ring around the platform
+	name: string, -- for warnings
+}
+
 export type Preview = {
 	-- `accent` colours the ring around the platform.
 	show: (entity: Config.Entity, locked: boolean, accent: Color3) -> (),
+	-- A copy of `template` (nil = NO MODEL). The template isn't changed.
+	showModel: (template: Model?, options: ModelOptions) -> (),
 	clear: () -> (), -- removes the model and stops its animation
 	destroy: () -> (),
 }
@@ -86,7 +98,15 @@ end
 
 -- Fills `parent`, which must already be on screen (animations only load inside
 -- the game). The model stays within `share` of its width, in the middle.
-function Preview.new(parent: GuiObject, share: number): Preview
+-- `overrides` replaces some of ShopUiConfig.Preview (and ModelFadeTime /
+-- ModelRise of ShopUiConfig.Motion) for this preview only.
+function Preview.new(parent: GuiObject, share: number, overrides: { [string]: any }?): Preview
+	local Settings: typeof(Ui.Preview) = if overrides
+		then setmetatable(table.clone(overrides), { __index = Ui.Preview }) :: any
+		else Ui.Preview
+	local fadeTime: number = (overrides and overrides.ModelFadeTime) or Ui.Motion.ModelFadeTime
+	local rise: number = (overrides and overrides.ModelRise) or Ui.Motion.ModelRise
+
 	local view = Rough.new("ViewportFrame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
@@ -130,6 +150,7 @@ function Preview.new(parent: GuiObject, share: number): Preview
 	local measuring: ModelBounds.ModelBounds? = nil -- still looking at the idle's poses
 	local samples = 0
 	local revealBy = 0 -- show the model now even if it hasn't been measured
+	local shownAt = os.clock() -- when the fade-in started; the empty platform fades in too
 
 	local box = EMPTY
 	local aspect = 1 -- of the view; update() corrects it
@@ -227,24 +248,23 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		placeCamera(thickness, ringRadius)
 	end
 
-	local function show(entity: Config.Entity, locked: boolean, accent: Color3)
+	local function showModel(template: Model?, options: ModelOptions)
 		clear()
-		ring.Color = accent
+		ring.Color = options.accent
 		orbit = 0
-		local folder = ReplicatedStorage:FindFirstChild("ShopModels")
-		local template = folder and folder:FindFirstChild(entity.Name)
+		shownAt = os.clock()
 		noModel.Visible = template == nil
-		if not (template and template:IsA("Model")) then
+		if not template then
 			setBox(EMPTY)
 			return
 		end
 
 		local clone = template:Clone()
-		clone:PivotTo(CFrame.Angles(0, math.rad(entity.Yaw), 0))
-		if entity.IdleAnimation ~= "" then
+		clone:PivotTo(CFrame.Angles(0, math.rad(options.yaw), 0))
+		if options.idle ~= "" then
 			alignToMixamo(clone)
 		end
-		if locked and Settings.LockedSilhouette then
+		if options.locked and Settings.LockedSilhouette then
 			makeSilhouette(clone)
 		end
 		clone.Parent = world
@@ -252,9 +272,9 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		local bounds = ModelBounds.new(clone)
 		setBox(if bounds then bounds.box() else EMPTY)
 
-		if entity.IdleAnimation ~= "" then
+		if options.idle ~= "" then
 			local animation = Instance.new("Animation")
-			animation.AnimationId = entity.IdleAnimation
+			animation.AnimationId = options.idle
 			local animator = findAnimator(clone)
 			local ok, loaded = pcall(animator.LoadAnimation, animator, animation)
 			if ok then
@@ -266,9 +286,21 @@ function Preview.new(parent: GuiObject, share: number): Preview
 				samples = 0
 				revealBy = os.clock() + Settings.LoadTimeout
 			else
-				warn(`[Shop] couldn't load the idle of {entity.Name}: {loaded}`)
+				warn(`[Shop] couldn't load the idle of {options.name}: {loaded}`)
 			end
 		end
+	end
+
+	local function show(entity: Config.Entity, locked: boolean, accent: Color3)
+		local folder = ReplicatedStorage:FindFirstChild("ShopModels")
+		local template = folder and folder:FindFirstChild(entity.Name)
+		showModel(if template and template:IsA("Model") then template else nil, {
+			idle = entity.IdleAnimation,
+			yaw = entity.Yaw,
+			locked = locked,
+			accent = accent,
+			name = entity.Name,
+		})
 	end
 
 	-- Steps through the whole idle, one pose per frame, and frames all of them.
@@ -308,8 +340,17 @@ function Preview.new(parent: GuiObject, share: number): Preview
 		camera.CFrame = frame
 		-- The light stays with the viewer, as if the model itself turned.
 		view.LightDirection = frame:VectorToWorldSpace(Settings.LightDirection)
-		-- Hidden while it's being measured, unless that takes too long.
-		view.ImageTransparency = if measuring and os.clock() < revealBy then 1 else 0
+		-- Hidden while it's being measured, unless that takes too long. Then it
+		-- fades in, rising the last few pixels (cubic out).
+		local now = os.clock()
+		local hidden = measuring ~= nil and now < revealBy
+		if hidden then
+			shownAt = now
+		end
+		local t = if fadeTime > 0 then math.clamp((now - shownAt) / fadeTime, 0, 1) else 1
+		local eased = 1 - (1 - t) ^ 3
+		view.ImageTransparency = if hidden then 1 else 1 - eased
+		view.Position = UDim2.fromOffset(0, rise * (1 - eased))
 	end
 
 	handle.InputBegan:Connect(function(input)
@@ -345,6 +386,7 @@ function Preview.new(parent: GuiObject, share: number): Preview
 
 	return {
 		show = show,
+		showModel = showModel,
 		clear = clear,
 		destroy = function()
 			for _, connection in connections do

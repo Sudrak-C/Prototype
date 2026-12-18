@@ -1,8 +1,10 @@
 --!strict
 -- The right panel: the selected entity's name, quote, stat bars and abilities,
--- then its price and the buy / roll list button.
+-- then its price and the buy / roll list button. On every selection the bars
+-- fill from 0 and their numbers count up (ShopUiConfig.Motion).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ShopConfig"))
@@ -10,30 +12,47 @@ local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local ShopStats = require(Shared:WaitForChild("ShopStats"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local Motion = require(script.Parent.Motion)
 local Store = require(script.Parent.Store)
 local Widgets = require(script.Parent.Widgets)
 
 local C = Ui.Colors
 local Layout = Ui.Layout
+local M = Ui.Motion
 
 export type InfoPanel = {
 	show: (entity: Config.Entity) -> (),
+	fadeIn: () -> (), -- the contents, not the panel
 	refresh: () -> (), -- after the player's state changed
 }
+
+type Bar = { value: TextLabel, fill: Frame, count: NumberValue, target: number, tweens: { Tween } }
 
 local InfoPanel = {}
 
 local STATS = { "Health", "WalkSpeed", "SprintSpeed", "Stamina" }
 local EDGE = Widgets.EDGE
 
+-- 24 -> "24", 16.5 -> "16.5", counting up to `target` in its own precision.
+local function formatStat(value: number, target: number): string
+	if target == math.floor(target) then
+		return string.format("%d", math.round(value))
+	end
+	return string.format("%g", math.round(value * 10) / 10)
+end
+
 -- `onAction` runs when the big button is clicked, whatever it says.
 function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): InfoPanel
 	local pad = Layout.PanelPadding
 	local current: Config.Entity? = nil
 
+	-- Everything inside the border, so it can fade without it.
+	local content = Rough.holder(panel, UDim2.fromScale(1, 1))
+	content.ZIndex = Widgets.Z.Content
+
 	-- A full-width line of text at height y.
 	local function line(text: string, y: number, height: number, textSize: number, color: Color3?): TextLabel
-		local label = Widgets.text(panel, text, textSize, color)
+		local label = Widgets.text(content, text, textSize, color)
 		label.Position = UDim2.fromOffset(pad, y)
 		label.Size = UDim2.new(1, -pad * 2, 0, height)
 		return label
@@ -45,15 +64,15 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 	quote.FontFace = Font.new(quote.FontFace.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
 
 	local y = pad + 34 + 38 + 6
-	local divider = Rough.line(panel, 0, 1, C.BorderDim)
+	local divider = Rough.line(content, 0, 1, C.BorderDim)
 	divider.Size = UDim2.new(1, -pad * 2, 0, 4)
 	divider.Position = UDim2.fromOffset(pad, y)
 	divider.ZIndex = Widgets.Z.Content
 	y += 8
 
-	local bars: { [string]: { value: TextLabel, fill: Frame } } = {}
+	local bars: { Bar } = {}
 	local statSize = Widgets.textSize(Layout.StatTextSize)
-	for _, key in STATS do
+	for i, key in STATS do
 		local label = line((Ui.Text.Stats :: any)[key], y, statSize + 4, statSize, UiConfig.Colors.TextDim)
 		label.TextXAlignment = Enum.TextXAlignment.Left
 		local value = line("", y, statSize + 4, statSize)
@@ -65,13 +84,14 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			BackgroundColor3 = C.BarBack,
 			BorderSizePixel = 0,
 			ZIndex = Widgets.Z.Content,
-		}, panel)
+		}, content)
 		local fill = Rough.new("Frame", {
+			Size = UDim2.fromScale(0, 1),
 			BackgroundColor3 = C.Bar,
 			BackgroundTransparency = 1 - Ui.StatBars.Opacity,
 			BorderSizePixel = 0,
 		}, back)
-		bars[key] = { value = value, fill = fill }
+		bars[i] = { value = value, fill = fill, count = Instance.new("NumberValue"), target = 0, tweens = {} }
 		y += Ui.StatBars.Height + 5
 	end
 
@@ -86,11 +106,11 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 	local priceY = buttonY + priceSize + 12
 	local price = line("", 0, priceSize + 4, priceSize)
 	price.Position = UDim2.new(0, pad, 1, -priceY)
-	local scroller, setHeight = Widgets.scroller(panel, pad, y, priceY + 4)
+	local scroller, setHeight = Widgets.scroller(content, pad, y, priceY + 4)
 	local boxes: { Frame } = {}
 
 	local button = Widgets.button(
-		panel,
+		content,
 		UDim2.new(0, pad, 1, -buttonY),
 		UDim2.new(1, -pad * 2, 0, Layout.ButtonHeight),
 		Widgets.textSize(Layout.ButtonTextSize),
@@ -133,6 +153,48 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 		return box
 	end
 
+	-- Every bar from 0 to its value, one shortly after the other.
+	local function fillBars(stats: any)
+		for i, bar in bars do
+			for _, tween in bar.tweens do
+				tween:Cancel()
+			end
+			table.clear(bar.tweens)
+			local key = STATS[i]
+			local amount: number? = stats and stats[key]
+			local full = (Ui.StatBars.Full :: any)[key]
+			bar.fill.Size = UDim2.fromScale(0, 1)
+			if not amount then
+				bar.value.Text = "-"
+				continue
+			end
+			local target = amount
+			bar.target = target
+			bar.count.Value = 0
+			bar.value.Text = formatStat(0, target)
+			local info = TweenInfo.new(
+				M.StatFillTime,
+				M.StatFillStyle,
+				Enum.EasingDirection.Out,
+				0,
+				false,
+				(i - 1) * M.StatStagger
+			)
+			bar.tweens = {
+				TweenService:Create(bar.fill, info, { Size = UDim2.fromScale(math.clamp(target / full, 0, 1), 1) }),
+				TweenService:Create(bar.count, info, { Value = target }),
+			}
+			for _, tween in bar.tweens do
+				tween:Play()
+			end
+		end
+	end
+	for _, bar in bars do
+		bar.count.Changed:Connect(function(value)
+			bar.value.Text = formatStat(value, bar.target)
+		end)
+	end
+
 	local function refresh()
 		local entity = current
 		if not entity then
@@ -164,13 +226,7 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			name.Text = entity.Name
 			quote.Text = `"{entity.Quote}"`
 			header.TextColor3 = Widgets.accent(entity.Tab)
-			local stats = ShopStats.of(entity) :: any
-			for key, bar in bars do
-				local amount: number? = stats and stats[key]
-				local full = (Ui.StatBars.Full :: any)[key]
-				bar.value.Text = if amount then string.format("%g", math.round(amount * 10) / 10) else "-"
-				bar.fill.Size = UDim2.fromScale(math.clamp((amount or 0) / full, 0, 1), 1)
-			end
+			fillBars(ShopStats.of(entity))
 			for _, box in boxes do
 				box:Destroy()
 			end
@@ -181,6 +237,9 @@ function InfoPanel.new(panel: Frame, onAction: (entity: Config.Entity) -> ()): I
 			scroller.CanvasPosition = Vector2.zero
 			setHeight(EDGE * 2 + #entity.Abilities * (Layout.AbilityHeight + Layout.RowGap) - Layout.RowGap)
 			refresh()
+		end,
+		fadeIn = function()
+			Motion.fadeIn(content, M.InfoFadeTime)
 		end,
 		refresh = refresh,
 	}

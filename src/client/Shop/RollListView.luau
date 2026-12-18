@@ -10,6 +10,7 @@ local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Store = require(script.Parent.Store)
+local Tint = require(script.Parent.Tint)
 local Widgets = require(script.Parent.Widgets)
 
 local C = Ui.Colors
@@ -38,6 +39,7 @@ local function makeGroup(
 	tab: Config.Tab,
 	title: string,
 	warningText: string,
+	tint: Tint.Tint,
 	onRemove: (entity: Config.Entity) -> ()
 ): () -> ()
 	local pad = Layout.PanelPadding
@@ -46,7 +48,8 @@ local function makeGroup(
 		position,
 		UDim2.new(0.5, -Layout.Gap / 2, 1, -NOTE),
 		C.PanelFill,
-		Ui.PanelTransparency
+		Ui.PanelTransparency,
+		tint
 	)
 	local header = Widgets.text(panel, "", Widgets.textSize(Layout.HeaderTextSize), Widgets.accent("RollList"))
 	header.Position = UDim2.fromOffset(pad, pad)
@@ -101,13 +104,14 @@ local function makeGroup(
 end
 
 -- Fills `parent`.
-function RollListView.new(parent: Frame, onRemove: (entity: Config.Entity) -> ()): RollListView
+function RollListView.new(parent: Frame, tint: Tint.Tint, onRemove: (entity: Config.Entity) -> ()): RollListView
 	local refreshProtectors = makeGroup(
 		parent,
 		UDim2.new(),
 		"Protectors",
 		Ui.Text.Tabs.Protectors,
 		Ui.Text.EmptyProtectors,
+		tint,
 		onRemove
 	)
 	local refreshHunters = makeGroup(
@@ -116,6 +120,7 @@ function RollListView.new(parent: Frame, onRemove: (entity: Config.Entity) -> ()
 		"Hunters",
 		Ui.Text.Tabs.Hunters,
 		Ui.Text.EmptyHunters,
+		tint,
 		onRemove
 	)
 	local note = Widgets.text(parent, Ui.Text.RollNote, 19, UiConfig.Colors.TextDim)

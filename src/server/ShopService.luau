@@ -98,12 +98,28 @@ function ShopService.SetEquipped(player: Player, name: any, equipped: any): Conf
 	return reply(player)
 end
 
+local function push(player: Player)
+	local remote = ReplicatedStorage.Remotes:WaitForChild("ShopState") :: RemoteEvent
+	remote:FireClient(player, ShopService.GetState(player))
+end
+
 -- Gives money (negative takes it) and tells the player's client.
 function ShopService.AddMoney(player: Player, amount: number)
 	local state = ShopService.GetState(player)
 	state.Money = math.clamp(state.Money + amount, 0, Config.MaxMoney)
-	local remote = ReplicatedStorage.Remotes:WaitForChild("ShopState") :: RemoteEvent
-	remote:FireClient(player, state)
+	push(player)
+end
+
+-- Takes `amount` if the player has that much, and tells their client. For
+-- whatever else sells things for the same money (ArmoryService).
+function ShopService.Spend(player: Player, amount: number): boolean
+	local state = ShopService.GetState(player)
+	if amount < 0 or amount ~= amount or state.Money < amount then
+		return false
+	end
+	state.Money -= amount
+	push(player)
+	return true
 end
 
 function ShopService.init()

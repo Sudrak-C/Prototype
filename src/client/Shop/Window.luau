@@ -1,29 +1,33 @@
 --!strict
--- The open shop, covering the whole screen: a solid dark backdrop, the top bar,
--- a panel on each side and the model in between. Made when the shop opens and
--- destroyed when it closes.
+-- The open shop, covering the whole screen: the dark backdrop, the top bar, a
+-- panel on each side and the model in between. Made when the shop opens and
+-- destroyed when it closes. The role tint (ShopUiConfig.RoleTints) follows the
+-- tab; what moves and how fast is in ShopUiConfig.Motion.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ShopConfig"))
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local Backdrop = require(script.Parent.Backdrop)
 local EntityList = require(script.Parent.EntityList)
 local InfoPanel = require(script.Parent.InfoPanel)
+local Motion = require(script.Parent.Motion)
 local Preview = require(script.Parent.Preview)
 local RollListView = require(script.Parent.RollListView)
 local Sounds = require(script.Parent.Sounds)
 local Store = require(script.Parent.Store)
+local Tint = require(script.Parent.Tint)
 local Widgets = require(script.Parent.Widgets)
 
 local C = Ui.Colors
 local Layout = Ui.Layout
 local Screen = Ui.Screen
+local M = Ui.Motion
 
 type TabName = Config.Tab | "RollList"
 
@@ -36,86 +40,7 @@ local BACKGROUND_ORDER = 50
 local WINDOW_ORDER = 51
 
 local TABS: { TabName } = { "Protectors", "Hunters", "RollList" }
-local BLACK = Color3.new(0, 0, 0)
-local WHITE = Color3.new(1, 1, 1)
-
-local random = Random.new()
-
-local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): ScreenGui
-	local gui = Instance.new("ScreenGui")
-	gui.Name = name
-	gui.ScreenInsets = insets
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = order
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	return gui
-end
-
--- The backdrop: a solid dark gradient, the smoke texture and darker edges, over
--- the whole screen. Keeps clicks from the game. The returned function
--- tints it with an accent.
-local function makeBackground(): (ScreenGui, (accent: Color3) -> ())
-	local settings = Ui.Background
-	local gui = makeGui("ShopBackground", Enum.ScreenInsets.None, BACKGROUND_ORDER)
-	local back = Rough.new("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = WHITE, -- the gradient's colours
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Text = "",
-		Selectable = false,
-		Modal = true, -- frees the mouse in first person
-	}, gui)
-	local gradient = Rough.new("UIGradient", { Rotation = 90 }, back)
-
-	local smoke: ImageLabel? = nil
-	if UiConfig.GrungeTextureId ~= "" then
-		local camera = workspace.CurrentCamera
-		local screen = if camera then camera.ViewportSize else UiConfig.Scale.ReferenceSize
-		local side = math.max(screen.X, screen.Y) * settings.SmokeScale
-		smoke = Rough.new("ImageLabel", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(random:NextNumber(0.4, 0.6), random:NextNumber(0.4, 0.6)),
-			Size = UDim2.fromOffset(side, side),
-			Rotation = random:NextNumber(0, 360),
-			BackgroundTransparency = 1,
-			Image = UiConfig.GrungeTextureId,
-			ImageTransparency = 1 - settings.SmokeOpacity,
-			ZIndex = 1,
-		}, back)
-	end
-
-	local size = math.clamp(settings.VignetteSize, 0.01, 0.49)
-	for _, rotation in { 0, 90 } do
-		local edges = Rough.new("Frame", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundColor3 = BLACK,
-			BackgroundTransparency = 1 - settings.VignetteOpacity,
-			BorderSizePixel = 0,
-			ZIndex = 2,
-		}, back)
-		Rough.new("UIGradient", {
-			Rotation = rotation,
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0),
-				NumberSequenceKeypoint.new(size, 1),
-				NumberSequenceKeypoint.new(1 - size, 1),
-				NumberSequenceKeypoint.new(1, 0),
-			}),
-		}, edges)
-	end
-
-	return gui, function(accent)
-		gradient.Color = ColorSequence.new(
-			settings.TopColor:Lerp(accent, settings.AccentTint),
-			settings.BottomColor:Lerp(accent, settings.AccentTint)
-		)
-		if smoke then
-			smoke.ImageColor3 = WHITE:Lerp(accent, settings.AccentTint)
-		end
-	end
-end
+local OUT = Enum.EasingDirection.Out
 
 -- Everything in front of the backdrop. The frame covers the screen but is laid
 -- out at 1/scale of its size, so all of it scales together.
@@ -123,7 +48,14 @@ type Canvas = { frame: Frame, topBar: Frame, tabRow: Frame, body: Frame, destroy
 
 local function makeCanvas(): Canvas
 	-- Up to the edges of the screen, except for a phone's notch.
-	local gui = makeGui("Shop", Enum.ScreenInsets.DeviceSafeInsets, WINDOW_ORDER)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Shop"
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = WINDOW_ORDER
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+
 	local frame = Rough.holder(gui, UDim2.fromScale(1, 1))
 	local scale = Rough.new("UIScale", {}, frame)
 	local body = Rough.holder(frame, UDim2.fromScale(1, 1))
@@ -181,7 +113,8 @@ local function makeCanvas(): Canvas
 end
 
 function Window.new(onClose: () -> ()): Window
-	local background, tintBackground = makeBackground()
+	local tint = Tint.new(Ui.RoleTints.Protectors)
+	local background = Backdrop.new("ShopBackground", BACKGROUND_ORDER, tint)
 	local canvas = makeCanvas()
 	local topBar, body = canvas.topBar, canvas.body
 	local alive = true
@@ -240,13 +173,14 @@ function Window.new(onClose: () -> ()): Window
 	local rollView = Rough.holder(body, UDim2.fromScale(1, 1))
 	rollView.Visible = false
 	local listFrame =
-		Widgets.panel(shopView, UDim2.new(), UDim2.fromScale(listShare, 1), C.PanelFill, Ui.PanelTransparency)
+		Widgets.panel(shopView, UDim2.new(), UDim2.fromScale(listShare, 1), C.PanelFill, Ui.PanelTransparency, tint)
 	local infoFrame = Widgets.panel(
 		shopView,
 		UDim2.fromScale(1 - infoShare, 0),
 		UDim2.fromScale(infoShare, 1),
 		C.PanelFill,
-		Ui.PanelTransparency
+		Ui.PanelTransparency,
+		tint
 	)
 
 	-- The model: as wide as the screen and behind the panels, but centred between
@@ -288,38 +222,73 @@ function Window.new(onClose: () -> ()): Window
 		lastSelected[entity.Tab] = entity
 		list.select(entity)
 		info.show(entity)
+		info.fadeIn()
 		updatePreview(entity)
 	end
-	list = EntityList.new(listFrame, function(entity)
+	list = EntityList.new(listFrame, tint, function(entity)
 		if lastSelected[entity.Tab] ~= entity then
 			select(entity)
 		end
 	end)
-	local rollList = RollListView.new(rollView, function(entity)
+	local rollList = RollListView.new(rollView, tint, function(entity)
 		local ok, problem = Store.setEquipped(entity, false)
 		finish(ok, problem, "Click")
 	end)
 
-	-- Tabs.
-	local tabs: { [TabName]: { brush: ImageLabel, label: TextLabel, line: Frame } } = {}
+	-- Tabs. The line under the selected one spreads out from its middle.
+	type Tab = { brush: ImageLabel, label: TextLabel, line: Frame, lineTween: Tween? }
+	local tabs: { [TabName]: Tab } = {}
 	local currentTab: TabName? = nil
-	local function showTab(name: TabName)
+	local function setLine(tab: Tab, shown: boolean, animate: boolean)
+		if tab.lineTween then
+			tab.lineTween:Cancel()
+			tab.lineTween = nil
+		end
+		local full = UDim2.new(Ui.TabLine.Width, 0, 0, Ui.TabLine.Height)
+		local none = UDim2.fromOffset(0, Ui.TabLine.Height)
+		if not animate then
+			tab.line.Size = if shown then full else none
+			tab.line.Visible = shown
+			return
+		end
+		tab.line.Visible = true
+		if shown then
+			tab.line.Size = none
+			tab.lineTween = Motion.tween(tab.line, M.TabLineGrowTime, M.TabLineGrowStyle, OUT, { Size = full })
+		else
+			local tween =
+				Motion.tween(tab.line, M.TabLineShrinkTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Size = none })
+			tab.lineTween = tween
+			tween.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					tab.line.Visible = false
+				end
+			end)
+		end
+	end
+	local function showTab(name: TabName, animate: boolean)
 		if name == currentTab then
 			return
 		end
+		local old = currentTab
 		currentTab = name
 		for other, tab in tabs do
 			tab.brush.Visible = other == name
-			tab.line.Visible = other == name
 			tab.label.TextColor3 = if other == name then C.OnBrush else UiConfig.Colors.Text
+			if other == name or other == old then
+				setLine(tab, other == name, animate)
+			end
 		end
-		tintBackground(Widgets.accent(name))
+		tint.set(Ui.RoleTints[name], if animate then M.TintTime else 0)
 		rollView.Visible = name == "RollList"
 		shopView.Visible = name ~= "RollList"
 		stage.Visible = name ~= "RollList"
 		if name == "RollList" then
 			preview.clear()
 			previewed = nil
+			if animate then
+				Motion.fadeIn(rollView, M.InfoFadeTime)
+			end
 			return
 		end
 		list.showTab(name)
@@ -347,7 +316,7 @@ function Window.new(onClose: () -> ()): Window
 			C.RowFill,
 			function()
 				Sounds.play("Click")
-				showTab(name)
+				showTab(name, true)
 			end
 		)
 		button.BackgroundTransparency = 1
@@ -358,7 +327,7 @@ function Window.new(onClose: () -> ()): Window
 			line = Rough.new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 0),
 				Position = UDim2.new(0.5, 0, 1, Ui.TabLine.Gap),
-				Size = UDim2.new(Ui.TabLine.Width, 0, 0, Ui.TabLine.Height),
+				Size = UDim2.fromOffset(0, Ui.TabLine.Height),
 				BackgroundColor3 = Widgets.accent(name),
 				BorderSizePixel = 0,
 				Visible = false,
@@ -380,15 +349,17 @@ function Window.new(onClose: () -> ()): Window
 		end
 	end
 	local stopListening = Store.onChange(refresh)
-	showTab("Protectors")
+	showTab("Protectors", true)
 	refresh()
 
-	canvas.frame.Position = UDim2.fromOffset(0, Ui.OpenSlide)
-	TweenService:Create(
-		canvas.frame,
-		TweenInfo.new(Ui.OpenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Position = UDim2.new() }
-	):Play()
+	-- Opening: the backdrop fades in, the panels slide in from their sides and
+	-- the top bar comes down.
+	background.fadeIn(M.BackgroundFadeTime)
+	local style = M.PanelSlideStyle
+	Motion.slideIn(listFrame, Vector2.new(-M.PanelSlide, 0), M.PanelSlideTime, style)
+	Motion.slideIn(infoFrame, Vector2.new(M.PanelSlide, 0), M.PanelSlideTime, style)
+	Motion.slideIn(rollView, Vector2.new(0, M.PanelSlide), M.PanelSlideTime, style)
+	Motion.slideIn(canvas.topBar, Vector2.new(0, -M.TopBarDrop), M.TopBarDropTime, style)
 
 	return {
 		destroy = function()
@@ -396,7 +367,7 @@ function Window.new(onClose: () -> ()): Window
 			stopListening()
 			preview.destroy()
 			canvas.destroy()
-			background:Destroy()
+			background.destroy()
 		end,
 	}
 end

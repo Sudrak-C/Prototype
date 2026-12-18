@@ -1,6 +1,6 @@
 --!strict
--- Building blocks of the shop: the uploaded border and brush textures,
--- panels, buttons and lists.
+-- Building blocks of the shop and the armory: the uploaded border and brush
+-- textures, panels, buttons and lists.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,9 +8,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local Motion = require(script.Parent.Motion)
 local Sounds = require(script.Parent.Sounds)
+local Tint = require(script.Parent.Tint)
 
 local C = Ui.Colors
+local M = Ui.Motion
 
 export type ButtonLook = {
 	text: string,
@@ -27,8 +30,8 @@ export type Button = {
 
 local Widgets = {}
 
--- Layers inside a box.
-Widgets.Z = { Brush = 1, Border = 2, Content = 3 }
+-- Layers inside a box. Back: the smoke and the role shading.
+Widgets.Z = { Back = 0, Brush = 1, Border = 2, Content = 3 }
 
 -- Inside a scroller: what's kept free on the left, because it would cut off
 -- the borders there, and on the right for the scroll bar.
@@ -93,8 +96,64 @@ function Widgets.text(parent: Instance, text: string, size: number, color: Color
 	return label
 end
 
--- A heavy-bordered box.
-function Widgets.panel(parent: Instance, position: UDim2, size: UDim2, fill: Color3, transparency: number): Frame
+-- The role tint coming in from all four edges of `frame` (ShopUiConfig.PanelShade).
+local function shadeEdges(frame: GuiObject, tint: Tint.Tint, inset: number)
+	local settings = Ui.PanelShade
+	if settings.Opacity <= 0 then
+		return
+	end
+	local size = math.clamp(settings.Size, 0.01, 0.5)
+	local edge = 1 - settings.Opacity
+	local fade = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, edge),
+		NumberSequenceKeypoint.new(size, 1),
+		NumberSequenceKeypoint.new(1 - size, 1),
+		NumberSequenceKeypoint.new(1, edge),
+	})
+	for _, rotation in { 0, 90 } do
+		local layer = Rough.new("Frame", {
+			Name = "Shade",
+			Position = UDim2.fromOffset(inset, inset),
+			Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
+			BorderSizePixel = 0,
+			ZIndex = Widgets.Z.Back,
+		}, frame)
+		tint.bind(layer, "BackgroundColor3")
+		Rough.new("UIGradient", { Rotation = rotation, Transparency = fade }, layer)
+	end
+end
+
+-- Grunge over the fill of `frame`, under everything else (ShopUiConfig.PanelSmoke).
+-- Crop and Tile both stay inside the image's own box, so it never shows outside.
+function Widgets.smoke(frame: GuiObject)
+	local smoke = Ui.PanelSmoke
+	if smoke.Image == "" then
+		return
+	end
+	Rough.new("ImageLabel", {
+		Name = "Smoke",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(smoke.Inset, smoke.Inset),
+		Size = UDim2.new(1, -smoke.Inset * 2, 1, -smoke.Inset * 2),
+		Image = smoke.Image,
+		ImageColor3 = smoke.Color,
+		ImageTransparency = smoke.Transparency,
+		ScaleType = smoke.ScaleType,
+		TileSize = UDim2.fromOffset(smoke.TileSize, smoke.TileSize),
+		ZIndex = Widgets.Z.Back, -- below the border and the contents
+	}, frame)
+end
+
+-- A heavy-bordered box: near-black, the smoke texture inside, and the role
+-- tint creeping in from its edges when a `tint` is given.
+function Widgets.panel(
+	parent: Instance,
+	position: UDim2,
+	size: UDim2,
+	fill: Color3,
+	transparency: number,
+	tint: Tint.Tint?
+): Frame
 	local frame = Rough.new("Frame", {
 		Position = position,
 		Size = size,
@@ -104,8 +163,34 @@ function Widgets.panel(parent: Instance, position: UDim2, size: UDim2, fill: Col
 		Active = true, -- keeps the mouse from what's behind it
 		ZIndex = Widgets.Z.Content,
 	}, parent)
+	Widgets.smoke(frame)
+	if tint then
+		shadeEdges(frame, tint, Ui.PanelSmoke.Inset)
+	end
 	Widgets.texture(frame, "Heavy", C.Border, Widgets.Z.Border)
 	return frame
+end
+
+-- The role tint across a row, strongest on the left (ShopUiConfig.RowShade).
+function Widgets.rowShade(row: GuiObject, tint: Tint.Tint)
+	local settings = Ui.RowShade
+	if settings.Opacity <= 0 then
+		return
+	end
+	local layer = Rough.new("Frame", {
+		Name = "Shade",
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		ZIndex = Widgets.Z.Back,
+	}, row)
+	tint.bind(layer, "BackgroundColor3")
+	Rough.new("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1 - settings.Opacity),
+			NumberSequenceKeypoint.new(math.clamp(settings.Reach, 0.01, 1), 1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, layer)
 end
 
 -- A blank square until there's an image.
@@ -122,10 +207,42 @@ function Widgets.icon(parent: Instance, image: string, size: number, x: number):
 	}, parent)
 end
 
--- An empty clickable box with hover and click sounds.
+type Fill = { color: Color3, hovered: boolean }
+local fills: { [GuiObject]: Fill } = setmetatable({}, { __mode = "k" }) :: any
+
+local WHITE = Color3.new(1, 1, 1)
+
+local function paintFill(frame: GuiObject, fill: Fill, seconds: number)
+	local color = if fill.hovered then fill.color:Lerp(WHITE, M.HoverBrighten) else fill.color
+	if seconds > 0 then
+		Motion.tween(frame, seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { BackgroundColor3 = color })
+	else
+		frame.BackgroundColor3 = color
+	end
+end
+
+-- The fill of a clickable box. Use this rather than BackgroundColor3, which
+-- is brightened while the mouse is over it.
+function Widgets.setFill(frame: GuiObject, color: Color3)
+	local fill = fills[frame]
+	if fill then
+		fill.color = color
+		-- A tween, so it replaces a hover tween that's still running.
+		paintFill(frame, fill, M.HoverTime)
+	else
+		frame.BackgroundColor3 = color
+	end
+end
+
+-- An empty clickable box with hover and click sounds. Brightens a little under
+-- the mouse, shrinks while pressed and springs back. `position` is its top
+-- left corner, as usual, but it's anchored in its middle (for the press), so
+-- move it with Position = UDim2 of its middle.
 function Widgets.clickable(parent: Instance, position: UDim2, size: UDim2, fill: Color3, onClick: () -> ()): TextButton
 	local frame = Rough.new("TextButton", {
-		Position = position,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position
+			+ UDim2.new(size.X.Scale / 2, size.X.Offset / 2, size.Y.Scale / 2, size.Y.Offset / 2),
 		Size = size,
 		BackgroundColor3 = fill,
 		BorderSizePixel = 0,
@@ -133,9 +250,18 @@ function Widgets.clickable(parent: Instance, position: UDim2, size: UDim2, fill:
 		Text = "",
 		ZIndex = Widgets.Z.Content,
 	}, parent)
+	local state: Fill = { color = fill, hovered = false }
+	fills[frame] = state
 	frame.MouseEnter:Connect(function()
 		Sounds.play("Hover")
+		state.hovered = true
+		paintFill(frame, state, M.HoverTime)
 	end)
+	frame.MouseLeave:Connect(function()
+		state.hovered = false
+		paintFill(frame, state, M.HoverTime)
+	end)
+	Motion.pressable(frame)
 	frame.Activated:Connect(onClick)
 	return frame
 end
@@ -182,7 +308,7 @@ function Widgets.button(
 	local function set(new: ButtonLook)
 		label.Text = new.text
 		label.TextColor3 = new.color
-		frame.BackgroundColor3 = new.fill
+		Widgets.setFill(frame, new.fill)
 		enabled = new.enabled
 		paint()
 	end
