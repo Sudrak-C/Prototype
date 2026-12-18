@@ -17,6 +17,7 @@ export type Options = {
 	fadeIn: number?, -- seconds, default AttackAnimationFade
 	fadeOut: number?, -- at the clip's end
 	startOffset: number?, -- seconds of the clip to skip
+	holdMargin: number?, -- freeze in the last pose, this many seconds before the end
 }
 
 -- Animator -> (id -> track). Weak keys so dead characters get collected.
@@ -129,12 +130,12 @@ function Animations.current(humanoid: Humanoid): AnimationTrack?
 	return if entry then entry.track else nil
 end
 
-function Animations.stop(humanoid: Humanoid)
+function Animations.stop(humanoid: Humanoid, fadeTime: number?)
 	local animator = humanoid:FindFirstChildOfClass("Animator")
 	local entry = animator and latest[animator]
 	if animator and entry then
 		latest[animator] = nil
-		entry.track:Stop(FADE)
+		entry.track:Stop(fadeTime or FADE)
 	end
 end
 
@@ -151,6 +152,7 @@ function Animations.play(humanoid: Humanoid, id: string?, speed: number?, option
 	local fadeIn = options and options.fadeIn or FADE
 	local fadeOut = options and options.fadeOut or FADE
 	local offset = options and options.startOffset or 0
+	local holdMargin = options and options.holdMargin
 
 	local last = latest[animator]
 	if last and last.track ~= track then
@@ -174,10 +176,14 @@ function Animations.play(humanoid: Humanoid, id: string?, speed: number?, option
 		FallbackLength = 0,
 	}) - offset / (speed or 1)
 	if length > 0 then
-		task.delay(math.max(0, length - fadeOut), function()
+		task.delay(math.max(0, length - (holdMargin or fadeOut)), function()
 			local now = latest[animator]
 			if now and now.track == track and now.count == count then
-				track:Stop(fadeOut)
+				if holdMargin then
+					track:AdjustSpeed(0)
+				else
+					track:Stop(fadeOut)
+				end
 			end
 		end)
 	end

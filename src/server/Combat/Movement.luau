@@ -14,6 +14,9 @@ local function remember(model: Model, humanoid: Humanoid)
 	end
 end
 
+-- Each of these multiplies the speed while it's set.
+local SLOWS = { "SlowMultiplier", "CastSlow", "HitSlow" }
+
 local lockCounts: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 function Movement.refresh(model: Model)
@@ -30,31 +33,37 @@ function Movement.refresh(model: Model)
 	else
 		local speedMult = ((model:GetAttribute("Buff_Speed") :: number?) or 1) -- set by Buffs
 			* ((model:GetAttribute("SprintMultiplier") :: number?) or 1) -- set by Sprint
-			* ((model:GetAttribute("SlowMultiplier") :: number?) or 1) -- set by slow()
+		for _, name in SLOWS do -- set by slow()
+			speedMult *= (model:GetAttribute(name) :: number?) or 1
+		end
 		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * speedMult
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number
 	end
 end
 
--- Slows walking to a fraction of normal until called again with nil.
-function Movement.slow(model: Model, multiplier: number?)
-	model:SetAttribute("SlowMultiplier", multiplier)
+-- Slows walking to a fraction of normal until called again with nil. `name` is
+-- one of SLOWS: being grabbed (default), its own cast, or being hit by a slow.
+function Movement.slow(model: Model, multiplier: number?, name: string?)
+	model:SetAttribute(name or "SlowMultiplier", multiplier)
 	Movement.refresh(model)
 end
 
 -- Stops a character walking and jumping for a while, without stunning it.
-function Movement.lock(model: Model, seconds: number)
+-- Returns a function that ends it early.
+function Movement.lock(model: Model, seconds: number): () -> ()
 	local count = (lockCounts[model] or 0) + 1
 	lockCounts[model] = count
 	model:SetAttribute("MoveLocked", true)
 	Movement.refresh(model)
-	task.delay(seconds, function()
-		if lockCounts[model] == count then
+	local function unlock()
+		if lockCounts[model] == count and model:GetAttribute("MoveLocked") then
 			model:SetAttribute("MoveLocked", nil)
 			Movement.refresh(model)
 		end
-	end)
+	end
+	task.delay(seconds, unlock)
+	return unlock
 end
 
 return Movement

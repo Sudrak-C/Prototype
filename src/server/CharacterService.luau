@@ -12,6 +12,7 @@ local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local Animations = require(script.Parent.Combat.Animations)
 local AnimationTiming = require(script.Parent.Combat.AnimationTiming)
 local Buffs = require(script.Parent.Combat.Buffs)
+local Death = require(script.Parent.Combat.Death)
 local Movement = require(script.Parent.Combat.Movement)
 local Overload = require(script.Parent.Combat.Overload)
 local CharacterRig = require(script.Parent.CharacterRig)
@@ -81,6 +82,20 @@ local function watchOverload(player: Player, char: Model)
 	end)
 end
 
+-- Plays the character's DeathAnimation, which needs its own body.
+local function watchDeath(player: Player, char: Model)
+	local humanoid = char:WaitForChild("Humanoid", 10)
+	if not (humanoid and humanoid:IsA("Humanoid")) then
+		return
+	end
+	humanoid.Died:Once(function()
+		local def = CharacterService.getDef(player)
+		if def.DeathAnimation and def.Rig and CharacterRig.matches(char, def) then
+			Death.play(char, humanoid, def.DeathAnimation)
+		end
+	end)
+end
+
 -- Switches the player's character. Returns false for an unknown id.
 function CharacterService.set(player: Player, id: string): boolean
 	local def = Registry.find(id)
@@ -104,10 +119,12 @@ function CharacterService.init()
 	local function watch(player: Player)
 		player.CharacterAdded:Connect(function(char)
 			watchOverload(player, char)
+			task.spawn(watchDeath, player, char)
 			apply(player, char)
 		end)
 		if player.Character then
 			watchOverload(player, player.Character)
+			task.spawn(watchDeath, player, player.Character)
 			task.spawn(apply, player, player.Character)
 		end
 	end

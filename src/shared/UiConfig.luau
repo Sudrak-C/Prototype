@@ -37,6 +37,8 @@ local UiConfig = {
 			Pounce = "",
 			Frenzy = "",
 			Headbutt = "",
+			["Sonic Blast"] = "",
+			["Deafening Cry"] = "",
 			Parry = "",
 		},
 		Portrait = "", -- teammate card portrait

@@ -2,13 +2,18 @@
 -- Q / E / R requests. Validates key, character, cooldown, alive and not
 -- stunned, starts the cooldown (player attribute CD_<key>, server time),
 -- then runs the ability's Server function from its character file.
+-- AbilityRequest(key, seq, nil, true) means the key of a held ability was let go
+-- (Combat/Channel.release).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.CombatConfig).Abilities
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local AimCheck = require(script.Parent.Combat.AimCheck)
+local AreaAttack = require(script.Parent.Combat.AreaAttack)
 local Buffs = require(script.Parent.Combat.Buffs)
+local Cast = require(script.Parent.Combat.Cast)
+local Channel = require(script.Parent.Combat.Channel)
 local Grab = require(script.Parent.Combat.Grab)
 local HitboxDebug = require(script.Parent.Combat.HitboxDebug)
 local Melee = require(script.Parent.Combat.Melee)
@@ -20,8 +25,12 @@ local AbilityService = {}
 local VALID_KEYS = { Q = true, E = true, R = true }
 
 -- `look` is the camera's direction at the key press, for abilities with `Aim`.
-local function onRequest(player: Player, key: any, seq: any, look: any)
+local function onRequest(player: Player, key: any, seq: any, look: any, isRelease: any)
 	if typeof(key) ~= "string" or not VALID_KEYS[key] or typeof(seq) ~= "number" then
+		return
+	end
+	if isRelease == true then
+		Channel.release(player, seq) -- only the channel this player started with seq
 		return
 	end
 
@@ -41,7 +50,7 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 		return
 	end
 	if not Status.canAct(char) then
-		HitboxDebug.log(`[{ability.Name}] server refused {player.Name}: stunned, grabbing or still loading`)
+		HitboxDebug.log(`[{ability.Name}] server refused {player.Name}: stunned, busy or still loading`)
 		return
 	end
 
@@ -72,6 +81,18 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 		end,
 		grab = function(grab)
 			Grab.start(char, grab, aim)
+		end,
+		cast = function(cast, onHit)
+			Cast.start(char, humanoid, root, cast, onHit)
+		end,
+		hitArea = function(attack)
+			AreaAttack.schedule(char, attack, 0)
+		end,
+		channel = function(cast, attack)
+			local hold = if ability.Hold
+				then { player = player, seq = seq, minTime = ability.MinHoldTime or 0 }
+				else nil
+			Channel.start(char, humanoid, root, cast, attack, ability.Distortion, aim, hold)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

@@ -5,6 +5,7 @@
 --   HitTime is a fraction of the clip; a marker with that name wins over it.
 export type ClipDef = {
 	Animation: string,
+	SoundId: string?, -- played with it; "" = none. Grabs and Overload don't use it.
 	PlaybackSpeed: number,
 	FallbackLength: number, -- seconds, if the clip can't be read
 }
@@ -35,16 +36,55 @@ export type AimDef = {
 -- One attack's aim: the camera's flat direction, and who that picked.
 export type AimState = { look: Vector3, config: AimDef, target: Model? }
 
+-- Slows the target to Multiplier of its speed for Duration seconds.
+export type SlowDef = { Multiplier: number, Duration: number }
+
 export type AttackDef = {
 	Id: string,
 	Damage: number,
 	Stun: number?, -- seconds
 	Knockback: number?, -- studs/second away from the attacker
+	Slow: SlowDef?,
 	Parryable: boolean?, -- default true
 	Range: number, -- max root-to-root distance (server check)
 	MaxTargets: number?, -- default 1
 	Hitbox: HitboxDef,
 	Cone: ConeDef?, -- hits this too, and the server tests both itself
+}
+
+-- An attack that hits everyone around the attacker (server/Combat/AreaAttack).
+export type AreaDef = {
+	Id: string,
+	Damage: number,
+	Stun: number?,
+	Knockback: number?,
+	Slow: SlowDef?,
+	Parryable: boolean?, -- default true
+	Radius: number, -- studs
+}
+
+-- An ability's wind-up (server/Combat/Cast). Times are fractions of the clip.
+export type CastDef = ClipDef & {
+	HitTime: number, -- 0 = as soon as it's used
+	Marker: string?, -- nil = always use HitTime
+	RecoverTime: number, -- can act again, and the clip blends out
+	EndFade: number, -- seconds that takes
+	MoveMultiplier: number?, -- x speed until then
+	LockMovement: boolean?, -- or: can't walk or jump until then
+}
+
+-- A cast that keeps hitting from HitTime until RecoverTime (server/Combat/Channel).
+export type ChannelDef = CastDef & {
+	TickInterval: number, -- seconds between two checks of who is in reach
+}
+
+-- The sound wave a channel shows everyone in reach (VfxConfig.Screen). 0 to 1.
+export type DistortionDef = { Intensity: number }
+
+-- Played when the character dies (server/Combat/Death).
+export type DeathClip = ClipDef & {
+	HoldMargin: number, -- seconds before the end it freezes
+	MaxDrop: number, -- studs it can fall to the floor
 }
 
 -- Where a grabbed character is held.
@@ -132,6 +172,12 @@ export type ServerContext = {
 	openAttack: (attack: AttackDef) -> (), -- accept hits from the client hitbox
 	addBuff: (id: string, mods: BuffMods, duration: number) -> (),
 	grab: (grab: GrabDef) -> (),
+	-- Plays a wind-up and calls onHit partway through, unless it's interrupted.
+	cast: (cast: CastDef, onHit: () -> ()) -> (),
+	hitArea: (attack: AreaDef) -> (), -- hits everyone around, right now
+	-- Hits everyone who is or comes in reach (the Cone, or the Radius) once each,
+	-- and shows the waves named after attack.Id.
+	channel: (cast: ChannelDef, attack: AttackDef | AreaDef) -> (),
 }
 
 -- Passed to OnOverload (server).
@@ -159,6 +205,11 @@ export type AbilityDef = {
 	Name: string,
 	Cooldown: number,
 	Aim: AimDef?, -- aim assist for its attack (openAttack, startHitbox, grab, leap)
+	Distortion: DistortionDef?, -- shown to everyone its channel reaches
+	-- Its channel ends when the key is let go, but lasts at least MinHoldTime
+	-- seconds and never longer than its clip. Only for ctx.channel.
+	Hold: boolean?,
+	MinHoldTime: number?,
 	Client: ((ctx: ClientContext) -> ())?,
 	Server: ((ctx: ServerContext) -> ())?,
 }
@@ -181,11 +232,15 @@ export type CharacterDef = {
 	DisplayName: string,
 	Role: Role,
 	Stats: { MaxHealth: number, WalkSpeed: number },
+	-- The only roles its attacks hit and aim at (Targets.canHit); nil = everyone.
+	-- "Dummy" is the training dummy.
+	TargetRoles: { [string]: boolean }?,
 	Abilities: { Q: any?, E: any?, R: any? }, -- R is only used by Hunters
 	Combo: ComboDef?, -- nil = the shared combo in CombatConfig.M1
 	OnOverload: ((ctx: OverloadContext) -> ())?, -- runs when it enters Overload
 	ParryAnimation: ParryClip?, -- nil = no animation
-	Preload: { string }?, -- every attack, parry and Overload animation it uses
+	DeathAnimation: DeathClip?, -- only with a Rig; nil = no animation
+	Preload: { string }?, -- every attack, parry, death and Overload animation it uses
 	Rig: RigDef?, -- nil = the player's own avatar
 	LockOffsetScale: number?, -- x CameraConfig.Lock's shoulder offset; default 1
 	-- Optional overrides of MatchConfig.Sprint (any subset of its fields).

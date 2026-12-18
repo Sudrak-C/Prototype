@@ -1,5 +1,5 @@
 --!strict
--- Stun and knockback effects. Only Damage.apply should call stun/knockback,
+-- Stun, slow and knockback effects. Only Damage.apply should call these three,
 -- so every CC goes through the one damage path.
 -- State is mirrored to character attributes: Stunned, StunEndsAt.
 
@@ -12,12 +12,14 @@ local Movement = require(script.Parent.Movement)
 local Status = {}
 
 local stunEnds: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+local slowEnds: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 function Status.isStunned(model: Model): boolean
 	return model:GetAttribute("Stunned") == true
 end
 
--- Busy = in the middle of an attack that can't be mixed with others (a grab).
+-- Busy = in the middle of an attack that can't be mixed with others (a grab
+-- or a cast).
 function Status.isBusy(model: Model): boolean
 	return model:GetAttribute("Busy") == true
 end
@@ -52,6 +54,22 @@ function Status.stun(model: Model, duration: number)
 	task.delay(ends - now, function()
 		if stunEnds[model] == ends then
 			Status.clearStun(model)
+		end
+	end)
+end
+
+-- Slows to `multiplier` of normal speed. A new slow replaces the last one, but
+-- never makes it end sooner.
+function Status.slow(model: Model, multiplier: number, duration: number)
+	local now = workspace:GetServerTimeNow()
+	local ends = math.max(slowEnds[model] or 0, now + duration)
+	slowEnds[model] = ends
+	Movement.slow(model, multiplier, "HitSlow")
+
+	task.delay(ends - now, function()
+		if slowEnds[model] == ends then
+			slowEnds[model] = nil
+			Movement.slow(model, nil, "HitSlow")
 		end
 	end)
 end

@@ -90,6 +90,7 @@ local CombatConfig = {
 		MaxMeter = 100,
 		StunFillPerSecond = 25, -- meter gained per second of stun received
 		KnockbackFill = 15, -- meter gained per knockback received
+		SlowFill = 10, -- meter gained per slow received
 		Duration = 15,
 		RecoveryTime = 4,
 	},
@@ -154,6 +155,7 @@ local CombatConfig = {
 			Speed = "/speed", -- shows your real speed on screen
 			LockSide = "/lockside", -- locked camera over your other shoulder
 			NoCooldowns = "/nocooldowns", -- turns your ability and parry cooldowns off/on
+			VfxTest = "/vfxtest", -- a Siren Head in front of you repeats its sound attacks, without damage; off/on
 		},
 		SpeedReadoutInterval = 0.25, -- seconds each /speed reading is averaged over
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible

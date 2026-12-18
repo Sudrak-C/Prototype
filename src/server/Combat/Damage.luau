@@ -5,6 +5,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local ParryConfig = require(ReplicatedStorage.Shared.CombatConfig).Parry
 local Overload = require(script.Parent.Overload)
 local Parry = require(script.Parent.Parry)
@@ -17,6 +18,7 @@ export type DamageInfo = {
 	source: string, -- attack id, e.g. "M1"
 	stun: number?, -- seconds
 	knockback: number?, -- studs/second away from the attacker
+	slow: Types.SlowDef?,
 	parryable: boolean?, -- default true
 }
 
@@ -25,7 +27,8 @@ local Damage = {}
 local function applyCrowdControl(info: DamageInfo, model: Model)
 	local stun = info.stun or 0
 	local knockback = info.knockback or 0
-	if stun <= 0 and knockback <= 0 then
+	local slow = info.slow
+	if stun <= 0 and knockback <= 0 and not slow then
 		return
 	end
 	if Overload.isImmune(model) then
@@ -35,6 +38,9 @@ local function applyCrowdControl(info: DamageInfo, model: Model)
 	if stun > 0 then
 		Status.stun(model, stun)
 	end
+	if slow then
+		Status.slow(model, slow.Multiplier, slow.Duration)
+	end
 	if knockback > 0 and info.attacker then
 		local attackerRoot = info.attacker:FindFirstChild("HumanoidRootPart")
 		if attackerRoot and attackerRoot:IsA("BasePart") then
@@ -43,7 +49,7 @@ local function applyCrowdControl(info: DamageInfo, model: Model)
 	end
 
 	-- Hunters build Overload from CC they take (may end the stun just applied).
-	Overload.addCC(model, stun, knockback > 0)
+	Overload.addCC(model, stun, knockback > 0, slow ~= nil)
 end
 
 -- Returns the damage actually dealt (0 if nothing happened).

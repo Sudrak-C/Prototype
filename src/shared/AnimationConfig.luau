@@ -134,6 +134,82 @@ local AnimationConfig: { [string]: AnimationSet } = {
 			},
 		},
 	},
+
+	-- The same settings as the Wendigo. GroundSpeeds were measured from the feet
+	-- in these clips. Attack, parry and death clips are in SirenHeadConfig.
+	SirenHead = {
+		MeasuredScale = 1.1919,
+		FadeTime = 0.2,
+		FullMoveSpeed = 4,
+		StrafeSpeedMultiplier = 1,
+		MatchGround = true,
+		MinMatch = 0.5,
+		MaxMatch = 2,
+		FrenzySprintAnimScale = 0.8, -- not used: it has no Frenzy
+		WalkStrafeAnimScale = 0.65,
+		SprintStrafeAnimScale = 1.09,
+		SpeedSmoothing = 0.15,
+		TurnInPlace = {
+			Weight = 0.4,
+			StartRate = 60,
+			StopRate = 25,
+			FullRate = 180,
+			MinSpeed = 0.5,
+			MaxSpeed = 1.5,
+			FadeTime = 0.25,
+		},
+
+		Clips = {
+			Idle = {
+				Id = "rbxassetid://122531211929887",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+			},
+			Walk = {
+				Id = "rbxassetid://132896558504323",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 8.25,
+				PlaybackScale = 0.8,
+			},
+			Run = {
+				Id = "rbxassetid://123807972526022",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 25,
+				PlaybackScale = 1.1,
+				DiagonalBias = 2.5,
+			},
+			StrafeLeft = {
+				Id = "rbxassetid://98973768469265",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 5.2,
+				PlaybackScale = 1,
+			},
+			StrafeRight = {
+				Id = "rbxassetid://127492352951093",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 5.2,
+				PlaybackScale = 1,
+			},
+			-- Walk, played backwards.
+			Back = {
+				Id = "rbxassetid://132896558504323",
+				Speed = -1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 8.25,
+				PlaybackScale = 0.8,
+			},
+		},
+	},
 }
 
 return AnimationConfig

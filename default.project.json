@@ -17,6 +17,7 @@
         "ParryRequest": { "$className": "RemoteEvent" },
         "AbilityRequest": { "$className": "RemoteEvent" },
         "SprintRequest": { "$className": "RemoteEvent" },
+        "Effects": { "$className": "RemoteEvent" },
         "RollPlay": { "$className": "RemoteEvent" },
         "ShopGetState": { "$className": "RemoteFunction" },
         "ShopBuy": { "$className": "RemoteFunction" },

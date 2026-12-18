@@ -22,6 +22,7 @@ local Config = require(Shared:WaitForChild("CameraConfig"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
+local CameraShake = require(script.Parent.CameraShake)
 
 type Body = {
 	humanoid: Humanoid,
@@ -66,10 +67,11 @@ local openMenus: { [string]: boolean } = {}
 local crosshair: ImageLabel
 local button: TextButton
 
--- The camera's direction, flat.
+-- The camera's direction, flat and without any camera shake, so shaking never
+-- changes where an attack goes.
 function CameraLock.cameraLook(): Vector3?
 	local camera = workspace.CurrentCamera
-	local look = if camera then camera.CFrame.LookVector * FLAT else Vector3.zero
+	local look = if camera then CameraShake.steady(camera).LookVector * FLAT else Vector3.zero
 	return if look.Magnitude > 0.01 then look.Unit else nil
 end
 
@@ -90,7 +92,7 @@ function CameraLock.dotLook(): Vector3?
 	local right = look:Cross(Vector3.yAxis)
 	local best: BasePart? = nil
 	local nearest = Config.Lock.LockAimRange
-	for _, target in Targets.list(b.root.Parent :: Model) do
+	for _, target in Targets.hittable(b.root.Parent :: Model) do
 		-- The focus is on the dot's line, next to the body.
 		local away = target.root.Position - camera.Focus.Position
 		local ahead = away:Dot(look)
@@ -200,7 +202,9 @@ local function followTarget(b: Body): boolean
 	-- Once it's carried it follows the body instead (server/Combat/Grab).
 	local model = turn.target.Parent
 	local carried = model ~= nil and model:FindFirstChild("HeldBy") ~= nil
-	if now >= turn.endsAt or carried or not turn.target:IsDescendantOf(workspace) then
+	local char = b.root.Parent
+	local stunned = char ~= nil and char:GetAttribute("Stunned") == true -- which ends the attack
+	if now >= turn.endsAt or carried or stunned or not turn.target:IsDescendantOf(workspace) then
 		aimTurn = nil
 		return false
 	end
