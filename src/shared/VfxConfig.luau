@@ -227,10 +227,37 @@ local VFX = {
 		-- A faint grey-blue instead of Tint above, so it reads as sound, not white air.
 		Tint = Color3.fromRGB(200, 210, 225),
 		PulseInterval = 0.55, -- the rhythm of the rings. Change the Delays in Pulse along with it.
-		-- The camera's rhythm (PulseKick), apart from the rings', so the shake stays
-		-- what it was when the rings were every 0.35 s.
+		-- The camera's rhythm (PulseKick), faster than the rings', so it keeps rattling.
 		KickInterval = 0.35,
 		Beats = { 0.227 }, -- both arms are thrust out here
+
+		-- A heavy blast in the camera. These replace the same roles in Roles above for
+		-- this attack only; whoever's caught gets them x Distortion.Intensity (0.8).
+		-- Survivor isn't here, so a caught Survivor's view still never moves.
+		Roles = {
+			-- Siren Head itself. It can't move during the blast and the shake never
+			-- changes where it aims, so this can be strong.
+			Caster = {
+				Rings = 0, Blur = 0,
+				Kick = 2.8, FovPunch = 20, Rumble = 0.9, FovHold = 6, FovPulse = 0,
+				PulseKick = 0.45, BeatKick = 2.2, Turn = 1,
+			},
+			Hunter = {
+				Rings = 1.35, Blur = 14,
+				Kick = 3.6, FovPunch = 24, Rumble = 1.6, FovHold = 8, FovPulse = 6,
+				PulseKick = 0.7, BeatKick = 2.6, Turn = 1,
+			},
+			Protector = {
+				Rings = 1, Blur = 9,
+				Kick = 3, FovPunch = 18, Rumble = 1.3, FovHold = 5, FovPulse = 3,
+				PulseKick = 0.55, BeatKick = 2.1, Turn = 1,
+			},
+			Nearby = {
+				Rings = 0, Blur = 0,
+				Kick = 1.1, FovPunch = 4, Rumble = 0.5, FovHold = 0, FovPulse = 0,
+				PulseKick = 0.18, BeatKick = 0.7, Turn = 0.3,
+			},
+		} :: { [string]: Feel },
 
 		-- From the head down the cone, about 5 in one blast. At the end it's 60% as wide
 		-- as the cone is there (for an Angle of 60).
