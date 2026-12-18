@@ -128,18 +128,21 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 	end
 
 	-- Dark edges, over the fog: every layer darkens both pairs of sides once more.
+	-- Lighter in front of a real scene.
+	local vignetteSize = math.clamp(if world then S.WorldVignetteSize else S.VignetteSize, 0.01, 0.49)
+	local vignetteOpacity = if world then S.WorldVignetteOpacity else S.VignetteOpacity
 	local edges = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(math.clamp(S.VignetteSize, 0.01, 0.49), 1),
-		NumberSequenceKeypoint.new(1 - math.clamp(S.VignetteSize, 0.01, 0.49), 1),
+		NumberSequenceKeypoint.new(vignetteSize, 1),
+		NumberSequenceKeypoint.new(1 - vignetteSize, 1),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	for _ = 1, math.max(S.VignetteLayers, 1) do
+	for _ = 1, math.max(if world then S.WorldVignetteLayers else S.VignetteLayers, 0) do
 		for _, rotation in { 0, 90 } do
 			local layer = Rough.new("Frame", {
 				Size = UDim2.fromScale(1, 1),
 				BackgroundColor3 = BLACK,
-				BackgroundTransparency = 1 - S.VignetteOpacity,
+				BackgroundTransparency = 1 - vignetteOpacity,
 				BorderSizePixel = 0,
 				ZIndex = 2,
 			}, back)

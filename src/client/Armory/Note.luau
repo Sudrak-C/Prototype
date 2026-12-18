@@ -2,8 +2,8 @@
 -- The torn paper note beside whatever it's about: a hovered tile's name, its
 -- description, OWNED / EQUIPPED or its price, and a button to BUY or EQUIP
 -- it; or a weapon slot's "Coming soon". Dark text on the paper, a little
--- crooked. It goes to the right of the thing, or to its left when there's no
--- room, and stays on the screen. It tells when the mouse is over it, so it
+-- crooked. It goes right next to the thing: to its right, to its left when
+-- there's no room, or above or below it; always on the screen. It tells when the mouse is over it, so it
 -- can stay open while the mouse moves from the tile to its button.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,11 +19,14 @@ local N = Ui.Note
 -- clicking them still calls onClick (to say why).
 export type Action = { text: string, enabled: boolean, onClick: () -> () }
 
+-- Where a note may go, in canvas layout pixels: not past `right` (say, the
+-- WEAPONS column) and not above `top`. `solid` = false: clicks go through the
+-- paper (only its button takes them) and it doesn't report the mouse over it.
+export type Limits = { right: number?, top: number?, solid: boolean? }
+
 export type Note = {
-	-- Next to `anchor`. `status` is the last line ("" = none). `minX`: its left
-	-- edge no further left than this (canvas layout pixels), so it stays off
-	-- the loadout's slots.
-	show: (anchor: GuiObject, title: string, body: string, status: string, action: Action?, minX: number?) -> (),
+	-- Next to `anchor`. `status` is the last line ("" = none).
+	show: (anchor: GuiObject, title: string, body: string, status: string, action: Action?, limits: Limits?) -> (),
 	hide: () -> (),
 	anchor: () -> GuiObject?, -- what it's showing next to, if it's showing
 	destroy: () -> (),
@@ -64,10 +67,14 @@ function Note.new(
 		Padding = UDim.new(0, N.LineGap),
 	}, paper)
 	paper.MouseEnter:Connect(function()
-		hovering(true)
+		if paper.Active then
+			hovering(true)
+		end
 	end)
 	paper.MouseLeave:Connect(function()
-		hovering(false)
+		if paper.Active then
+			hovering(false)
+		end
 	end)
 
 	local function line(order: number, size: number, color: Color3, bold: boolean): TextLabel
@@ -111,9 +118,11 @@ function Note.new(
 	label.FontFace = Font.new(label.FontFace.Family, Enum.FontWeight.Bold)
 
 	local current: GuiObject? = nil
-	local leftLimit: number? = nil
+	local limits: Limits? = nil
 
-	-- Beside the anchor, kept inside the canvas.
+	-- Right next to the anchor: to its right, centred on it; to its left if
+	-- that would cross `right`; above (or below) it if neither side has room.
+	-- Never above `top` (unless it goes below the anchor), always on the canvas.
 	local function place()
 		local anchor = current
 		if not anchor then
@@ -125,24 +134,34 @@ function Note.new(
 		local size = anchor.AbsoluteSize / scale
 		local bounds = getBounds()
 		local height = paper.AbsoluteSize.Y / scale
+		local right = math.min(if limits and limits.right then limits.right else math.huge, bounds.X - N.Gap)
+		local top = math.max(if limits and limits.top then limits.top else 0, N.Gap)
+		local bottom = math.max(bounds.Y - height - N.Gap, top)
 		local x = at.X + size.X + N.Gap
-		if x + N.Width > bounds.X - N.Gap then
+		local y = at.Y + size.Y / 2 - height / 2
+		if x + N.Width > right then
 			x = at.X - N.Gap - N.Width
 		end
-		if leftLimit then
-			x = math.max(x, leftLimit)
+		if x < N.Gap then
+			x = math.clamp(at.X + size.X / 2 - N.Width / 2, N.Gap, math.max(right - N.Width, N.Gap))
+			y = at.Y - N.Gap - height
+			if y < top then
+				y = at.Y + size.Y + N.Gap
+			end
+			y = math.clamp(y, N.Gap, math.max(bounds.Y - height - N.Gap, N.Gap))
+		else
+			y = math.clamp(y, top, bottom)
 		end
-		local y = at.Y + size.Y / 2 - height / 2
-		y = math.clamp(y, N.Gap, math.max(bounds.Y - height - N.Gap, N.Gap))
 		paper.Position = UDim2.fromOffset(x, y)
 	end
 	local sizeChanged = paper:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
 
 	return {
-		show = function(anchor, newTitle, newBody, newStatus, newAction, minX)
+		show = function(anchor, newTitle, newBody, newStatus, newAction, newLimits)
 			local same = current == anchor
 			current = anchor
-			leftLimit = minX
+			limits = newLimits
+			paper.Active = not (newLimits and newLimits.solid == false)
 			title.Text = newTitle
 			body.Text = newBody
 			body.Visible = newBody ~= ""

@@ -30,8 +30,8 @@ local LoadoutSceneConfig = {
 	Command = "/scene",
 	Placeholder = {
 		Origin = Vector3.new(0, 800, 0),
-		Floor = { Size = Vector3.new(44, 1, 44), Color = Color3.fromRGB(28, 28, 30), Material = Enum.Material.Slate },
-		Ceiling = { Height = 16, Color = Color3.fromRGB(18, 18, 20), Material = Enum.Material.Concrete },
+		Floor = { Size = Vector3.new(44, 1, 44), Color = Color3.fromRGB(58, 57, 56), Material = Enum.Material.Slate },
+		Ceiling = { Height = 16, Color = Color3.fromRGB(40, 40, 42), Material = Enum.Material.Concrete },
 		-- Each { Position (centre, on the floor), Size }.
 		Walls = {
 			{ Position = Vector3.new(0, 0, -14), Size = Vector3.new(44, 16, 1.5) },
@@ -39,7 +39,7 @@ local LoadoutSceneConfig = {
 			{ Position = Vector3.new(14, 0, 0), Size = Vector3.new(1.5, 16, 44) },
 			{ Position = Vector3.new(0, 0, 22), Size = Vector3.new(44, 16, 1.5) },
 		},
-		WallColor = Color3.fromRGB(38, 37, 36),
+		WallColor = Color3.fromRGB(82, 78, 74),
 		WallMaterial = Enum.Material.Brick,
 		Crates = {
 			{ Position = Vector3.new(-7, 0, -9), Size = Vector3.new(4, 4, 4), Turn = 12 },
@@ -47,18 +47,27 @@ local LoadoutSceneConfig = {
 			{ Position = Vector3.new(6.5, 0, -10), Size = Vector3.new(5, 3, 3), Turn = -8 },
 			{ Position = Vector3.new(9, 0, -4), Size = Vector3.new(3, 2.5, 3), Turn = 30 },
 		},
-		CrateColor = Color3.fromRGB(74, 62, 50),
+		CrateColor = Color3.fromRGB(104, 88, 70),
 		CrateMaterial = Enum.Material.WoodPlanks,
-		-- A dim lamp hanging over the character.
+		-- The lamp hanging over the character: the key light.
 		Lamp = {
 			Position = Vector3.new(1.5, 11, -2),
 			Size = Vector3.new(1.4, 0.8, 1.4),
 			Color = Color3.fromRGB(200, 200, 196),
 			Material = Enum.Material.Metal,
 			LightColor = Color3.fromRGB(214, 220, 232),
-			Brightness = 2.2,
-			Range = 22,
+			Brightness = 4,
+			Range = 34,
 			Shadows = true,
+		},
+		-- A soft fill from in front, by the camera, so the side facing it isn't
+		-- black. No shadows; an invisible part holds it.
+		Fill = {
+			Position = Vector3.new(3, 7, 7),
+			LightColor = Color3.fromRGB(236, 226, 210),
+			Brightness = 1.2,
+			Range = 30,
+			Shadows = false,
 		},
 		-- The markers: where the character stands and faces, and the camera.
 		Stand = { Position = Vector3.new(0, 0, -3), Facing = Vector3.new(-7, 0, 10) }, -- three-quarter to the camera

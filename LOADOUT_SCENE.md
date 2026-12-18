@@ -37,9 +37,32 @@ never touches a `LoadoutScene` you built yourself.
 6. If the place uses **StreamingEnabled**, set the model's **ModelStreamingMode
    to Persistent**. Otherwise far-away parts may not be on the player's screen
    yet, and the menu falls back to the viewport.
-7. Light it however you like: lamps with PointLights or SpotLights, fog,
-   Atmosphere. Lighting service settings apply as everywhere else in the map, so
-   a roof keeps daylight out.
+7. Light it with lamps (PointLights or SpotLights), fog and Atmosphere as you
+   like. Lighting service settings apply as everywhere else in the map, so a
+   roof keeps daylight out. See **How bright** below.
+
+## How bright
+
+The menu covers about half the screen with dark ink smears and darkens the
+screen's edges a little, so the room has to be brighter than it looks in
+Studio to read well behind the menu. The placeholder from `/scene` is a good
+guide:
+
+- **A key light over the character:** a PointLight with Brightness about 4 and
+  Range about 34, a little in front of and above the stand, with Shadows on.
+- **A soft fill from the camera's side:** a second PointLight with Brightness
+  about 1.2 and Range about 30, warm white, Shadows off. Without it, the side of
+  the character facing the camera goes black.
+- **Surfaces that aren't near-black:** the placeholder's floor is about
+  RGB 58, 57, 56 and its walls about 82, 78, 74. Very dark materials swallow
+  the light.
+- **A quick test:** with the menu open, the character's face and the wall
+  right behind it should be clearly visible between the left side and the
+  WEAPONS column.
+
+The darkening over the scene can be changed with `WorldVignetteSize`,
+`WorldVignetteOpacity` and `WorldVignetteLayers` under `Scene` in
+`src/shared/ArmoryUiConfig.luau`. The ink smears stay as they are.
 
 ## What happens
 
@@ -67,4 +90,4 @@ Settings are in `src/shared/LoadoutSceneConfig.luau`:
 | `FieldOfView` | 0 keeps the player's own |
 | `IdleAnimation` | `""` uses the character's own idle |
 | `DragSpeed` | degrees per pixel of dragging |
-| `Placeholder` | everything `/scene` builds: room, crates, lamp, marker positions |
+| `Placeholder` | everything `/scene` builds: room and colours, crates, the lamp and the fill light, marker positions |

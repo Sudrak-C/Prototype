@@ -1,7 +1,7 @@
 --!strict
 -- The grid of one category's items (armour, perks or items) under the loadout's
--- top row, each with its name under it: Columns across the left column, as
--- many rows as it needs, scrolling down. A thin scroll bar shows at its right
+-- top row, each with its name under it: GridColumns across, packed from the
+-- left, as many rows as it needs, scrolling down. A thin scroll bar shows at its right
 -- edge only while there's more than fits and the mouse is over it.
 -- While there's more below, its bottom edge fades out (a gradient over the whole grid, in a CanvasGroup).
 -- Perks are rings, armour tall boxes and items squares. Items not owned are dim.
@@ -102,6 +102,7 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 	local tiles: { Tile } = {}
 	local shown: Config.SlotType = "Perk"
 	local area: Layout.Rect = { x = 0, y = 0, w = 1, h = 1 }
+	local bar: Layout.Rect = { x = 0, y = 0, w = 1, h = 1 }
 	local contents = 0 -- layout pixels
 	local pointed = false -- the mouse is over the grid
 	local barShown = false
@@ -151,6 +152,12 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 
 	local function layoutTiles()
 		local grid = Layout.grid(Vector2.new(area.w, area.h), shown)
+		-- As wide as its tiles need, with the scroll bar in its right padding.
+		group.Position = UDim2.fromOffset(area.x, area.y)
+		group.Size = UDim2.fromOffset(grid.width, area.h)
+		local pad = L.GridPadding
+		track.Position = UDim2.fromOffset(area.x + grid.width - pad + (pad - bar.w) / 2, bar.y)
+		track.Size = UDim2.fromOffset(bar.w, bar.h)
 		for i, tile in tiles do
 			tile.slot.place(grid.rect(i))
 		end
@@ -211,10 +218,9 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 	end
 
 	return {
-		place = function(grid, bar)
+		place = function(grid, scrollbar)
 			area = grid
-			group.Position, group.Size = Layout.udim(grid)
-			track.Position, track.Size = Layout.udim(bar)
+			bar = scrollbar
 			layoutTiles()
 		end,
 		show = show,

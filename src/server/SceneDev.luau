@@ -80,6 +80,15 @@ local function build(): Model
 	light.Shadows = lamp.Shadows
 	light.Parent = shade
 
+	local fill = P.Fill
+	local holder = marker(model, "FillLight", Vector3.new(0.5, 0.5, 0.5), CFrame.new(origin + fill.Position))
+	local soft = Instance.new("PointLight")
+	soft.Color = fill.LightColor
+	soft.Brightness = fill.Brightness
+	soft.Range = fill.Range
+	soft.Shadows = fill.Shadows
+	soft.Parent = holder
+
 	-- The stand: its bottom on the floor, its front face the way the character faces.
 	local stand = P.Stand
 	local standAt = origin + stand.Position + Vector3.new(0, 0.1, 0)

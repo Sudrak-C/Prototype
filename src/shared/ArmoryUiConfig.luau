@@ -94,6 +94,11 @@ local ArmoryUiConfig = {
 		VignetteSize = 0.32, -- share of the screen the dark edges reach in
 		VignetteOpacity = 0.75,
 		VignetteLayers = 2,
+		-- In front of a real scene (LoadoutScene) the room should show: a lighter
+		-- vignette, reaching less far in. The smears stay as they are.
+		WorldVignetteSize = 0.22,
+		WorldVignetteOpacity = 0.4,
+		WorldVignetteLayers = 1,
 
 		-- The ink smears: behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
@@ -143,6 +148,7 @@ local ArmoryUiConfig = {
 		ButtonTextSize = 23,
 		ButtonGap = 6, -- above the button
 		HideDelay = 0.2, -- seconds it waits after the mouse leaves a tile, to get to the note
+		SwitchDelay = 0.12, -- seconds before another tile under the mouse takes the note over (unless the mouse is on the note)
 		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
@@ -194,17 +200,22 @@ local ArmoryUiConfig = {
 		PictureShare = 0.8, -- an item's icon, of its slot or tile
 		SectionGap = 8, -- above and below each divider
 		GridTitleHeight = 24,
-		GridTitleGap = 4, -- between the grid's title (PERKS) and its first row
+		GridTitleGap = 2, -- between the grid's title (PERKS) and its first row
 		GridTitleTextSize = 23,
 		GridHintTextSize = 15,
-		-- The grid: Columns across the whole left column, the first at its left
-		-- edge and the last at its right one, spread evenly, each with its name under
-		-- it. Armour tiles are TallAspect times as tall as wide.
-		GridColumns = 5,
-		GridRows = 2, -- rows that always show; tiles get smaller when there's less height
-		GridMinGap = 8, -- between columns at least
-		GridRowGap = 6, -- between a tile's name and the next row
-		GridRingScale = 0.91, -- perk rings in the grid, of a tile (letters too), centred over the name: 101 px, 0.85x the old 119
+		-- The grid: GridColumns tiles across, packed from the left GridGap apart, each
+		-- with its name under it; two rows show. Tiles are GridTileSize (smaller only
+		-- if GridMaxColumns or GridRows don't fit), the same for 4 or 5 across.
+		-- Armour tiles are TallAspect times as tall as wide. /gridcols switches
+		-- GridColumns while testing.
+		GridColumns = 4,
+		GridMaxColumns = 5, -- the most /gridcols allows; tiles are sized so this many fit
+		GridRows = 2, -- rows that always show
+		GridTileSize = 101, -- perk rings and item squares alike
+		GridGap = 7, -- between tiles across (about 10 px at 1080p)
+		GridRowGap = 7, -- between a tile's name and the next row
+		GridBottomGap = 8, -- between the last row and the line above ITEMS
+		GridRingScale = 1, -- perk rings in the grid, of a tile (letters too)
 		GridPadding = 8, -- the grid reaches this far past the tiles all round, so nothing is cut off
 		GridNameHeight = 20, -- the name under a tile
 		GridNameTextSize = 17,
@@ -325,6 +336,10 @@ local ArmoryUiConfig = {
 		ComingSoonTitle = "Coming soon",
 		ComingSoonBody = "Weapons aren't ready yet.",
 	},
+
+	-- Dev command: /gridcols 4 or /gridcols 5 sets Layout.GridColumns on that
+	-- player's screen until they leave, the open menu included.
+	GridColumnsCommand = "/gridcols",
 
 	-- Why something didn't work: from the server (ArmoryConfig.Reply.Error), or
 	-- the menu's own.

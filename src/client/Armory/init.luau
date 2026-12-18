@@ -87,6 +87,19 @@ function Armory.init()
 	Store.init()
 	local open = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ArmoryOpen") :: RemoteEvent
 	open.OnClientEvent:Connect(Armory.open)
+	-- /gridcols (GridDev): tiles per row, live.
+	local columns = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LoadoutGridColumns") :: RemoteEvent
+	columns.OnClientEvent:Connect(function(count: number)
+		if typeof(count) ~= "number" then
+			return
+		end
+		local layout: any = Ui.Layout
+		layout.GridColumns = math.clamp(math.floor(count), 1, Ui.Layout.GridMaxColumns)
+		local current = window
+		if current then
+			current.refit()
+		end
+	end)
 end
 
 return Armory

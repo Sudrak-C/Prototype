@@ -45,6 +45,7 @@ local M = Ui.Motion
 export type Window = {
 	-- Escape: closes the buy confirmation if it's up (true), else nothing (false).
 	escape: () -> boolean,
+	refit: () -> (), -- lays it out again (after a Layout setting changed)
 	destroy: () -> (),
 }
 
@@ -190,23 +191,39 @@ function Window.new(onClose: () -> ()): Window
 	back.Name = "Return"
 	backLabel.TextXAlignment = Enum.TextXAlignment.Left -- on its own line, at the left column's edge
 
+	-- The note over a grid tile. It sits right next to the tile, so it can lie
+	-- over the next tiles: moving onto it (for its button) crosses them. So a
+	-- tile under the mouse only takes the note over after a moment, and only if
+	-- the mouse isn't on the note by then.
 	local hovered: Config.Item? = nil -- the tile whose note is up
+	local pointed: { item: Config.Item, frame: GuiObject }? = nil -- the tile under the mouse
 	local overNote = false
 	local hideId = 0
+	local switchId = 0
 	local hideNote: (item: Config.Item) -> ()
+	local switchSoon: () -> ()
 	local note = Note.new(canvas, function()
 		return scale.Scale
 	end, function()
 		return canvasSize
 	end, function(over)
 		overNote = over
-		local item = hovered
-		if not over and item then
+		if over then
+			return
+		end
+		local under, item = pointed, hovered
+		if under and under.item ~= item then
+			switchSoon()
+		elseif item and not under then
 			hideNote(item)
 		end
 	end)
 	local confirm = Confirm.new(canvas)
-	local noteMinX: number? = nil -- notes over tiles stay right of the left column
+	-- Where notes may go (fit() sets them): tiles' notes not over the WEAPONS
+	-- column or the loadout's top row; slots' notes let clicks through.
+	local tileNotes: Note.Limits = {}
+	local slotNotes: Note.Limits = { solid = false }
+	local weaponNotes: Note.Limits = { solid = false }
 	local function closeNote()
 		hovered = nil
 		overNote = false
@@ -251,7 +268,7 @@ function Window.new(onClose: () -> ()): Window
 	-- The weapons' note: they aren't ready.
 	local comingSoonId = 0
 	local function comingSoon(frame: GuiObject, stay: boolean)
-		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "")
+		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "", nil, weaponNotes)
 		hovered = nil
 		if stay then
 			comingSoonId += 1
@@ -287,6 +304,21 @@ function Window.new(onClose: () -> ()): Window
 					closeNote()
 				end
 			end)
+		else
+			-- A filled slot: its item's note, which lets clicks through.
+			local frame = widget.frame
+			frame.MouseEnter:Connect(function()
+				local item = Store.equipped(slot.Id)
+				if item then
+					hovered = nil
+					note.show(frame, item.Name, item.Description, Ui.Text.Equipped, nil, slotNotes)
+				end
+			end)
+			frame.MouseLeave:Connect(function()
+				if note.anchor() == frame then
+					closeNote()
+				end
+			end)
 		end
 	end
 
@@ -296,12 +328,23 @@ function Window.new(onClose: () -> ()): Window
 		hideId += 1
 		local id = hideId
 		task.delay(Ui.Note.HideDelay, function()
-			if alive and id == hideId and not overNote and hovered == item then
+			local under = pointed
+			if alive and id == hideId and not overNote and hovered == item and not (under and under.item == item) then
 				closeNote()
 			end
 		end)
 	end
 	local showNote: (item: Config.Item, frame: GuiObject) -> ()
+	switchSoon = function()
+		switchId += 1
+		local id = switchId
+		task.delay(Ui.Note.SwitchDelay, function()
+			local under = pointed
+			if alive and id == switchId and under and not overNote and under.item ~= hovered then
+				showNote(under.item, under.frame)
+			end
+		end)
+	end
 
 
 	local function paintSlots()
@@ -449,11 +492,28 @@ function Window.new(onClose: () -> ()): Window
 				end,
 			}
 		end
-		note.show(frame, item.Name, item.Description, status, action, noteMinX)
+		note.show(frame, item.Name, item.Description, status, action, tileNotes)
 	end
 
 
-	grid = Grid.new(body, { click = onTile, hover = showNote, leave = hideNote })
+	grid = Grid.new(body, {
+		click = onTile,
+		hover = function(item, frame)
+			pointed = { item = item, frame = frame }
+			if hovered and hovered ~= item and note.anchor() then
+				switchSoon() -- maybe on the way to the note's button
+			else
+				showNote(item, frame)
+			end
+		end,
+		leave = function(item)
+			local under = pointed
+			if under and under.item == item then
+				pointed = nil
+			end
+			hideNote(item)
+		end,
+	})
 
 	local function showCategory(slotType: Config.SlotType, animate: boolean, delay: number?)
 		category = slotType
@@ -535,7 +595,10 @@ function Window.new(onClose: () -> ()): Window
 			end
 		end
 		put(gridTitle, layout.gridTitle)
-		noteMinX = frame.body.x + layout.grid.x + layout.grid.w
+		local notesRight = frame.body.x + layout.headings.Weapon.x - Ui.Note.Gap
+		tileNotes.right = notesRight
+		tileNotes.top = frame.body.y + layout.dividers[1].y + 1
+		slotNotes.right = notesRight
 		put(stage, layout.stage)
 		put(message, layout.message)
 		local r = layout.back
@@ -611,6 +674,9 @@ function Window.new(onClose: () -> ()): Window
 	end)
 
 	return {
+		refit = function()
+			fit()
+		end,
 		escape = function()
 			if confirm.isOpen() then
 				confirm.close()
