@@ -6,11 +6,12 @@
 -- avatar in the fog in the middle. When Workspace has a LoadoutScene the
 -- character is shown there instead, and only the smears and the vignette are
 -- left of the background (WorldStage).
---   Clicking a slot picks it to fill and shows its category in the grid; a
---   filled slot clicked again offers REMOVE.
---   Clicking a tile buys it, or if it's owned puts it in the picked slot (or
---   the first free one of its type).
---   Hovering a tile shows its note (Note), with BUY or EQUIP on it.
+--   One click on a slot picks it to fill, shows its category in the grid and,
+--   if it's filled, offers REMOVE.
+--   Clicking an owned tile puts it in the picked slot (or the first free one
+--   of its type); clicking one not owned asks first (Confirm).
+--   Hovering a tile shows its note (Note), with BUY or EQUIP on it; BUY asks
+--   first too.
 -- Where everything goes comes from Layout, worked out again whenever the
 -- screen changes size. Made when the armory opens and destroyed when it closes.
 
@@ -30,6 +31,7 @@ local Sounds = require(script.Parent.Parent.Shop.Sounds)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
 local Grid = require(script.Parent.Grid)
 local Layout = require(script.Parent.Layout)
+local Confirm = require(script.Parent.Confirm)
 local Note = require(script.Parent.Note)
 local Scene = require(script.Parent.Scene)
 local Slot = require(script.Parent.Slot)
@@ -40,7 +42,11 @@ local C = Ui.Colors
 local L = Ui.Layout
 local M = Ui.Motion
 
-export type Window = { destroy: () -> () }
+export type Window = {
+	-- Escape: closes the buy confirmation if it's up (true), else nothing (false).
+	escape: () -> boolean,
+	destroy: () -> (),
+}
 
 local Window = {}
 
@@ -199,6 +205,8 @@ function Window.new(onClose: () -> ()): Window
 			hideNote(item)
 		end
 	end)
+	local confirm = Confirm.new(canvas)
+	local noteMinX: number? = nil -- notes over tiles stay right of the left column
 	local function closeNote()
 		hovered = nil
 		overNote = false
@@ -355,10 +363,6 @@ function Window.new(onClose: () -> ()): Window
 	end
 
 	local function buy(item: Config.Item)
-		if not Store.canAfford(item) then
-			say("NotEnoughMoney")
-			return
-		end
 		local ok, problem = Store.buy(item)
 		if not alive then
 			return
@@ -368,6 +372,18 @@ function Window.new(onClose: () -> ()): Window
 		elseif problem then
 			say(problem)
 		end
+	end
+
+	-- Never on one click: "Buy <name> for $X?" first, and YES buys.
+	local function askBuy(item: Config.Item)
+		if not Store.canAfford(item) then
+			say("NotEnoughMoney")
+			return
+		end
+		closeNote()
+		confirm.open(string.format(Ui.Text.ConfirmBuy, item.Name, Widgets.money(item.Price)), function()
+			buy(item)
+		end)
 	end
 
 	-- An owned item into its slot.
@@ -388,7 +404,7 @@ function Window.new(onClose: () -> ()): Window
 		equip(target, item)
 	end
 
-	-- A tile clicked: buys it, or puts it in.
+	-- A tile clicked: puts it in, or asks to buy it.
 	local function onTile(item: Config.Item)
 		Sounds.play("Click")
 		hideRemove()
@@ -397,7 +413,7 @@ function Window.new(onClose: () -> ()): Window
 		elseif Store.owns(item) then
 			use(item)
 		else
-			buy(item)
+			askBuy(item)
 		end
 	end
 
@@ -429,11 +445,11 @@ function Window.new(onClose: () -> ()): Window
 				enabled = affordable,
 				onClick = function()
 					Sounds.play("Click")
-					buy(item)
+					askBuy(item)
 				end,
 			}
 		end
-		note.show(frame, item.Name, item.Description, status, action)
+		note.show(frame, item.Name, item.Description, status, action, noteMinX)
 	end
 
 
@@ -446,25 +462,28 @@ function Window.new(onClose: () -> ()): Window
 		grid.show(slotType, animate, delay)
 	end
 
+	-- One click does it all: the slot is picked to fill, its category shows in
+	-- the grid and, if something is in it, REMOVE shows under it. Clicking the
+	-- picked slot again puts it down. Any note is closed first, so nothing of it
+	-- is left over the slots to catch the click.
 	onSlot = function(slot)
 		Sounds.play("Click")
+		closeNote()
 		if slot.Type == "Weapon" then
 			comingSoon(slots[slot.Id].frame, true)
 			return
 		end
-		local wasSelected = selected == slot.Id
-		local wasRemoving = removing == slot.Id
+		local again = selected == slot.Id
 		hideRemove()
-		if wasSelected then
-			if Store.equipped(slot.Id) and not wasRemoving then
+		if again then
+			selected = nil
+		else
+			selected = slot.Id
+			if Store.equipped(slot.Id) then
 				removing = slot.Id
 				removeButton.Visible = true
 				placeRemove()
-			elseif not Store.equipped(slot.Id) then
-				selected = nil -- an empty slot clicked twice: never mind
 			end
-		else
-			selected = slot.Id
 		end
 		if GRID_TYPES[slot.Type] and slot.Type ~= category then
 			showCategory(slot.Type, true)
@@ -516,6 +535,7 @@ function Window.new(onClose: () -> ()): Window
 			end
 		end
 		put(gridTitle, layout.gridTitle)
+		noteMinX = frame.body.x + layout.grid.x + layout.grid.w
 		put(stage, layout.stage)
 		put(message, layout.message)
 		local r = layout.back
@@ -591,8 +611,16 @@ function Window.new(onClose: () -> ()): Window
 	end)
 
 	return {
+		escape = function()
+			if confirm.isOpen() then
+				confirm.close()
+				return true
+			end
+			return false
+		end,
 		destroy = function()
 			alive = false
+			confirm.destroy()
 			stopListening()
 			topbarChanged:Disconnect()
 			grid.destroy()

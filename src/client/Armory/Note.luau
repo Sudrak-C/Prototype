@@ -20,8 +20,10 @@ local N = Ui.Note
 export type Action = { text: string, enabled: boolean, onClick: () -> () }
 
 export type Note = {
-	-- Next to `anchor`. `status` is the last line ("" = none).
-	show: (anchor: GuiObject, title: string, body: string, status: string, action: Action?) -> (),
+	-- Next to `anchor`. `status` is the last line ("" = none). `minX`: its left
+	-- edge no further left than this (canvas layout pixels), so it stays off
+	-- the loadout's slots.
+	show: (anchor: GuiObject, title: string, body: string, status: string, action: Action?, minX: number?) -> (),
 	hide: () -> (),
 	anchor: () -> GuiObject?, -- what it's showing next to, if it's showing
 	destroy: () -> (),
@@ -109,6 +111,7 @@ function Note.new(
 	label.FontFace = Font.new(label.FontFace.Family, Enum.FontWeight.Bold)
 
 	local current: GuiObject? = nil
+	local leftLimit: number? = nil
 
 	-- Beside the anchor, kept inside the canvas.
 	local function place()
@@ -126,6 +129,9 @@ function Note.new(
 		if x + N.Width > bounds.X - N.Gap then
 			x = at.X - N.Gap - N.Width
 		end
+		if leftLimit then
+			x = math.max(x, leftLimit)
+		end
 		local y = at.Y + size.Y / 2 - height / 2
 		y = math.clamp(y, N.Gap, math.max(bounds.Y - height - N.Gap, N.Gap))
 		paper.Position = UDim2.fromOffset(x, y)
@@ -133,9 +139,10 @@ function Note.new(
 	local sizeChanged = paper:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
 
 	return {
-		show = function(anchor, newTitle, newBody, newStatus, newAction)
+		show = function(anchor, newTitle, newBody, newStatus, newAction, minX)
 			local same = current == anchor
 			current = anchor
+			leftLimit = minX
 			title.Text = newTitle
 			body.Text = newBody
 			body.Visible = newBody ~= ""

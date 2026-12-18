@@ -123,7 +123,6 @@ function Layout.body(size: Vector2): Body
 	table.insert(dividers, rect(0, y, leftW, 1))
 	y += 1 + section
 	local gridTitle = rect(0, y, leftW, L.GridTitleHeight)
-	local gridTop = y + L.GridTitleHeight + headGap
 
 	-- From the bottom up: < RETURN on its own line at the left edge, the ITEMS
 	-- slots above it, their heading, a line.
@@ -140,11 +139,15 @@ function Layout.body(size: Vector2): Body
 	local lowerLine = headings.Consumable.y - L.ItemsSectionGap - 1
 	table.insert(dividers, rect(0, lowerLine, leftW, 1))
 
-	-- The grid fills what's between, with its scroll bar on the right.
-	local gridH = math.max(lowerLine - section - gridTop, 1)
-	local barRoom = L.ScrollbarGap + L.ScrollbarWidth
-	local grid = rect(0, gridTop, leftW - barRoom, gridH)
-	local scrollbar = rect(leftW - L.ScrollbarWidth, gridTop, L.ScrollbarWidth, gridH)
+	-- The grid fills what's between. Its tiles span the column exactly; the grid
+	-- itself reaches GridPadding past them all round (outside the column at the
+	-- sides), so nothing of them is cut off. The thin scroll bar is in its right
+	-- padding.
+	local pad = L.GridPadding
+	local tilesTop = gridTitle.y + gridTitle.h + L.GridTitleGap
+	local tilesBottom = lowerLine - section
+	local grid = rect(-pad, tilesTop - pad, leftW + pad * 2, math.max(tilesBottom - tilesTop, 1) + pad * 2)
+	local scrollbar = rect(leftW + (pad - L.ScrollbarWidth) / 2, tilesTop, L.ScrollbarWidth, math.max(tilesBottom - tilesTop, 1))
 
 	-- WEAPONS down the right.
 	local weaponX = W - weaponW
@@ -175,37 +178,39 @@ function Layout.body(size: Vector2): Body
 	}
 end
 
--- The tiles of a grid of `size` for items of `slotType`: Columns across inside
--- GridPadding (so nothing is cut off at the edges), each tile TileShare of its
--- cell with its name under it, and small enough for GridRows rows to show.
--- Armour tiles are tall; perk rings are GridRingScale of a tile.
+-- The tiles of a grid of `size` (tiles plus GridPadding all round) for items
+-- of `slotType`: Columns across, the first and last at the edges and the rest
+-- spread evenly between, each with its name under it, and small enough for
+-- GridRows rows to show. Armour tiles are tall; perk rings are GridRingScale
+-- of a tile, centred over the name.
 function Layout.grid(size: Vector2, slotType: Config.SlotType): Grid
 	local columns = math.max(L.GridColumns, 1)
-	local pad, name, share = L.GridPadding, L.GridNameHeight, L.TileShare
+	local rows = math.max(L.GridRows, 1)
+	local pad, name, rowGap = L.GridPadding, L.GridNameHeight, L.GridRowGap
 	local aspect = if slotType == "Armour" then L.TallAspect else 1
-	-- A row is the tile, its name and the same gap as between columns.
-	local rowsFit = ((size.Y - pad * 2) / math.max(L.GridRows, 1) - name) / (share * aspect + 1 - share)
-	local pitch = math.max(math.min((size.X - pad * 2) / columns, rowsFit), 1)
-	local w = pitch * share
+	local innerW, innerH = size.X - pad * 2, size.Y - pad * 2
+	local byWidth = (innerW - (columns - 1) * L.GridMinGap) / columns
+	local byHeight = ((innerH - (rows - 1) * rowGap) / rows - name) / aspect
+	local w = math.max(math.min(byWidth, byHeight), 1)
 	local h = w * aspect
-	local gap = pitch - w
-	local pitchY = h + name + gap
-	-- Perk rings are drawn smaller inside the same cell, centred, sitting on their name.
+	local pitchX = if columns > 1 then (innerW - w) / (columns - 1) else w
+	local pitchY = h + name + rowGap
 	local ringScale = if slotType == "Perk" then L.GridRingScale else 1
 	local shownW, shownH = w * ringScale, h * ringScale
 	return {
 		columns = columns,
 		tile = Vector2.new(shownW, shownH),
-		nameWidth = L.GridNameWidth / ringScale, -- the same width whatever the tile's size
+		-- The name may use the whole column's width, gap included.
+		nameWidth = math.max(pitchX, w) / shownW,
 		rect = function(index)
 			local column = (index - 1) % columns
 			local row = (index - 1) // columns
-			local x = pad + column * pitch + gap / 2 + (w - shownW) / 2
-			local y = pad + row * pitchY + gap / 2 + (h - shownH)
+			local x = pad + column * pitchX + (w - shownW) / 2
+			local y = pad + row * pitchY + (h - shownH)
 			return rect(x, y, shownW, shownH)
 		end,
 		height = function(count)
-			return math.ceil(count / columns) * pitchY + pad * 2
+			return math.ceil(count / columns) * pitchY - rowGap + pad * 2
 		end,
 	}
 end

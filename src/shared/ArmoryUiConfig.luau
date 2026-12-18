@@ -53,8 +53,8 @@ local ArmoryUiConfig = {
 		HoverBrighten = 0.35, -- under the mouse the border goes this far to white
 		ItemName = Color3.fromRGB(170, 170, 170), -- under an item in an ITEMS slot
 
-		-- The custom scroll bar beside the grid.
-		ScrollTrack = Color3.fromRGB(58, 58, 58),
+		-- The thin scroll bar at the grid's right edge (only while the mouse is over
+		-- a grid with more rows than show).
 		ScrollThumb = Color3.fromRGB(176, 176, 176),
 
 		-- The torn note: dark text on it.
@@ -67,6 +67,11 @@ local ArmoryUiConfig = {
 		NoteButtonBorder = Color3.fromRGB(20, 19, 18),
 		NoteButtonOff = Color3.fromRGB(150, 147, 143),
 		NoteButtonOffText = Color3.fromRGB(222, 219, 214),
+		-- The buy confirmation: YES like the note's button, NO the other way round;
+		-- the screen behind it darkened.
+		ConfirmNo = Color3.fromRGB(226, 223, 218),
+		ConfirmNoText = Color3.fromRGB(20, 19, 18),
+		ConfirmDim = Color3.fromRGB(0, 0, 0),
 
 		Splat = Color3.fromRGB(226, 226, 226), -- tints the splat texture
 	},
@@ -141,6 +146,21 @@ local ArmoryUiConfig = {
 		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
+	-- "Buy <name> for $X?" with YES and NO, on the same torn paper, in the
+	-- middle of the screen. NO, a click outside it or Escape closes it.
+	Confirm = {
+		Width = 380,
+		Padding = 26,
+		Rotation = 1, -- degrees off straight, either way
+		TextSize = 28,
+		LineGap = 14, -- between the question and the buttons
+		ButtonHeight = 46,
+		ButtonTextSize = 23,
+		ButtonGap = 14, -- between YES and NO
+		DimTransparency = 0.45, -- of the darkening over everything else; 1 = none
+		EscapeGrace = 0.4, -- seconds after Escape closed it in which the menu ignores Escape (Roblox's menu opening)
+	},
+
 	-- Pixels are on a screen of ReferenceSize and scale with it, like the shop.
 	-- Shares are of the area under the top bar.
 	Layout = {
@@ -157,7 +177,7 @@ local ArmoryUiConfig = {
 		MoneyWidth = 240,
 
 		-- The left side: the loadout's top row, the grid and ITEMS.
-		LeftShare = 0.46, -- of the width...
+		LeftShare = 0.49, -- of the width...
 		LeftMin = 440, -- ...but at least...
 		LeftMax = 660, -- ...and at most this
 		HeadingHeight = 18,
@@ -173,41 +193,43 @@ local ArmoryUiConfig = {
 		RingLetterShare = 0.56, -- ...and of a ring's
 		PictureShare = 0.8, -- an item's icon, of its slot or tile
 		SectionGap = 8, -- above and below each divider
-		GridTitleHeight = 26,
+		GridTitleHeight = 24,
+		GridTitleGap = 4, -- between the grid's title (PERKS) and its first row
 		GridTitleTextSize = 23,
 		GridHintTextSize = 15,
-		-- The grid: Columns across; a tile takes TileShare of its cell, with its
-		-- name under it. Armour tiles are TallAspect times as tall as wide.
-		GridColumns = 4,
+		-- The grid: Columns across the whole left column, the first at its left
+		-- edge and the last at its right one, spread evenly, each with its name under
+		-- it. Armour tiles are TallAspect times as tall as wide.
+		GridColumns = 5,
 		GridRows = 2, -- rows that always show; tiles get smaller when there's less height
-		TileShare = 0.9,
+		GridMinGap = 8, -- between columns at least
+		GridRowGap = 6, -- between a tile's name and the next row
 		GridRingScale = 0.91, -- perk rings in the grid, of a tile (letters too), centred over the name: 101 px, 0.85x the old 119
-		GridPadding = 6, -- inside the grid's edges, so tiles are never cut off
+		GridPadding = 8, -- the grid reaches this far past the tiles all round, so nothing is cut off
 		GridNameHeight = 20, -- the name under a tile
-		GridNameWidth = 1.12, -- of a full tile's width; long names shrink to fit
 		GridNameTextSize = 17,
 		TallAspect = 1.35,
 		GridFade = 0.3, -- share of the grid's height fading out at the bottom while there's more below
-		ScrollbarWidth = 2,
-		ScrollbarGap = 12,
+		ScrollbarWidth = 3, -- in the grid's right padding
+		ScrollbarFadeTime = 0.2, -- in and out as the mouse comes and goes
 		ItemGap = 14,
-		ItemMax = 102, -- an ITEMS slot is at most this wide...
+		ItemMax = 120, -- an ITEMS slot is at most this wide...
 		ItemAspect = 0.72, -- ...and this x as tall
 		ItemNameTextSize = 15,
 		ItemNameHeight = 0.2, -- share of the slot at its bottom for the name
 		ItemNamePadding = 6,
-		ItemsSectionGap = 3, -- under the line above ITEMS (tighter than SectionGap)
-		ItemsHeadingGap = 4, -- between the ITEMS heading and its slots
+		ItemsSectionGap = 12, -- under the line above ITEMS
+		ItemsHeadingGap = 6, -- between the ITEMS heading and its slots
 		-- < RETURN: on its own line under ITEMS, at the left column's left edge.
 		ReturnHeight = 28,
 		ReturnWidth = 130,
 		ReturnTextSize = 22,
-		ReturnGap = 8, -- between the ITEMS slots and RETURN
-		ReturnBottom = 2, -- above the body's bottom (which already has MarginY under it)
+		ReturnGap = 14, -- between the ITEMS slots and RETURN
+		ReturnBottom = 8, -- above the body's bottom (which already has MarginY under it)
 
 		-- The right side: WEAPONS.
-		WeaponShare = 0.17,
-		WeaponMin = 190,
+		WeaponShare = 0.16,
+		WeaponMin = 180,
 		WeaponMax = 300,
 		WeaponAspect = 0.5, -- height / width
 		WeaponGap = 18,
@@ -296,6 +318,10 @@ local ArmoryUiConfig = {
 		CantAfford = "%s — not enough money",
 		Buy = "BUY %s",
 		Equip = "EQUIP",
+		ConfirmBuy = "Buy %s for %s?", -- the name, the price
+		Yes = "YES",
+		No = "NO",
+		Buying = "...", -- on YES while the purchase is on its way
 		ComingSoonTitle = "Coming soon",
 		ComingSoonBody = "Weapons aren't ready yet.",
 	},

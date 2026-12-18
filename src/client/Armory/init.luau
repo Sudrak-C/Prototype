@@ -2,10 +2,11 @@
 -- The survivor armory: the player's loadout of weapons, armour, perks and
 -- consumables around their own avatar. Opened only by the server for now
 -- (ArmoryService.Open, which /survivor uses; later an NPC or workbench prompt),
--- or by Armory.open() from another client script. Closes with < RETURN and Escape.
+-- or by Armory.open() from another client script. Closes with < RETURN and Escape
+-- (which first only closes the buy confirmation, if that's up).
 --   Window   everything on screen while it's open
 --   Store    the player's armory; money is the shop's
---   Scene, Slot, Grid, Note, Layout   the parts of the window
+--   Scene, Slot, Grid, Note, Confirm, Layout   the parts of the window
 -- While it's open the camera lock is paused, attacks are off, and the HUD, chat
 -- and player list are hidden (MenuChrome). It closes the shop if that's open.
 
@@ -14,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local MenuChrome = require(script.Parent.MenuChrome)
+local Ui = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ArmoryUiConfig"))
 local Sounds = require(script.Parent.Shop.Sounds)
 local Store = require(script.Store)
 local Window = require(script.Window)
@@ -55,14 +57,28 @@ function Armory.open()
 	MenuChrome.enter(NAME, Armory.close)
 
 	-- Escape belongs to Roblox: it always opens Roblox's own menu too, and may
-	-- not reach scripts as a key. So that menu opening also closes the armory.
+	-- not reach scripts as a key. So that menu opening also counts. One press
+	-- comes as both, so right after Escape closed the buy confirmation the
+	-- other half is ignored rather than closing the armory as well.
+	local ignoreUntil = 0
+	local function escape()
+		local current = window
+		if not current or os.clock() < ignoreUntil then
+			return
+		end
+		if current.escape() then
+			ignoreUntil = os.clock() + Ui.Confirm.EscapeGrace
+			return
+		end
+		Armory.close()
+	end
 	connections = {
 		UserInputService.InputBegan:Connect(function(input)
 			if input.KeyCode == Enum.KeyCode.Escape then
-				Armory.close()
+				escape()
 			end
 		end),
-		GuiService.MenuOpened:Connect(Armory.close),
+		GuiService.MenuOpened:Connect(escape),
 	}
 end
 

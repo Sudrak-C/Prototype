@@ -1,8 +1,9 @@
 --!strict
 -- The grid of one category's items (armour, perks or items) under the loadout's
--- top row, each with its name under it: Columns across, as many rows as it needs, scrolling down with a thin
--- scroll bar of its own on the right. While there's more below, its bottom edge
--- fades out (a gradient over the whole grid, in a CanvasGroup).
+-- top row, each with its name under it: Columns across the left column, as
+-- many rows as it needs, scrolling down. A thin scroll bar shows at its right
+-- edge only while there's more than fits and the mouse is over it.
+-- While there's more below, its bottom edge fades out (a gradient over the whole grid, in a CanvasGroup).
 -- Perks are rings, armour tall boxes and items squares. Items not owned are dim.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +13,7 @@ local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
+local Motion = require(script.Parent.Parent.Shop.Motion)
 local Layout = require(script.Parent.Layout)
 local Slot = require(script.Parent.Slot)
 local Store = require(script.Parent.Store)
@@ -80,15 +82,18 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 		ZIndex = Widgets.Z.Content,
 	}, group)
 
+	-- The scroll bar: just a thin thumb, no track. It shows only while there
+	-- are more rows than fit and the mouse is over the grid, fading in and out.
 	local track = Rough.new("Frame", {
 		Name = "ScrollTrack",
-		BackgroundColor3 = C.ScrollTrack,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = Widgets.Z.Content,
 	}, parent)
 	local thumb = Rough.new("Frame", {
 		Name = "ScrollThumb",
 		BackgroundColor3 = C.ScrollThumb,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = Widgets.Z.Content,
@@ -98,6 +103,18 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 	local shown: Config.SlotType = "Perk"
 	local area: Layout.Rect = { x = 0, y = 0, w = 1, h = 1 }
 	local contents = 0 -- layout pixels
+	local pointed = false -- the mouse is over the grid
+	local barShown = false
+
+	local function showBar(on: boolean)
+		if on == barShown then
+			return
+		end
+		barShown = on
+		Motion.tween(thumb, L.ScrollbarFadeTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, {
+			BackgroundTransparency = if on then 0 else 1,
+		})
+	end
 
 	-- The thumb follows the scroll; the fade is there while more is below.
 	local function updateBar()
@@ -105,21 +122,31 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 		local total = scroller.AbsoluteCanvasSize.Y
 		local more = total - window
 		if more <= 1 or window <= 0 then
-			thumb.Visible = false
+			showBar(false)
 			gradient.Enabled = false
 			return
 		end
 		local position = math.clamp(scroller.CanvasPosition.Y / more, 0, 1)
 		local share = math.clamp(window / total, 0.1, 1)
-		thumb.Visible = true
 		thumb.Size = UDim2.fromScale(1, share)
 		thumb.Position = UDim2.fromScale(0, (1 - share) * position)
 		gradient.Enabled = position < 0.99
+		showBar(pointed)
+	end
+	local function point(over: boolean)
+		pointed = over
+		updateBar()
 	end
 	local connections = {
 		scroller:GetPropertyChangedSignal("CanvasPosition"):Connect(updateBar),
 		scroller:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateBar),
 		scroller:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateBar),
+		scroller.MouseEnter:Connect(function()
+			point(true)
+		end),
+		scroller.MouseLeave:Connect(function()
+			point(false)
+		end),
 	}
 
 	local function layoutTiles()
