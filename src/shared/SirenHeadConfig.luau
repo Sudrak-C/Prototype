@@ -87,9 +87,14 @@ local SirenHeadConfig = {
 	},
 
 	SonicBlast = {
-		Cooldown = 12,
+		Cooldown = 12, -- seconds, from the key press, also when it's let go early
 
-		-- Can't move for the whole clip (4.0 s). The sound, the hits and the waves
+		-- Held: it goes on while Q is held and stops when it's let go, but always lasts
+		-- MinHoldTime seconds (a quick tap) and never longer than the clip.
+		Hold = true,
+		MinHoldTime = 0.3,
+
+		-- Can't move for the whole clip (4.0 s), or until Q is let go. The sound, the hits and the waves
 		-- start at HitTime and last until the clip ends, or it dies, is stunned or
 		-- is parried. The waves already stop when the clip starts to blend out.
 		Cast = {

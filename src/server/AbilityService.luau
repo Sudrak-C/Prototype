@@ -2,6 +2,8 @@
 -- Q / E / R requests. Validates key, character, cooldown, alive and not
 -- stunned, starts the cooldown (player attribute CD_<key>, server time),
 -- then runs the ability's Server function from its character file.
+-- AbilityRequest(key, seq, nil, true) means the key of a held ability was let go
+-- (Combat/Channel.release).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -23,8 +25,12 @@ local AbilityService = {}
 local VALID_KEYS = { Q = true, E = true, R = true }
 
 -- `look` is the camera's direction at the key press, for abilities with `Aim`.
-local function onRequest(player: Player, key: any, seq: any, look: any)
+local function onRequest(player: Player, key: any, seq: any, look: any, isRelease: any)
 	if typeof(key) ~= "string" or not VALID_KEYS[key] or typeof(seq) ~= "number" then
+		return
+	end
+	if isRelease == true then
+		Channel.release(player, seq) -- only the channel this player started with seq
 		return
 	end
 
@@ -83,7 +89,10 @@ local function onRequest(player: Player, key: any, seq: any, look: any)
 			AreaAttack.schedule(char, attack, 0)
 		end,
 		channel = function(cast, attack)
-			Channel.start(char, humanoid, root, cast, attack, ability.Distortion, aim)
+			local hold = if ability.Hold
+				then { player = player, seq = seq, minTime = ability.MinHoldTime or 0 }
+				else nil
+			Channel.start(char, humanoid, root, cast, attack, ability.Distortion, aim, hold)
 		end,
 	}
 	task.spawn(ability.Server, ctx)

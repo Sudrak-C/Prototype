@@ -6,6 +6,9 @@
 -- parried) stops it.
 -- The sound itself (waves and screens) already stops when the clip starts to blend
 -- out, EndFade before its end.
+-- A held ability (Hold = true in its character file) also stops when the player
+-- lets go of the key: AbilityInput sends AbilityRequest(key, seq, nil, true) and
+-- Channel.release ends it, but never before MinHoldTime and never after the clip.
 -- Clients draw it (client/SoundVfx). The Effects remote tells everyone,
 -- the caster too:
 --   "Start", id, caster, attack.Id, seconds
@@ -27,6 +30,10 @@ local Channel = {}
 
 local lastId = 0
 
+-- Who is holding a channel right now, and how to end it.
+export type Hold = { player: Player, seq: number, minTime: number }
+local held: { [Player]: { seq: number, release: () -> () } } = {}
+
 -- A number no other effect has.
 function Channel.newId(): number
 	lastId += 1
@@ -41,7 +48,17 @@ function Channel.soundTime(spec: Types.ChannelDef): number
 	return math.max(math.min(length * spec.RecoverTime, length - spec.EndFade) - hitAt, 0)
 end
 
--- `attack` is an AttackDef with a Cone, or an AreaDef.
+-- The player let go of the key of the held channel with this seq. Too late (it has
+-- already ended) or another one: nothing happens.
+function Channel.release(player: Player, seq: number)
+	local entry = held[player]
+	if entry and entry.seq == seq then
+		entry.release()
+	end
+end
+
+-- `attack` is an AttackDef with a Cone, or an AreaDef. With `hold` it also ends
+-- when that player lets go.
 function Channel.start(
 	caster: Model,
 	humanoid: Humanoid,
@@ -49,7 +66,8 @@ function Channel.start(
 	spec: Types.ChannelDef,
 	attack: any,
 	distortion: Types.DistortionDef?,
-	aim: Types.AimState?
+	aim: Types.AimState?,
+	hold: Hold?
 )
 	local id = Channel.newId()
 	local effects = ReplicatedStorage.Remotes.Effects :: RemoteEvent
@@ -110,7 +128,8 @@ function Channel.start(
 		end
 	end
 
-	Cast.start(caster, humanoid, root, spec, function()
+	local startedAt = os.clock()
+	local stop = Cast.start(caster, humanoid, root, spec, function()
 		running, sounding = true, true
 		look()
 		local seconds = Channel.soundTime(spec)
@@ -121,6 +140,9 @@ function Channel.start(
 			task.wait(spec.TickInterval)
 		end
 	end, function()
+		if hold and held[hold.player] and held[hold.player].seq == hold.seq then
+			held[hold.player] = nil
+		end
 		if not running then
 			return -- stopped before it made a sound
 		end
@@ -128,6 +150,21 @@ function Channel.start(
 		silence()
 		caster:SetAttribute("ChannelLook", nil)
 	end)
+
+	if hold then
+		local isLetGo = false
+		held[hold.player] = {
+			seq = hold.seq,
+			release = function()
+				if isLetGo then
+					return
+				end
+				isLetGo = true
+				-- A quick tap still lasts MinHoldTime.
+				task.delay(math.max(startedAt + hold.minTime - os.clock(), 0), stop)
+			end,
+		}
+	end
 end
 
 return Channel

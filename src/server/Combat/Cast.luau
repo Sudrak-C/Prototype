@@ -4,6 +4,8 @@
 -- locked in place. Dying, being stunned or another animation stops it; if that
 -- comes before the hit, onHit never runs. onEnd always runs, once, and is told
 -- whether it was stopped early.
+-- Returns a function that stops it the same way an interrupt does (a held ability
+-- being let go).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -24,7 +26,7 @@ function Cast.start(
 	spec: Types.CastDef,
 	onHit: () -> (),
 	onEnd: ((interrupted: boolean) -> ())?
-)
+): () -> ()
 	local hitAt = AnimationTiming.at(spec, spec.Marker, spec.HitTime)
 	local endsAt = math.max(hitAt, AnimationTiming.length(spec) * spec.RecoverTime)
 
@@ -36,6 +38,7 @@ function Cast.start(
 
 	local startedAt = os.clock()
 	local hasHit = false
+	local isStopped = false
 	local connection: RBXScriptConnection
 	connection = RunService.Heartbeat:Connect(function()
 		local t = os.clock() - startedAt
@@ -43,6 +46,7 @@ function Cast.start(
 			or humanoid.Health <= 0
 			or Status.isStunned(caster)
 			or (track ~= nil and Animations.current(humanoid) ~= track)
+			or isStopped
 
 		if not interrupted and not hasHit and t >= hitAt then
 			hasHit = true
@@ -63,6 +67,9 @@ function Cast.start(
 			end
 		end
 	end)
+	return function()
+		isStopped = true
+	end
 end
 
 return Cast

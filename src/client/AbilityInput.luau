@@ -4,6 +4,10 @@
 -- everything again and decides all damage.
 -- A key pressed slightly too early is kept for a moment (InputBuffer), and
 -- abilities with `Aim` go towards whoever the camera looks at (AimInput).
+-- An ability with `Hold = true` ends when the key is let go: the server is told
+-- with the press's seq (AbilityRequest(key, seq, nil, true)). It also lets go when
+-- the window loses focus or the character changes. The server never lets it run past
+-- its clip, so a lost message can't leave it stuck.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -62,10 +66,20 @@ local remote: RemoteEvent
 -- When each key was last sent, until the server's cooldown attribute arrives.
 -- Stops double presses running the client part twice.
 local sentAt: { [string]: number } = {}
+-- The held ability that hasn't been let go yet.
+local holding: { key: string, seq: number }? = nil
+
+local function letGo()
+	local hold = holding
+	holding = nil
+	if hold then
+		remote:FireServer(hold.key, hold.seq, nil, true)
+	end
+end
 
 -- Returns why not, or nil if the ability started. `look` is
 -- CameraLock.aimLook() at the key press.
-local function use(key: string, ability: any, look: Vector3?): string?
+local function use(key: string, keyCode: Enum.KeyCode, ability: any, look: Vector3?): string?
 	local char, humanoid, root = LocalState.character()
 	if not (char and humanoid and root) then
 		return "no living character"
@@ -94,6 +108,14 @@ local function use(key: string, ability: any, look: Vector3?): string?
 	local aim = AimInput.start(char, root, ability.Aim, look, not faceCamera, 1)
 	local seq = LocalState.nextSeq()
 	remote:FireServer(key, seq, aim and aim.look)
+	if ability.Hold then
+		letGo() -- an older one, if a message got lost
+		holding = { key = key, seq = seq }
+		-- Let go before it came out of the buffer: it lasts MinHoldTime.
+		if not UserInputService:IsKeyDown(keyCode) then
+			letGo()
+		end
+	end
 
 	if ability.Client then
 		local ctx: Types.ClientContext = {
@@ -121,6 +143,7 @@ function AbilityInput.init()
 
 	local function resetSent()
 		table.clear(sentAt)
+		letGo()
 	end
 	player.CharacterAdded:Connect(resetSent)
 	player:GetAttributeChangedSignal("Character"):Connect(resetSent)
@@ -143,9 +166,18 @@ function AbilityInput.init()
 		end
 		local look = CameraLock.aimLook()
 		buffers[key](function()
-			return use(key, ability, look)
+			return use(key, input.KeyCode, ability, look)
 		end)
 	end)
+
+	-- Also when the key goes up over the chat or a menu.
+	UserInputService.InputEnded:Connect(function(input)
+		local hold = holding
+		if hold and KEYS[input.KeyCode] == hold.key then
+			letGo()
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(letGo)
 end
 
 return AbilityInput

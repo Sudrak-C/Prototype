@@ -206,6 +206,10 @@ export type AbilityDef = {
 	Cooldown: number,
 	Aim: AimDef?, -- aim assist for its attack (openAttack, startHitbox, grab, leap)
 	Distortion: DistortionDef?, -- shown to everyone its channel reaches
+	-- Its channel ends when the key is let go, but lasts at least MinHoldTime
+	-- seconds and never longer than its clip. Only for ctx.channel.
+	Hold: boolean?,
+	MinHoldTime: number?,
 	Client: ((ctx: ClientContext) -> ())?,
 	Server: ((ctx: ServerContext) -> ())?,
 }

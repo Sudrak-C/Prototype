@@ -1,7 +1,7 @@
 --!strict
 -- Siren Head (Protector). A tall, slow giant.
 -- Left click: slow right and left swings with a very long reach.
--- Q Sonic Blast: a cone in front that throws the Hunter back.
+-- Q Sonic Blast: a cone in front that throws the Hunter back, as long as Q is held.
 -- E Deafening Cry: slows the Hunter anywhere around it.
 -- Both are channelled: they start on the key press and it stands still until the
 -- clip ends. Everyone in reach sees a sound wave on their screen, but only its
@@ -46,6 +46,8 @@ local SirenHead: Types.CharacterDef = {
 			Cooldown = Blast.Cooldown,
 			Aim = Blast.Aim,
 			Distortion = Blast.Distortion,
+			Hold = Blast.Hold,
+			MinHoldTime = Blast.MinHoldTime,
 
 			Server = function(ctx: Types.ServerContext)
 				ctx.channel(Blast.Cast, Blast.Attack)
