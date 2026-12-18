@@ -62,7 +62,7 @@ local ShopUiConfig = {
 		Border = Color3.fromRGB(226, 220, 208),
 		BorderDim = Color3.fromRGB(126, 121, 116), -- rows and ability boxes
 		BorderHover = Color3.fromRGB(255, 253, 246), -- under the mouse
-		PanelFill = Color3.fromRGB(22, 22, 27),
+		PanelFill = Color3.fromRGB(12, 12, 14), -- near-black, against the off-white borders
 		RowFill = Color3.fromRGB(32, 31, 37),
 		IconBack = Color3.fromRGB(50, 48, 55), -- blank icons
 		Bar = Color3.fromRGB(226, 220, 208), -- stat bars, in every tab
@@ -76,6 +76,17 @@ local ShopUiConfig = {
 		Warning = Color3.fromRGB(205, 24, 30),
 	},
 	PanelTransparency = 0.1, -- of the fill behind the heavy borders
+
+	-- Grunge inside every panel, over the fill and behind the borders, rows and
+	-- text. Clipped to the panel.
+	PanelSmoke = {
+		Image = "rbxassetid://79267713786011", -- "" = none
+		Color = Color3.fromRGB(226, 220, 208),
+		Transparency = 0.87, -- 1 = invisible
+		ScaleType = Enum.ScaleType.Crop, -- or Tile, which repeats it TileSize apart
+		TileSize = 256, -- pixels, only for Tile
+		Inset = 4, -- pixels kept free inside the panel's edge, under the border
+	},
 
 	-- Solid: nothing of the game shows through.
 	Background = {

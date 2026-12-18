@@ -104,6 +104,23 @@ function Widgets.panel(parent: Instance, position: UDim2, size: UDim2, fill: Col
 		Active = true, -- keeps the mouse from what's behind it
 		ZIndex = Widgets.Z.Content,
 	}, parent)
+	-- Grunge over the fill, under everything else. Crop and Tile both stay inside
+	-- the image's own box, so it never shows outside the panel.
+	local smoke = Ui.PanelSmoke
+	if smoke.Image ~= "" then
+		Rough.new("ImageLabel", {
+			Name = "Smoke",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(smoke.Inset, smoke.Inset),
+			Size = UDim2.new(1, -smoke.Inset * 2, 1, -smoke.Inset * 2),
+			Image = smoke.Image,
+			ImageColor3 = smoke.Color,
+			ImageTransparency = smoke.Transparency,
+			ScaleType = smoke.ScaleType,
+			TileSize = UDim2.fromOffset(smoke.TileSize, smoke.TileSize),
+			ZIndex = Widgets.Z.Brush, -- below the border and the contents
+		}, frame)
+	end
 	Widgets.texture(frame, "Heavy", C.Border, Widgets.Z.Border)
 	return frame
 end

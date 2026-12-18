@@ -62,6 +62,13 @@
 --   EndScale  size at the end, a share of the attack's real width
 --   Reach     flies down the cone this far (a share of it) while it grows; without
 --             it, it stays round the Origin bone
+--
+-- An attack may also have:
+--   Tint          the colour of its images, in place of Tint below (not the smoke)
+--   KickInterval  seconds between PulseKicks, if the shake shouldn't follow
+--                 PulseInterval
+--   Roles         its own feel for some roles, in place of the ones in Roles below
+--   Smoke         none = no smoke at all
 
 export type Feel = {
 	Rings: number, Blur: number,
@@ -149,7 +156,7 @@ local VFX = {
 			{ Rate = 31, Weight = 0.25 },
 		},
 		KickHalfLife = 0.13, -- seconds until a kick is half as strong
-		MaxAmount = 2.4, -- more than this is never added together
+		MaxAmount = 3.2, -- more than this is never added together
 		-- A kick also throws the camera back and up a little, per amount of 1.
 		PushBack = 0.9, -- studs
 		PushUp = 0.8, -- degrees
@@ -217,98 +224,43 @@ local VFX = {
 		},
 		EndHeight = 5, -- studs above the middle of the body where the waves end up
 		ShakeScale = 1,
-		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
+		-- A faint grey-blue instead of Tint above, so it reads as sound, not white air.
+		Tint = Color3.fromRGB(200, 210, 225),
+		PulseInterval = 0.55, -- the rhythm of the rings. Change the Delays in Pulse along with it.
+		-- The camera's rhythm (PulseKick), apart from the rings', so the shake stays
+		-- what it was when the rings were every 0.35 s.
+		KickInterval = 0.35,
 		Beats = { 0.227 }, -- both arms are thrust out here
 
 		-- From the head down the cone, about 5 in one blast. At the end it's 60% as wide
 		-- as the cone is there (for an Angle of 60).
 		Bubble = { Time = 1.2, NextAt = 0.7, StartTransparency = 2.2, EndScale = 0.52, Reach = 0.75 },
 
+		-- Only the thin rings (circle_2) and the very faint ones (circle_1, circle_4),
+		-- all of them nearly see-through. No soft balls, light rings or crescents.
 		Release = {
-			-- The burst out of the siren.
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.5, StartSize = 3, EndSize = 30, Ease = 3, FadeFrom = 0.25, Spin = 20 },
-			{ Kind = "Face", Textures = { "light_1" }, Time = 0.3, StartSize = 5, EndSize = 13, Ease = 2, FadeFrom = 0.45, FadeIn = 0.3, Spin = 20 },
-			-- Three rings down the cone, evenly after each other.
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 2.2, FadeFrom = 0.25, Spin = 20 },
-			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.08, Time = 0.65, StartSize = 4, EndScale = 1, Ease = 2.2, FadeFrom = 0.35, Spin = 20 },
-			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.16, Time = 0.75, StartSize = 4, EndScale = 0.95, Ease = 2.2, FadeFrom = 0.5, Spin = 15 },
-			-- The shockwave on the floor.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.6, StartSize = 4, EndSize = 34, Ease = 2.4, FadeFrom = 0.25, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.7, StartSize = 4, EndSize = 26, Ease = 2.4, FadeFrom = 0.5, Spin = 20 },
-			{ Kind = "Skid", Textures = { "circle_2" }, Time = 0.6, StartSize = 6, EndScale = 0.75, Reach = 0.6, Ease = 2, FadeFrom = 0.5, Spin = 20 },
-			{ Kind = "Smoke", Source = "Feet", Count = 2 },
-			{ Kind = "Smoke", Source = "Trench", Count = 2, Sweep = 0.28 },
+			-- A small burst out of the siren.
+			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.4, StartSize = 2, EndSize = 12, Ease = 2.5, FadeFrom = 0.85, Spin = 15 },
+			-- Two rings down the cone.
+			{ Kind = "Fly", Textures = { "circle_2" }, Time = 0.6, StartSize = 4, EndScale = 0.9, Ease = 2, FadeFrom = 0.82, Spin = 15 },
+			{ Kind = "Fly", Textures = { "circle_1", "circle_4" }, Delay = 0.12, Time = 0.7, StartSize = 4, EndScale = 0.9, Ease = 2, FadeFrom = 0.92, Spin = 15 },
+			-- A faint one on the floor.
+			{ Kind = "Ground", Textures = { "circle_2" }, Time = 0.6, StartSize = 4, EndSize = 18, Ease = 2.4, FadeFrom = 0.9, Spin = 15 },
 		} :: { any },
 		Stream = {
-			-- The main rings are in Pulse. Now and then a crescent.
-			{ Kind = "Fly", Interval = 0.7, Textures = { "circle_7", "circle_8" }, Time = 0.8, StartSize = 3.5, EndScale = 0.95, FadeFrom = 0.75, Spin = 25 },
-			-- Along the floor.
-			{ Kind = "Skid", Interval = 0.35, Textures = { "circle_2" }, Time = 0.8, StartSize = 5, EndScale = 0.75, Reach = 0.6, Ease = 1.3, FadeFrom = 0.65, Spin = 20 },
-			-- The siren itself, like a speaker.
-			{ Kind = "Face", Interval = 0.175, Textures = { "light_1", "light_2" }, Time = 0.3, StartSize = 3, EndSize = 8, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
-			{ Kind = "Smoke", Interval = 0.18, Uneven = 0.3, Source = "Trench", Count = 1, Chance = 0.55 },
+			-- Now and then a very faint ring along the floor.
+			{ Kind = "Skid", Interval = 0.9, Uneven = 0.2, Textures = { "circle_1", "circle_4" }, Time = 0.8, StartSize = 5, EndScale = 0.7, Reach = 0.6, Ease = 1.3, FadeFrom = 0.93, Spin = 15 },
 		} :: { any },
 		Pulse = {
-			-- The main rings, with a Delay that puts them evenly behind each other:
-			-- a strong one, a thin one halfway, and faint ones between those.
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.45, Spin = 20 },
-			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.175, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.5, Spin = 20 },
-			{ Kind = "Fly", Textures = { "light_2" }, Delay = 0.0875, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.72, Spin = 15 },
-			{ Kind = "Fly", Textures = { "circle_1", "circle_4" }, Delay = 0.2625, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.7, Spin = 15 },
-			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.4, StartSize = 3, EndSize = 14, Ease = 2, FadeFrom = 0.55, Spin = 20 },
-			{ Kind = "Smoke", Source = "Trench", Count = 1, Chance = 0.5, Sweep = 0.4 },
+			-- A thin ring, and a fainter one halfway to the next pulse.
+			{ Kind = "Fly", Textures = { "circle_2" }, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.83, Spin = 15 },
+			{ Kind = "Fly", Textures = { "circle_1", "circle_4" }, Delay = 0.275, Time = 0.8, StartSize = 3, EndScale = 1, FadeFrom = 0.92, Spin = 15 },
 		} :: { any },
 		Beat = {
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.45, StartSize = 3, EndSize = 26, Ease = 3, FadeFrom = 0.3, Spin = 20 },
-			{ Kind = "Fly", Textures = { "circle_3" }, Time = 0.55, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.3, Spin = 20 },
-			{ Kind = "Fly", Textures = { "circle_2" }, Delay = 0.08, Time = 0.65, StartSize = 4, EndScale = 1, Ease = 2, FadeFrom = 0.4, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.6, StartSize = 4, EndSize = 30, Ease = 2.4, FadeFrom = 0.35, Spin = 20 },
-			{ Kind = "Smoke", Source = "Feet", Count = 2, Chance = 0.75 },
-			{ Kind = "Smoke", Source = "Trench", Count = 2, Chance = 0.75, Sweep = 0.25 },
+			{ Kind = "Fly", Textures = { "circle_2" }, Time = 0.6, StartSize = 4, EndScale = 1, Ease = 2, FadeFrom = 0.8, Spin = 15 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Time = 0.6, StartSize = 4, EndSize = 20, Ease = 2.4, FadeFrom = 0.9, Spin = 15 },
 		} :: { any },
-
-		-- Where smoke comes out, and how it looks.
-		--   Distances x Sides  a spot on the floor at each combination: shares of
-		--                      the cone's length and half-angle (-1 = left edge)
-		--   Points + Radius    or that many in a circle, studs from the feet
-		--   Points + Edge      ...or a share of the attack's reach from them
-		--   none of these      one spot at the origin, blowing the attack's way
-		-- It blows away from the body; Splay turns it further to the sides.
-		Smoke = {
-			Trench = {
-				Distances = { 0.12, 0.34, 0.58, 0.82 },
-				Sides = { -0.6, 0, 0.6 },
-				Splay = 40,
-				Height = 0.4, -- studs above the floor
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(0.6, 1.2),
-				Speed = NumberRange.new(8, 18), -- studs/s
-				Drag = 3,
-				LiftAngle = 6, -- upwards
-				Spread = 12,
-				Rise = 0.5, -- studs/s² upwards
-				StartSize = 3.5,
-				EndSize = 9,
-				FadeFrom = 0.55,
-				RotSpeed = NumberRange.new(-30, 30),
-			},
-			Feet = {
-				Points = 10,
-				Radius = 3,
-				Height = 0.4,
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(0.6, 1.1),
-				Speed = NumberRange.new(14, 26),
-				Drag = 4,
-				LiftAngle = 5,
-				Spread = 10,
-				Rise = 0.5,
-				StartSize = 3.5,
-				EndSize = 9,
-				FadeFrom = 0.55,
-				RotSpeed = NumberRange.new(-30, 30),
-			},
-		},
+		-- No Smoke: the blast kicks up no dust.
 	},
 
 	DeafeningCry = {
@@ -320,85 +272,71 @@ local VFX = {
 			AxisFix = Vector3.new(0, 0, 0),
 		},
 		EndHeight = 0, -- not used: there's no cone
-		ShakeScale = 1.15,
-		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
+		ShakeScale = 1, -- Roles below are already as strong as they should be
+		PulseInterval = 0.35, -- the rhythm of the shake (PulseKick) and the ground ring
 		Beats = { 0.57 }, -- it bends down into the cry here
 
 		-- Round the chest, out to the real radius. 3 in one cry.
 		Bubble = { Time = 1.2, NextAt = 0.7, StartTransparency = 2.2, EndScale = 1 },
 
+		-- Felt more than seen. These replace the same roles in Roles above for this
+		-- attack only. Survivor isn't here, so a caught Survivor's view still never moves.
+		Roles = {
+			-- Siren Head itself: a big punch, then a heavy rumble the whole cry. It
+			-- can't move while crying, so it doesn't need to aim.
+			Caster = {
+				Rings = 0, Blur = 0,
+				Kick = 2.6, FovPunch = 20, Rumble = 0.95, FovHold = 5, FovPulse = 0,
+				PulseKick = 0.3, BeatKick = 1.8, Turn = 1,
+			},
+			Hunter = {
+				Rings = 1.35, Blur = 20,
+				Kick = 3, FovPunch = 22, Rumble = 1.4, FovHold = 8, FovPulse = 6,
+				PulseKick = 0.55, BeatKick = 2, Turn = 1,
+			},
+			Protector = {
+				Rings = 1, Blur = 16,
+				Kick = 2.6, FovPunch = 18, Rumble = 1.15, FovHold = 6, FovPulse = 4,
+				PulseKick = 0.45, BeatKick = 1.7, Turn = 1,
+			},
+			Nearby = {
+				Rings = 0, Blur = 0,
+				Kick = 1, FovPunch = 4, Rumble = 0.45, FovHold = 0, FovPulse = 0,
+				PulseKick = 0.15, BeatKick = 0.6, Turn = 0.3,
+			},
+		} :: { [string]: Feel },
+
+		-- Only dust kicked up round the feet and one very faint ring on the floor.
 		Release = {
-			-- Out across the floor, evenly after each other.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.7, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.25, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.8, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.35, Spin = 20 },
-			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.2, Time = 1, StartSize = 5, EndScale = 0.95, Ease = 2, FadeFrom = 0.6, Spin = 15 },
-			-- The edge of the dome.
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.2, FadeFrom = 0.45, Spin = 20 },
-			{ Kind = "Orbit", Textures = { "circle_2" }, Count = 2, Time = 0.8, StartSize = 5, EndScale = 0.9, Ease = 2, MinTilt = 30, MaxTilt = 80, Orbit = 40, FadeFrom = 0.7, Spin = 20 },
-			{ Kind = "Face", Textures = { "light_1" }, Time = 0.3, StartSize = 6, EndSize = 17, Ease = 2, FadeFrom = 0.45, FadeIn = 0.3, Spin = 20 },
-			{ Kind = "Smoke", Source = "Core", Count = 3 },
-			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Time = 0.8, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.88, Spin = 15 },
+			{ Kind = "Smoke", Source = "Dust", Count = 2 },
 		} :: { any },
 		Stream = {
-			-- The main rings are in Pulse. The dome: tilted rings, now and then a crescent...
-			{ Kind = "Orbit", Interval = 0.35, Textures = { "circle_2", "light_2" }, Time = 1.1, StartSize = 5, EndScale = 0.85, Ease = 1.2, MinTilt = 30, MaxTilt = 85, Orbit = 30, FadeFrom = 0.75, Spin = 20, Vary = 0.2 },
-			{ Kind = "Orbit", Interval = 0.5, Textures = { "circle_7", "circle_8" }, Time = 0.9, StartSize = 6, EndScale = 0.75, Ease = 1.2, MinTilt = 20, MaxTilt = 80, Orbit = 60, FadeFrom = 0.82, Spin = 25, Vary = 0.2 },
-			-- ...and its faint skin.
-			{ Kind = "Face", Interval = 0.35, Textures = { "circle_1", "circle_4" }, Time = 0.9, StartSize = 6, EndScale = 0.95, FadeFrom = 0.7, Spin = 15 },
-			-- The chest itself, like a speaker.
-			{ Kind = "Face", Interval = 0.175, Textures = { "light_1" }, Time = 0.3, StartSize = 4, EndSize = 11, Ease = 1.5, FadeFrom = 0.55, FadeIn = 0.3, Spin = 20 },
-			{ Kind = "Smoke", Interval = 0.24, Uneven = 0.3, Source = "Core", Count = 1, Chance = 0.5 },
+			{ Kind = "Smoke", Interval = 0.3, Uneven = 0.3, Source = "Dust", Count = 1, Chance = 0.5 },
 		} :: { any },
 		Pulse = {
-			-- The main rings on the floor, with a Delay that puts them evenly behind
-			-- each other: a strong one, a thin one halfway, and a faint one between.
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.45, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.175, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.5, Spin = 20 },
-			{ Kind = "Ground", Textures = { "light_2" }, Delay = 0.0875, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.72, Spin = 15 },
-			{ Kind = "Face", Textures = { "circle_2" }, Time = 0.7, StartSize = 5, EndScale = 0.7, Ease = 1.5, FadeFrom = 0.72, Spin = 20 },
-			-- Goes off when the wave gets there.
-			{ Kind = "Smoke", Source = "Edge", Count = 1, Chance = 0.8, Delay = 0.65 },
+			{ Kind = "Ground", Textures = { "circle_2" }, Time = 0.9, StartSize = 4, EndScale = 1, FadeFrom = 0.92, Spin = 15 },
 		} :: { any },
 		Beat = {
-			{ Kind = "Ground", Textures = { "circle_3" }, Time = 0.7, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.3, Spin = 20 },
-			{ Kind = "Ground", Textures = { "circle_2" }, Delay = 0.1, Time = 0.8, StartSize = 5, EndScale = 1, Ease = 2, FadeFrom = 0.4, Spin = 20 },
-			{ Kind = "Face", Textures = { "circle_3" }, Time = 0.6, StartSize = 5, EndScale = 0.9, Ease = 2.2, FadeFrom = 0.5, Spin = 20 },
-			{ Kind = "Orbit", Textures = { "circle_2" }, Time = 0.8, StartSize = 5, EndScale = 0.9, Ease = 2, MinTilt = 35, MaxTilt = 80, Orbit = 40, FadeFrom = 0.7, Spin = 20 },
-			{ Kind = "Smoke", Source = "Core", Count = 2 },
-			{ Kind = "Smoke", Source = "Edge", Count = 1, Delay = 0.35 },
+			{ Kind = "Smoke", Source = "Dust", Count = 2 },
 		} :: { any },
 
 		Smoke = {
-			Core = {
+			-- Low and faint, blown out along the floor.
+			Dust = {
 				Points = 10,
 				Radius = 3.5,
-				Height = 0.4,
+				Height = 0.25,
 				Textures = SMOKE,
-				Lifetime = NumberRange.new(0.6, 1.2),
-				Speed = NumberRange.new(18, 36),
+				Lifetime = NumberRange.new(0.7, 1.3),
+				Speed = NumberRange.new(12, 24),
 				Drag = 3.5,
-				LiftAngle = 5,
-				Spread = 10,
-				Rise = 0.5,
-				StartSize = 3.5,
-				EndSize = 10,
-				FadeFrom = 0.55,
-				RotSpeed = NumberRange.new(-30, 30),
-			},
-			Edge = {
-				Points = 24,
-				Edge = 0.82, -- it blows the rest of the way
-				Height = 0.4,
-				Textures = SMOKE,
-				Lifetime = NumberRange.new(0.6, 1.1),
-				Speed = NumberRange.new(10, 20),
-				Drag = 3.5,
-				LiftAngle = 8,
-				Spread = 12,
-				Rise = 0.5,
-				StartSize = 5,
-				EndSize = 11,
-				FadeFrom = 0.55,
+				LiftAngle = 2,
+				Spread = 6,
+				Rise = 0,
+				StartSize = 3,
+				EndSize = 8,
+				FadeFrom = 0.82,
 				RotSpeed = NumberRange.new(-30, 30),
 			},
 		},

@@ -56,6 +56,7 @@ type Session = {
 	track: AnimationTrack?, -- that clip on the caster, once it plays here
 	position: number, -- where the clip was last frame
 	nextPulse: number,
+	nextKick: number, -- of the PulseKick, when the attack has its own KickInterval
 	nextBubble: number,
 	beats: number, -- how many have been
 	nextAt: { [any]: number }, -- of each Stream layer
@@ -249,7 +250,7 @@ local function show(session: Session, layer: any, place: Place)
 		return place(t, grown) * CFrame.Angles(0, 0, start + turn * t),
 			lerp(layer.StartSize, big, grown),
 			lerp(1, layer.FadeFrom, VfxPool.visibility(t, fadeIn, fadeOut))
-	end)
+	end, session.settings.Tint)
 end
 
 -- Puts a spot where its smoke has to come out. Returns false if there's no floor.
@@ -485,8 +486,14 @@ local function step(dt: number)
 		end
 		if now >= session.nextPulse then
 			session.nextPulse = math.max(session.nextPulse + settings.PulseInterval, now)
-			SoundWave.kick(session.feel, "PulseKick")
+			if not settings.KickInterval then
+				SoundWave.kick(session.feel, "PulseKick")
+			end
 			playAll(session, settings.Pulse)
+		end
+		if settings.KickInterval and now >= session.nextKick then
+			session.nextKick = math.max(session.nextKick + settings.KickInterval, now)
+			SoundWave.kick(session.feel, "PulseKick")
 		end
 		if now >= session.nextBubble then
 			blowBubble(session)
@@ -550,6 +557,7 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 		track = nil,
 		position = 0,
 		nextPulse = now + settings.PulseInterval,
+		nextKick = now + (settings.KickInterval or 0),
 		nextBubble = now, -- set by blowBubble
 		beats = 0,
 		nextAt = {},
@@ -562,11 +570,12 @@ local function start(id: number, char: Model?, name: string, seconds: number, is
 			root = root,
 			reach = reach,
 			scale = settings.ShakeScale,
+			roles = settings.Roles,
 			isMine = isTest == true and VFX.Test.ShakeLikeCaster,
 			startedAt = now,
 		},
 	}
-	for source, smoke in settings.Smoke do
+	for source, smoke in settings.Smoke or {} do
 		session.smoke[source] = makeSpots(session, smoke)
 	end
 	for _, layer in settings.Stream do

@@ -101,7 +101,7 @@ function Channel.start(
 			for _, target in found do
 				table.insert(models, target.Parent :: Model)
 			end
-			SoundWave.set(id, distortion.Intensity, models)
+			SoundWave.set(id, distortion.Intensity, models, attack.Id)
 		end
 
 		for _, target in found do

@@ -27,8 +27,11 @@ type Item = {
 local VfxPool = {}
 
 local live: { Item } = {}
-local tint = VFX.Tint
-local bright = Color3.new(tint.R * VFX.Brightness, tint.G * VFX.Brightness, tint.B * VFX.Brightness)
+-- A tint times VfxConfig.Brightness, as the images are drawn.
+local function brighten(tint: Color3): Color3
+	return Color3.new(tint.R * VFX.Brightness, tint.G * VFX.Brightness, tint.B * VFX.Brightness)
+end
+local bright = brighten(VFX.Tint)
 local free: { [string]: { Part } } = {}
 local folder: Folder? = nil
 local connection: RBXScriptConnection? = nil
@@ -152,8 +155,9 @@ local function makeRoom()
 	end
 end
 
--- Shows a texture on both sides of a thin, invisible part.
-function VfxPool.plane(texture: Texture, life: number, pose: Pose)
+-- Shows a texture on both sides of a thin, invisible part, in VfxConfig.Tint or
+-- the tint given.
+function VfxPool.plane(texture: Texture, life: number, pose: Pose, tint: Color3?)
 	if #live >= VFX.MaxPlanes then
 		makeRoom()
 	end
@@ -163,11 +167,15 @@ function VfxPool.plane(texture: Texture, life: number, pose: Pose)
 			local decal = Instance.new("Decal")
 			decal.Face = face
 			decal.Texture = texture.Id
-			decal.Color3 = bright
 			decal.Parent = part
 		end
 	end
 	local decals = part:GetChildren()
+	-- Every time: the part may last have been used by an attack with another tint.
+	local color = if tint then brighten(tint) else bright
+	for _, decal in decals do
+		(decal :: Decal).Color3 = color
+	end
 	add({
 		kind = texture.Id,
 		part = part,
