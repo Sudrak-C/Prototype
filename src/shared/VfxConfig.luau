@@ -151,12 +151,12 @@ local VFX = {
 		-- Noise added together: Rate = shakes per second, Weight = its share.
 		-- The slow one is the weight of it, the fast ones the rattle.
 		Layers = {
-			{ Rate = 7, Weight = 1 },
-			{ Rate = 16, Weight = 0.55 },
-			{ Rate = 31, Weight = 0.25 },
+			{ Rate = 10, Weight = 1 },
+			{ Rate = 22, Weight = 0.55 },
+			{ Rate = 40, Weight = 0.25 },
 		},
 		KickHalfLife = 0.13, -- seconds until a kick is half as strong
-		MaxAmount = 3.2, -- more than this is never added together
+		MaxAmount = 4, -- more than this is never added together
 		-- A kick also throws the camera back and up a little, per amount of 1.
 		PushBack = 0.9, -- studs
 		PushUp = 0.8, -- degrees
@@ -228,7 +228,7 @@ local VFX = {
 		Tint = Color3.fromRGB(200, 210, 225),
 		PulseInterval = 0.55, -- the rhythm of the rings. Change the Delays in Pulse along with it.
 		-- The camera's rhythm (PulseKick), faster than the rings', so it keeps rattling.
-		KickInterval = 0.35,
+		KickInterval = 0.2,
 		Beats = { 0.227 }, -- both arms are thrust out here
 
 		-- A heavy blast in the camera. These replace the same roles in Roles above for
@@ -239,23 +239,23 @@ local VFX = {
 			-- changes where it aims, so this can be strong.
 			Caster = {
 				Rings = 0, Blur = 0,
-				Kick = 2.8, FovPunch = 20, Rumble = 0.9, FovHold = 6, FovPulse = 0,
-				PulseKick = 0.45, BeatKick = 2.2, Turn = 1,
+				Kick = 3.2, FovPunch = 20, Rumble = 1.15, FovHold = 6, FovPulse = 0,
+				PulseKick = 0.55, BeatKick = 2.6, Turn = 1,
 			},
 			Hunter = {
 				Rings = 1.35, Blur = 14,
-				Kick = 3.6, FovPunch = 24, Rumble = 1.6, FovHold = 8, FovPulse = 6,
-				PulseKick = 0.7, BeatKick = 2.6, Turn = 1,
+				Kick = 4.2, FovPunch = 24, Rumble = 2, FovHold = 8, FovPulse = 6,
+				PulseKick = 0.85, BeatKick = 3, Turn = 1,
 			},
 			Protector = {
 				Rings = 1, Blur = 9,
-				Kick = 3, FovPunch = 18, Rumble = 1.3, FovHold = 5, FovPulse = 3,
-				PulseKick = 0.55, BeatKick = 2.1, Turn = 1,
+				Kick = 3.5, FovPunch = 18, Rumble = 1.6, FovHold = 5, FovPulse = 3,
+				PulseKick = 0.7, BeatKick = 2.5, Turn = 1,
 			},
 			Nearby = {
 				Rings = 0, Blur = 0,
-				Kick = 1.1, FovPunch = 4, Rumble = 0.5, FovHold = 0, FovPulse = 0,
-				PulseKick = 0.18, BeatKick = 0.7, Turn = 0.3,
+				Kick = 1.3, FovPunch = 4, Rumble = 0.65, FovHold = 0, FovPulse = 0,
+				PulseKick = 0.24, BeatKick = 0.85, Turn = 0.3,
 			},
 		} :: { [string]: Feel },
 
@@ -300,7 +300,8 @@ local VFX = {
 		},
 		EndHeight = 0, -- not used: there's no cone
 		ShakeScale = 1, -- Roles below are already as strong as they should be
-		PulseInterval = 0.35, -- the rhythm of the shake (PulseKick) and the ground ring
+		PulseInterval = 0.35, -- the rhythm of the ground ring
+		KickInterval = 0.25, -- the shake's (PulseKick), a little faster
 		Beats = { 0.57 }, -- it bends down into the cry here
 
 		-- Round the chest, out to the real radius. 3 in one cry.
@@ -313,23 +314,23 @@ local VFX = {
 			-- can't move while crying, so it doesn't need to aim.
 			Caster = {
 				Rings = 0, Blur = 0,
-				Kick = 2.6, FovPunch = 20, Rumble = 0.95, FovHold = 5, FovPulse = 0,
-				PulseKick = 0.3, BeatKick = 1.8, Turn = 1,
+				Kick = 2.9, FovPunch = 20, Rumble = 1.05, FovHold = 5, FovPulse = 0,
+				PulseKick = 0.35, BeatKick = 2, Turn = 1,
 			},
 			Hunter = {
 				Rings = 1.35, Blur = 20,
-				Kick = 3, FovPunch = 22, Rumble = 1.4, FovHold = 8, FovPulse = 6,
-				PulseKick = 0.55, BeatKick = 2, Turn = 1,
+				Kick = 3.3, FovPunch = 22, Rumble = 1.55, FovHold = 8, FovPulse = 6,
+				PulseKick = 0.62, BeatKick = 2.2, Turn = 1,
 			},
 			Protector = {
 				Rings = 1, Blur = 16,
-				Kick = 2.6, FovPunch = 18, Rumble = 1.15, FovHold = 6, FovPulse = 4,
-				PulseKick = 0.45, BeatKick = 1.7, Turn = 1,
+				Kick = 2.9, FovPunch = 18, Rumble = 1.3, FovHold = 6, FovPulse = 4,
+				PulseKick = 0.5, BeatKick = 1.9, Turn = 1,
 			},
 			Nearby = {
 				Rings = 0, Blur = 0,
-				Kick = 1, FovPunch = 4, Rumble = 0.45, FovHold = 0, FovPulse = 0,
-				PulseKick = 0.15, BeatKick = 0.6, Turn = 0.3,
+				Kick = 1.1, FovPunch = 4, Rumble = 0.5, FovHold = 0, FovPulse = 0,
+				PulseKick = 0.17, BeatKick = 0.66, Turn = 0.3,
 			},
 		} :: { [string]: Feel },
 
