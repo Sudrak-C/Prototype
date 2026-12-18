@@ -32,6 +32,11 @@ export type Preview = {
 	-- A copy of `template` (nil = NO MODEL). The template isn't changed.
 	showModel: (template: Model?, options: ModelOptions) -> (),
 	clear: () -> (), -- removes the model and stops its animation
+	-- The light and the fill at `level` times their brightness (1 = as configured).
+	setBrightness: (level: number) -> (),
+	-- Turns the model up to `degrees` towards the camera and back over `seconds`.
+	-- When it already faces the camera it twists that far to one side instead.
+	turn: (degrees: number, seconds: number) -> (),
 	destroy: () -> (),
 }
 
@@ -159,6 +164,8 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 	local pitch = 0 -- radians the camera looks up
 	local drag: InputObject? = nil
 	local dragX = 0
+	local basePivot = CFrame.identity -- the model's own, before a turn
+	local turning: { from: number, seconds: number, angle: number }? = nil
 
 	local function clear()
 		measuring = nil
@@ -264,6 +271,8 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		if options.idle ~= "" then
 			alignToMixamo(clone)
 		end
+		basePivot = clone:GetPivot()
+		turning = nil
 		if options.locked and Settings.LockedSilhouette then
 			makeSilhouette(clone)
 		end
@@ -351,6 +360,38 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		local eased = 1 - (1 - t) ^ 3
 		view.ImageTransparency = if hidden then 1 else 1 - eased
 		view.Position = UDim2.fromOffset(0, rise * (1 - eased))
+
+		-- A turn: out to its angle and back, on a sine.
+		local turn, current = turning, model
+		if turn and current then
+			local progress = (now - turn.from) / turn.seconds
+			local yaw = if progress >= 1 then 0 else turn.angle * math.sin(math.pi * progress)
+			if progress >= 1 then
+				turning = nil
+			end
+			current:PivotTo(CFrame.new(basePivot.Position) * CFrame.Angles(0, yaw, 0) * basePivot.Rotation)
+		end
+	end
+
+	local function setBrightness(level: number)
+		local black = Color3.new(0, 0, 0)
+		local amount = 1 - math.clamp(level, 0, 1)
+		view.LightColor = Settings.LightColor:Lerp(black, amount)
+		view.Ambient = Settings.Ambient:Lerp(black, amount)
+	end
+
+	local function turn(degrees: number, seconds: number)
+		if not model or seconds <= 0 then
+			return
+		end
+		-- The camera has gone round by `orbit`; the model faces it when turned as much.
+		local towards = math.rad(orbit)
+		towards = (towards + math.pi) % (2 * math.pi) - math.pi
+		local most = math.rad(degrees)
+		local angle = if math.abs(towards) > math.rad(5)
+			then math.sign(towards) * math.min(math.abs(towards), most)
+			else most
+		turning = { from = os.clock(), seconds = seconds, angle = angle }
 	end
 
 	handle.InputBegan:Connect(function(input)
@@ -388,6 +429,8 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		show = show,
 		showModel = showModel,
 		clear = clear,
+		setBrightness = setBrightness,
+		turn = turn,
 		destroy = function()
 			for _, connection in connections do
 				connection:Disconnect()

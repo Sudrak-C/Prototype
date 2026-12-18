@@ -1,7 +1,8 @@
 --!strict
--- The items for one slot, in a panel that slides in from the side of the
--- screen nearest to the slot. Each row shows the item's name, a short
--- description and OWNED / EQUIPPED / COMING SOON, or a price button.
+-- The items for one slot, in a panel that slides in from the slot's side of the
+-- screen: weapons from the left, gear from the right, consumables up from the
+-- bottom (Layout.SIDES). Each row shows the item's icon, name, description and
+-- an amber EQUIPPED tag, OWNED / IN PERK 1 / COMING SOON, or a price button.
 -- Picking an owned item, or EMPTY SLOT, is handed to `pick`.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,14 +16,14 @@ local Motion = require(script.Parent.Parent.Shop.Motion)
 local Sounds = require(script.Parent.Parent.Shop.Sounds)
 local Tint = require(script.Parent.Parent.Shop.Tint)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
+local Icon = require(script.Parent.Icon)
+local Layout = require(script.Parent.Layout)
 local Store = require(script.Parent.Store)
 
 local C = Ui.Colors
 local SC = ShopUi.Colors
-local Layout = Ui.Layout
+local L = Ui.Layout
 local M = Ui.Motion
-
-export type Side = "Left" | "Right" | "Bottom"
 
 export type Handlers = {
 	pick: (item: Config.Item?) -> (), -- an owned item, or nil for EMPTY SLOT
@@ -33,6 +34,7 @@ export type Handlers = {
 
 export type Drawer = {
 	slotId: string,
+	place: (rect: Layout.Rect) -> (), -- after the screen changed size
 	refresh: () -> (), -- after the player's state changed
 	close: () -> (), -- slides out, then it's gone
 }
@@ -44,42 +46,42 @@ local Drawer = {}
 local EDGE = Widgets.EDGE
 local OFFSCREEN = 80 -- pixels past the edge it slides from
 
+-- How far it moves to be out of sight on its side.
+local function away(side: Layout.Side, r: Layout.Rect): Vector2
+	if side == "Left" then
+		return Vector2.new(-(r.x + r.w + OFFSCREEN), 0)
+	elseif side == "Right" then
+		return Vector2.new(r.w + OFFSCREEN, 0)
+	end
+	return Vector2.new(0, r.h + OFFSCREEN)
+end
+
 -- `labels` names every slot ("PERK 1"), for "IN PERK 1".
 function Drawer.new(
 	parent: Instance,
 	slot: Config.Slot,
-	side: Side,
+	side: Layout.Side,
+	rect: Layout.Rect,
 	labels: { [string]: string },
 	tint: Tint.Tint,
 	handlers: Handlers
 ): Drawer
-	local pad = Layout.DrawerPadding
-	local position: UDim2, size: UDim2, away: Vector2
-	if side == "Left" then
-		position, size = UDim2.new(), UDim2.new(0, Layout.DrawerWidth, 1, 0)
-		away = Vector2.new(-Layout.DrawerWidth - OFFSCREEN, 0)
-	elseif side == "Right" then
-		position, size = UDim2.new(1, -Layout.DrawerWidth, 0, 0), UDim2.new(0, Layout.DrawerWidth, 1, 0)
-		away = Vector2.new(Layout.DrawerWidth + OFFSCREEN, 0)
-	else
-		local width, height = Layout.DrawerBottomWidth, Layout.DrawerBottomHeight
-		position, size = UDim2.new(0.5, -width / 2, 1, -height), UDim2.fromOffset(width, height)
-		away = Vector2.new(0, height + OFFSCREEN)
-	end
+	local pad = L.DrawerPadding
+	local position, size = Layout.udim(rect)
 	local panel = Widgets.panel(parent, position, size, SC.PanelFill, ShopUi.PanelTransparency, tint)
 	panel.Name = "Drawer"
 	panel.ZIndex = 9
 
 	-- Title and X.
-	local title = Widgets.text(panel, labels[slot.Id], Widgets.textSize(Layout.DrawerTitleTextSize))
+	local title = Widgets.text(panel, labels[slot.Id], L.DrawerTitleTextSize, Ui.Accent)
 	title.Position = UDim2.fromOffset(pad, pad)
-	title.Size = UDim2.new(1, -pad * 2 - Layout.DrawerTitleHeight, 0, Layout.DrawerTitleHeight)
+	title.Size = UDim2.new(1, -pad * 2 - L.DrawerTitleHeight, 0, L.DrawerTitleHeight)
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	local close = Widgets.button(
 		panel,
-		UDim2.new(1, -pad - Layout.DrawerTitleHeight, 0, pad),
-		UDim2.fromOffset(Layout.DrawerTitleHeight, Layout.DrawerTitleHeight),
-		Widgets.textSize(Layout.DrawerButtonTextSize),
+		UDim2.new(1, -pad - L.DrawerTitleHeight, 0, pad),
+		UDim2.fromOffset(L.DrawerTitleHeight, L.DrawerTitleHeight),
+		L.DrawerButtonTextSize,
 		{ text = Ui.Text.Close, fill = SC.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
 		function()
 			Sounds.play("Click")
@@ -88,12 +90,12 @@ function Drawer.new(
 	)
 	close.frame.Name = "Close"
 
-	local top = pad + Layout.DrawerTitleHeight + 8
+	local top = pad + L.DrawerTitleHeight + 8
 	local scroller, setHeight = Widgets.scroller(panel, pad, top, pad - EDGE)
 	local rows: { Row } = {}
 	local frames: { GuiObject } = {}
-	local rowHeight, gap = Layout.DrawerRowHeight, Layout.DrawerRowGap
-	local button = Layout.DrawerButton
+	local rowHeight, gap = L.DrawerRowHeight, L.DrawerRowGap
+	local button = L.DrawerButton
 
 	local function makeRow(index: number, item: Config.Item?): Row
 		local frame = Widgets.clickable(
@@ -120,30 +122,35 @@ function Drawer.new(
 		)
 		table.insert(frames, frame)
 		Widgets.rowShade(frame, tint)
-		Widgets.hoverBorder(frame, SC.BorderDim)
-		local brush = Widgets.texture(frame, "Brush", SC.Brush, Widgets.Z.Brush)
-		brush.Visible = false
+		local border = Widgets.texture(frame, "Double", SC.BorderDim, Widgets.Z.Border)
+
+		-- The icon square on the left (none for EMPTY SLOT).
+		local iconSize = rowHeight - 20
+		local icon = Icon.new(frame)
+		icon.frame.Position = UDim2.fromOffset(10, 10)
+		icon.frame.Size = UDim2.fromOffset(iconSize, iconSize)
+		icon.set(item)
+		local left = if item then 10 + iconSize + 12 else 14
 
 		local right = button.X + 24 -- kept for the status or the price button
-		local nameSize = Widgets.textSize(Layout.DrawerNameTextSize)
-		local name = Widgets.text(frame, if item then item.Name else Ui.Text.Remove, nameSize)
-		name.Position = UDim2.fromOffset(12, 8)
-		name.Size = UDim2.new(1, -12 - right, 0, nameSize + 4)
+		local name = Widgets.text(frame, if item then item.Name else Ui.Text.Remove, L.DrawerNameTextSize)
+		name.Position = UDim2.fromOffset(left, 8)
+		name.Size = UDim2.new(1, -left - right, 0, L.DrawerNameTextSize + 4)
 		name.TextXAlignment = Enum.TextXAlignment.Left
-		local below = 8 + nameSize + 4
+		local below = 8 + L.DrawerNameTextSize + 4
 		local description = Widgets.text(
 			frame,
 			if item then item.Description else Ui.Text.RemoveHint,
-			Layout.DrawerDescriptionTextSize,
-			UiConfig.Colors.TextDim
+			L.DrawerDescriptionTextSize,
+			C.Description
 		)
-		description.Position = UDim2.fromOffset(12, below)
-		description.Size = UDim2.new(1, -12 - right, 1, -below - 6)
+		description.Position = UDim2.fromOffset(left, below)
+		description.Size = UDim2.new(1, -left - right, 1, -below - 6)
 		description.TextWrapped = true
 		description.TextXAlignment = Enum.TextXAlignment.Left
 		description.TextYAlignment = Enum.TextYAlignment.Top
 
-		local status = Widgets.text(frame, "", Layout.DrawerStatusTextSize)
+		local status = Widgets.text(frame, "", L.DrawerStatusTextSize)
 		status.Position = UDim2.new(1, -right, 0, 0)
 		status.Size = UDim2.new(0, right - 12, 1, 0)
 		status.TextXAlignment = Enum.TextXAlignment.Right
@@ -155,7 +162,7 @@ function Drawer.new(
 				frame,
 				UDim2.new(1, -button.X - 12, 0.5, -button.Y / 2),
 				UDim2.fromOffset(button.X, button.Y),
-				Widgets.textSize(Layout.DrawerButtonTextSize),
+				L.DrawerButtonTextSize,
 				{ text = Widgets.price(item.Price), fill = C.BuyButton, color = UiConfig.Colors.Text, enabled = true },
 				function()
 					handlers.buy(item)
@@ -163,12 +170,11 @@ function Drawer.new(
 			)
 		end
 
+		local hovered = false
 		local function paint()
 			local here = item ~= nil and Store.equipped(slot.Id) == item
-			brush.Visible = here
-			local onBrush = if here then SC.OnBrush else nil
-			name.TextColor3 = onBrush or (if item and item.ComingSoon then C.ComingSoon else UiConfig.Colors.Text)
-			description.TextColor3 = onBrush or UiConfig.Colors.TextDim
+			border.ImageColor3 = if hovered then SC.BorderHover elseif here then Ui.Accent else SC.BorderDim
+			name.TextColor3 = if item and item.ComingSoon then C.ComingSoon else UiConfig.Colors.Text
 			local owned = item ~= nil and Store.owns(item)
 			if buy and item then
 				buy.frame.Visible = not owned
@@ -190,15 +196,23 @@ function Drawer.new(
 				status.Visible = false -- the price button instead
 			elseif here then
 				status.Text = Ui.Text.Equipped
-				status.TextColor3 = SC.OnBrush
+				status.TextColor3 = Ui.Accent
 			else
 				local elsewhere = Config.Types[item.Type].Unique and Store.slotOf(item, slot.Id)
 				status.Text = if elsewhere
 					then string.format(Ui.Text.EquippedElsewhere, labels[elsewhere])
 					else Ui.Text.Owned
-				status.TextColor3 = SC.Owned
+				status.TextColor3 = if elsewhere then Ui.Accent else SC.Owned
 			end
 		end
+		frame.MouseEnter:Connect(function()
+			hovered = true
+			paint()
+		end)
+		frame.MouseLeave:Connect(function()
+			hovered = false
+			paint()
+		end)
 		return { paint = paint }
 	end
 
@@ -225,29 +239,34 @@ function Drawer.new(
 	refresh()
 
 	-- In from its side; the rows follow one after another.
-	Motion.slideIn(panel, away, M.DrawerTime, M.DrawerStyle)
+	local slide = Motion.slideIn(panel, away(side, rect), M.DrawerTime, M.DrawerStyle)
 	for i, frame in frames do
-		local delay = M.DrawerTime * 0.4 + (i - 1) * M.DrawerRowStagger
-		Motion.fadeIn(frame, M.DrawerTime, delay)
+		Motion.fadeIn(frame, M.DrawerTime, M.DrawerTime * 0.4 + (i - 1) * M.DrawerRowStagger)
 	end
 
 	local closed = false
 	return {
 		slotId = slot.Id,
+		place = function(r)
+			if closed then
+				return
+			end
+			slide:Cancel()
+			rect = r
+			panel.Position, panel.Size = Layout.udim(r)
+		end,
 		refresh = refresh,
 		close = function()
 			if closed then
 				return
 			end
 			closed = true
+			slide:Cancel()
 			panel.Active = false
-			local tween = Motion.tween(
-				panel,
-				M.DrawerTime,
-				M.DrawerStyle,
-				Enum.EasingDirection.In,
-				{ Position = position + UDim2.fromOffset(away.X, away.Y) }
-			)
+			local offset = away(side, rect)
+			local from = Layout.udim(rect)
+			local target = from + UDim2.fromOffset(offset.X, offset.Y)
+			local tween = Motion.tween(panel, M.DrawerTime, M.DrawerStyle, Enum.EasingDirection.In, { Position = target })
 			tween.Completed:Connect(function()
 				panel:Destroy()
 			end)

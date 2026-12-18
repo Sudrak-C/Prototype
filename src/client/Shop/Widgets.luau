@@ -15,6 +15,8 @@ local Tint = require(script.Parent.Tint)
 local C = Ui.Colors
 local M = Ui.Motion
 
+export type Texture = Ui.Texture
+
 export type ButtonLook = {
 	text: string,
 	fill: Color3,
@@ -68,7 +70,12 @@ end
 
 -- One of ShopUiConfig.Textures, filling `parent`.
 function Widgets.texture(parent: Instance, kind: string, color: Color3, z: number): ImageLabel
-	local texture = Ui.Textures[kind]
+	return Widgets.textureFrom(parent, Ui.Textures[kind], kind, color, z)
+end
+
+-- Any 9-sliced texture described like ShopUiConfig.Textures, filling `parent`.
+function Widgets.textureFrom(parent: Instance, texture: Texture, name: string, color: Color3, z: number): ImageLabel
+	local kind = name
 	local bleed = texture.Bleed
 	local gui = parent:FindFirstAncestorOfClass("ScreenGui")
 	local factor = (gui and gui:GetAttribute(BORDER_SCALE) :: number?) or 1

@@ -1,9 +1,11 @@
 --!strict
 -- The open armory, covering the whole screen with no outer frame: the shop's
--- dark backdrop in a neutral tint, ARMORY and the money on top, the player's
--- own avatar in the middle, and the loadout slots around it like a character
--- sheet: weapons on the left, armour and perks on the right, consumables along
--- the bottom. Made when the armory opens and destroyed when it closes.
+-- dark backdrop in a warm tint, ARMORY and the money on top, the player's own
+-- avatar under a workbench lamp in the middle (Scene), and around it like a
+-- character sheet: weapon slots down the left, gear slots and the LOADOUT panel
+-- down the right, consumables along the bottom. Where everything goes comes
+-- from Layout, worked out again whenever the screen changes size.
+-- Made when the armory opens and destroyed when it closes.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -23,10 +25,13 @@ local Sounds = require(script.Parent.Parent.Shop.Sounds)
 local Tint = require(script.Parent.Parent.Shop.Tint)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
 local Drawer = require(script.Parent.Drawer)
+local Layout = require(script.Parent.Layout)
+local Loadout = require(script.Parent.Loadout)
+local Scene = require(script.Parent.Scene)
 local Slot = require(script.Parent.Slot)
 local Store = require(script.Parent.Store)
 
-local Layout = Ui.Layout
+local L = Ui.Layout
 local M = Ui.Motion
 local SC = ShopUi.Colors
 
@@ -38,72 +43,8 @@ local Window = {}
 local BACKGROUND_ORDER = 52
 local WINDOW_ORDER = 53
 
--- Which side of the screen each type of slot sits on; its drawer comes from there.
-local SIDES: { [Config.SlotType]: Drawer.Side } = {
-	Weapon = "Left",
-	Armour = "Right",
-	Perk = "Right",
-	Consumable = "Bottom",
-}
-
-type Canvas = { frame: Frame, topBar: Frame, body: Frame, destroy: () -> () }
-
--- Laid out at 1/scale of the screen so all of it scales together, like the shop.
-local function makeCanvas(): Canvas
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Armory"
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = WINDOW_ORDER
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-
-	local frame = Rough.holder(gui, UDim2.fromScale(1, 1))
-	local scale = Rough.new("UIScale", {}, frame)
-	local body = Rough.holder(frame, UDim2.fromScale(1, 1))
-	body.ZIndex = 2
-	local topBar = Rough.holder(frame, UDim2.fromScale(1, 1))
-	topBar.ZIndex = 3
-
-	local function fit()
-		local space = gui.AbsoluteSize
-		if space.X <= 0 or space.Y <= 0 then
-			return
-		end
-		local reference = Layout.ReferenceSize
-		local s = math.min(space.X / reference.X, space.Y / reference.Y, Layout.MaxScale)
-		local size = space / s
-		scale.Scale = s
-		frame.Size = UDim2.fromOffset(size.X, size.Y)
-
-		-- Right of Roblox's own buttons, and the slots below them.
-		local free = GuiService.TopbarInset -- in screen pixels
-		local edge = size * Layout.TopBarMargin
-		local left = edge.X
-		if free.Min.X > 0 then
-			left = math.max(left, free.Min.X / s + Layout.TopBarClearance)
-		end
-		topBar.Position = UDim2.fromOffset(left, edge.Y)
-		topBar.Size = UDim2.fromOffset(size.X - left - edge.X, Layout.TopBarHeight)
-
-		local margin = size * Layout.Margin
-		local top = math.max(edge.Y + Layout.TopBarHeight, free.Max.Y / s) + Layout.TopBarGap
-		body.Position = UDim2.fromOffset(margin.X, top)
-		body.Size = UDim2.fromOffset(size.X - margin.X * 2, size.Y - top - margin.Y)
-		Widgets.setScale(gui, s)
-	end
-	fit()
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
-	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
-	return {
-		frame = frame,
-		topBar = topBar,
-		body = body,
-		destroy = function()
-			topbarChanged:Disconnect()
-			gui:Destroy()
-		end,
-	}
+local function put(object: GuiObject, r: Layout.Rect)
+	object.Position, object.Size = Layout.udim(r)
 end
 
 -- "WEAPON 1" when there's more than one slot of a type, "ARMOUR" otherwise.
@@ -125,33 +66,43 @@ end
 function Window.new(onClose: () -> ()): Window
 	local tint = Tint.new(Ui.Tint)
 	local background = Backdrop.new("ArmoryBackground", BACKGROUND_ORDER, tint)
-	local canvas = makeCanvas()
-	local topBar, body = canvas.topBar, canvas.body
 	local alive = true
 
+	-- Everything in front of the backdrop, laid out at 1/scale of the screen.
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Armory"
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = WINDOW_ORDER
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local canvas = Rough.holder(gui, UDim2.fromScale(1, 1))
+	local scale = Rough.new("UIScale", {}, canvas)
+	local body = Rough.holder(canvas, UDim2.fromScale(1, 1))
+	body.ZIndex = 2
+	local topBar = Rough.holder(canvas, UDim2.fromScale(1, 1))
+	topBar.ZIndex = 3
+
 	-- Top bar: ARMORY, the money and X.
-	local title = Widgets.text(topBar, Ui.Text.Title, Widgets.textSize(Layout.TitleTextSize))
-	title.Size = UDim2.new(0, Layout.TitleWidth, 1, 0)
+	local title = Widgets.text(topBar, Ui.Text.Title, Widgets.textSize(L.TitleTextSize))
+	title.Size = UDim2.new(0, L.TitleWidth, 1, 0)
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	local close = Widgets.button(
 		topBar,
-		UDim2.new(1, -Layout.CloseSize, 0, 0),
-		UDim2.fromOffset(Layout.CloseSize, Layout.CloseSize),
-		Widgets.textSize(Layout.CloseTextSize),
+		UDim2.new(1, -L.CloseSize, 0, 0),
+		UDim2.fromOffset(L.CloseSize, L.CloseSize),
+		Widgets.textSize(L.CloseTextSize),
 		{ text = Ui.Text.Close, fill = SC.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
 		onClose
 	)
 	close.frame.Name = "Close"
-	local money = Widgets.text(topBar, "", Layout.MoneyTextSize)
-	money.Position = UDim2.new(1, -Layout.CloseSize - Layout.MoneyGap - Layout.MoneyWidth, 0, 0)
-	money.Size = UDim2.fromOffset(Layout.MoneyWidth, Layout.CloseSize)
+	local money = Widgets.text(topBar, "", L.MoneyTextSize)
+	money.Position = UDim2.new(1, -L.CloseSize - L.MoneyGap - L.MoneyWidth, 0, 0)
+	money.Size = UDim2.fromOffset(L.MoneyWidth, L.CloseSize)
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
-	-- Why something failed: across the top of the avatar.
-	local side = Layout.ColumnWidth + Layout.AvatarGap
-	local message = Widgets.text(body, "", Layout.MessageTextSize, SC.Warning)
-	message.Position = UDim2.fromOffset(side, 0)
-	message.Size = UDim2.new(1, -side * 2, 0, 30)
+	-- Why something failed: across the top of the avatar's area.
+	local message = Widgets.text(body, "", L.MessageTextSize, SC.Warning)
 	message.ZIndex = 7
 	local messageId = 0
 	local function say(problem: string)
@@ -166,48 +117,25 @@ function Window.new(onClose: () -> ()): Window
 		end)
 	end
 
-	-- The avatar, between the columns and above the bottom row.
-	local bottom = Layout.SlotHeight + Layout.ColumnTitleHeight + Layout.AvatarGap
-	local stage = Rough.holder(body, UDim2.new(1, -side * 2, 1, -bottom), UDim2.fromOffset(side, 0))
+	-- The avatar under the lamp. Its area moves out of an open drawer's way.
+	local stage = Rough.holder(body, UDim2.new())
 	stage.ZIndex = 1
-	local preview = Preview.new(stage, Layout.AvatarWidthShare, Ui.Preview :: any)
+	local preview = Preview.new(stage, L.AvatarWidthShare, Ui.Preview :: any)
+	local scene = Scene.new(stage, preview)
 
-	-- Column titles and slots.
-	local function columnTitle(text: string, position: UDim2, width: number, alignment: Enum.TextXAlignment): TextLabel
-		local label = Widgets.text(body, text, Widgets.textSize(Layout.ColumnTitleTextSize), UiConfig.Colors.TextDim)
-		label.Position = position
-		label.Size = UDim2.fromOffset(width, Layout.ColumnTitleHeight)
-		label.TextXAlignment = alignment
-		return label
+	-- Section headings, in the accent.
+	local titles: { [Layout.Side]: TextLabel } = {}
+	local alignments: { [Layout.Side]: Enum.TextXAlignment } =
+		{ Left = Enum.TextXAlignment.Left, Right = Enum.TextXAlignment.Left, Bottom = Enum.TextXAlignment.Center }
+	for side, text in Ui.Text.Sections :: { [string]: string } do
+		local label = Widgets.text(body, text, L.SectionTitleTextSize, Ui.Accent)
+		label.TextXAlignment = alignments[side :: Layout.Side]
+		label.Visible = false -- until the slots drop in
+		titles[side :: Layout.Side] = label
 	end
-	local bottomCount = 0
-	for _, slot in Config.Slots do
-		if SIDES[slot.Type] == "Bottom" then
-			bottomCount += 1
-		end
-	end
-	local rowWidth = bottomCount * (Layout.BottomSlotWidth + Layout.SlotGap) - Layout.SlotGap
-	local titles = {
-		columnTitle(Ui.Text.Columns.Left, UDim2.new(), Layout.ColumnWidth, Enum.TextXAlignment.Left),
-		columnTitle(
-			Ui.Text.Columns.Right,
-			UDim2.new(1, -Layout.ColumnWidth, 0, 0),
-			Layout.ColumnWidth,
-			Enum.TextXAlignment.Right
-		),
-		columnTitle(
-			Ui.Text.Columns.Bottom,
-			UDim2.new(0.5, -rowWidth / 2, 1, -Layout.SlotHeight - Layout.ColumnTitleHeight),
-			rowWidth,
-			Enum.TextXAlignment.Center
-		),
-	}
 
-	local labels = slotLabels()
-	local slots: { [string]: Slot.Slot } = {}
-	local order: { Slot.Slot } = {} -- as they drop in
-	local drawer: Drawer.Drawer? = nil
-	local openDrawer: (slot: Config.Slot) -> ()
+	local loadout = Loadout.new(body, tint)
+	loadout.frame.Visible = false
 
 	-- Clicks outside the drawer close it.
 	local dismiss = Rough.new("TextButton", {
@@ -220,37 +148,51 @@ function Window.new(onClose: () -> ()): Window
 		ZIndex = 8,
 	}, body)
 
+	local labels = slotLabels()
+	local slots: { [string]: Slot.Slot } = {}
+	local order: { Slot.Slot } = {} -- as they drop in
+	local drawer: Drawer.Drawer? = nil
+	local drawerSide: Layout.Side? = nil
+	local current: Layout.Body? = nil -- the layout in use
+	local stageTween: Tween? = nil
+	local openDrawer: (slot: Config.Slot) -> ()
+
+	-- The avatar's area: all of the middle, or what an open drawer leaves.
+	local function placeStage(animate: boolean)
+		local layout = current
+		if not layout then
+			return
+		end
+		local r = if drawerSide then layout.stageWith[drawerSide] else layout.stage
+		local position, size = Layout.udim(r)
+		if stageTween then
+			stageTween:Cancel()
+			stageTween = nil
+		end
+		if animate then
+			stageTween =
+				Motion.tween(stage, M.ShiftTime, M.ShiftStyle, Enum.EasingDirection.Out, { Position = position, Size = size })
+		else
+			stage.Position, stage.Size = position, size
+		end
+	end
+
 	local function closeDrawer()
 		local old = drawer
 		if not old then
 			return
 		end
 		drawer = nil
+		drawerSide = nil
 		dismiss.Visible = false
 		old.close()
 		slots[old.slotId].setActive(false)
+		placeStage(true)
 	end
 	dismiss.Activated:Connect(closeDrawer)
 
-	local counts: { [string]: number } = {}
 	for _, slot in Config.Slots do
-		local where = SIDES[slot.Type]
-		counts[where] = (counts[where] or 0) + 1
-		local i = counts[where]
-		local step = Layout.SlotHeight + Layout.SlotGap
-		local position, width
-		if where == "Left" then
-			position = UDim2.fromOffset(0, Layout.ColumnTitleHeight + (i - 1) * step)
-			width = Layout.ColumnWidth
-		elseif where == "Right" then
-			position = UDim2.new(1, -Layout.ColumnWidth, 0, Layout.ColumnTitleHeight + (i - 1) * step)
-			width = Layout.ColumnWidth
-		else
-			local x = -rowWidth / 2 + (i - 1) * (Layout.BottomSlotWidth + Layout.SlotGap)
-			position = UDim2.new(0.5, x, 1, -Layout.SlotHeight)
-			width = Layout.BottomSlotWidth
-		end
-		local widget = Slot.new(body, position, Vector2.new(width, Layout.SlotHeight), labels[slot.Id], function()
+		local widget = Slot.new(body, labels[slot.Id], function()
 			Sounds.play("Click")
 			openDrawer(slot)
 		end)
@@ -258,6 +200,39 @@ function Window.new(onClose: () -> ()): Window
 		slots[slot.Id] = widget
 		table.insert(order, widget)
 	end
+
+	-- Everything into place for the screen's size.
+	local function fit()
+		local space = gui.AbsoluteSize
+		if space.X <= 0 or space.Y <= 0 then
+			return
+		end
+		local inset = GuiService.TopbarInset
+		local frame = Layout.canvas(space, inset.Min.X, inset.Max.Y)
+		scale.Scale = frame.scale
+		canvas.Size = UDim2.fromOffset(frame.size.X, frame.size.Y)
+		put(topBar, frame.topBar)
+		put(body, frame.body)
+
+		local layout = Layout.body(Vector2.new(frame.body.w, frame.body.h))
+		current = layout
+		for side, label in titles do
+			put(label, layout.titles[side])
+		end
+		for id, widget in slots do
+			widget.place(layout.slots[id])
+		end
+		loadout.place(layout.loadout)
+		put(message, layout.message)
+		placeStage(false)
+		if drawer and drawerSide then
+			drawer.place(layout.drawers[drawerSide])
+		end
+		Widgets.setScale(gui, frame.scale)
+	end
+	fit()
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
+	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
 
 	-- Puts `item` in the slot (nil empties it).
 	local function pick(slot: Config.Slot, item: Config.Item?)
@@ -275,6 +250,8 @@ function Window.new(onClose: () -> ()): Window
 		if item then
 			Sounds.play("Equip")
 			slots[slot.Id].stamp()
+			scene.flicker(true)
+			preview.turn(M.TurnDegrees, M.TurnTime)
 		else
 			Sounds.play("Click")
 		end
@@ -299,12 +276,15 @@ function Window.new(onClose: () -> ()): Window
 	openDrawer = function(slot)
 		local same = drawer and drawer.slotId == slot.Id
 		closeDrawer()
-		if same then
+		local layout = current
+		if same or not layout then
 			return
 		end
+		local side = Layout.SIDES[slot.Type]
 		slots[slot.Id].setActive(true)
 		dismiss.Visible = true
-		drawer = Drawer.new(body, slot, SIDES[slot.Type], labels, tint, {
+		drawerSide = side
+		drawer = Drawer.new(body, slot, side, layout.drawers[side], labels, tint, {
 			pick = function(item)
 				pick(slot, item)
 			end,
@@ -312,13 +292,20 @@ function Window.new(onClose: () -> ()): Window
 			say = say,
 			close = closeDrawer,
 		})
+		placeStage(true)
 	end
 
 	local function refresh()
 		money.Text = Widgets.money(ShopStore.get().Money)
+		local equipped: { [string]: Config.Item } = {}
 		for id, widget in slots do
-			widget.set(Store.equipped(id))
+			local item = Store.equipped(id)
+			widget.set(item)
+			if item then
+				equipped[id] = item
+			end
 		end
+		loadout.show(equipped, true)
 		if drawer then
 			drawer.refresh()
 		end
@@ -330,9 +317,6 @@ function Window.new(onClose: () -> ()): Window
 	-- fades in, then the slots drop in one by one like gear laid on a table.
 	background.fadeIn(ShopUi.Motion.BackgroundFadeTime)
 	Motion.slideIn(topBar, Vector2.new(0, -M.TitleDrop), M.TitleDropTime, Enum.EasingStyle.Quart)
-	for _, label in titles do
-		label.Visible = false
-	end
 
 	local dropped = false
 	local function dropSlots()
@@ -345,11 +329,11 @@ function Window.new(onClose: () -> ()): Window
 			Motion.fadeIn(label, M.SlotDropTime)
 		end
 		for i, widget in order do
-			local delay = (i - 1) * M.SlotStagger
-			widget.frame.Visible = true
-			Motion.slideIn(widget.frame, Vector2.new(0, -M.SlotDrop), M.SlotDropTime, M.SlotDropStyle, delay)
-			Motion.fadeIn(widget.frame, M.SlotDropTime * 0.6, delay)
+			widget.drop((i - 1) * M.SlotStagger)
 		end
+		-- The LOADOUT panel last, in place under the gear.
+		loadout.frame.Visible = true
+		Motion.fadeIn(loadout.frame, M.SlotDropTime, #order * M.SlotStagger)
 	end
 	task.spawn(function()
 		local avatar = Store.avatar()
@@ -371,8 +355,10 @@ function Window.new(onClose: () -> ()): Window
 		destroy = function()
 			alive = false
 			stopListening()
+			topbarChanged:Disconnect()
+			scene.destroy()
 			preview.destroy()
-			canvas.destroy()
+			gui:Destroy()
 			background.destroy()
 		end,
 	}
