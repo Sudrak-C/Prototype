@@ -39,6 +39,7 @@ export type Body = {
 export type Grid = {
 	columns: number,
 	tile: Vector2,
+	nameWidth: number, -- the name under a tile, as a share of the tile's width
 	-- Where tile `index` (from 1) goes, and how tall `count` tiles are together.
 	rect: (index: number) -> Rect,
 	height: (count: number) -> number,
@@ -124,20 +125,19 @@ function Layout.body(size: Vector2): Body
 	local gridTitle = rect(0, y, leftW, L.GridTitleHeight)
 	local gridTop = y + L.GridTitleHeight + headGap
 
-	-- From the bottom up: the ITEMS slots with RETURN at the end of their row,
-	-- their heading, a line.
-	local back = rect(leftW - L.ReturnWidth, H - L.ReturnHeight, L.ReturnWidth, L.ReturnHeight)
+	-- From the bottom up: < RETURN on its own line at the left edge, the ITEMS
+	-- slots above it, their heading, a line.
+	local back = rect(0, H - L.ReturnBottom - L.ReturnHeight, L.ReturnWidth, L.ReturnHeight)
 	local items = slotsOf("Consumable")
 	local count = math.max(#items, 1)
-	local itemsW = leftW - L.ReturnWidth - L.ReturnGap
-	local itemW = math.max(math.min(L.ItemMax, (itemsW - (count - 1) * L.ItemGap) / count), 1)
+	local itemW = math.max(math.min(L.ItemMax, (leftW - (count - 1) * L.ItemGap) / count), 1)
 	local itemH = itemW * L.ItemAspect
-	local itemsTop = H - itemH
+	local itemsTop = back.y - L.ReturnGap - itemH
 	for i, slot in items do
 		slots[slot.Id] = rect((i - 1) * (itemW + L.ItemGap), itemsTop, itemW, itemH)
 	end
-	headings.Consumable = rect(0, itemsTop - headGap - headH, leftW, headH)
-	local lowerLine = headings.Consumable.y - section - 1
+	headings.Consumable = rect(0, itemsTop - L.ItemsHeadingGap - headH, leftW, headH)
+	local lowerLine = headings.Consumable.y - L.ItemsSectionGap - 1
 	table.insert(dividers, rect(0, lowerLine, leftW, 1))
 
 	-- The grid fills what's between, with its scroll bar on the right.
@@ -178,7 +178,7 @@ end
 -- The tiles of a grid of `size` for items of `slotType`: Columns across inside
 -- GridPadding (so nothing is cut off at the edges), each tile TileShare of its
 -- cell with its name under it, and small enough for GridRows rows to show.
--- Armour tiles are tall.
+-- Armour tiles are tall; perk rings are GridRingScale of a tile.
 function Layout.grid(size: Vector2, slotType: Config.SlotType): Grid
 	local columns = math.max(L.GridColumns, 1)
 	local pad, name, share = L.GridPadding, L.GridNameHeight, L.TileShare
@@ -190,13 +190,19 @@ function Layout.grid(size: Vector2, slotType: Config.SlotType): Grid
 	local h = w * aspect
 	local gap = pitch - w
 	local pitchY = h + name + gap
+	-- Perk rings are drawn smaller inside the same cell, centred, sitting on their name.
+	local ringScale = if slotType == "Perk" then L.GridRingScale else 1
+	local shownW, shownH = w * ringScale, h * ringScale
 	return {
 		columns = columns,
-		tile = Vector2.new(w, h),
+		tile = Vector2.new(shownW, shownH),
+		nameWidth = L.GridNameWidth / ringScale, -- the same width whatever the tile's size
 		rect = function(index)
 			local column = (index - 1) % columns
 			local row = (index - 1) // columns
-			return rect(pad + column * pitch + gap / 2, pad + row * pitchY + gap / 2, w, h)
+			local x = pad + column * pitch + gap / 2 + (w - shownW) / 2
+			local y = pad + row * pitchY + gap / 2 + (h - shownH)
+			return rect(x, y, shownW, shownH)
 		end,
 		height = function(count)
 			return math.ceil(count / columns) * pitchY + pad * 2

@@ -181,23 +181,29 @@ local ArmoryUiConfig = {
 		GridColumns = 4,
 		GridRows = 2, -- rows that always show; tiles get smaller when there's less height
 		TileShare = 0.9,
+		GridRingScale = 0.91, -- perk rings in the grid, of a tile (letters too), centred over the name: 101 px, 0.85x the old 119
 		GridPadding = 6, -- inside the grid's edges, so tiles are never cut off
 		GridNameHeight = 20, -- the name under a tile
+		GridNameWidth = 1.12, -- of a full tile's width; long names shrink to fit
 		GridNameTextSize = 17,
 		TallAspect = 1.35,
 		GridFade = 0.3, -- share of the grid's height fading out at the bottom while there's more below
 		ScrollbarWidth = 2,
 		ScrollbarGap = 12,
 		ItemGap = 14,
-		ItemMax = 120, -- an ITEMS slot is at most this wide...
+		ItemMax = 102, -- an ITEMS slot is at most this wide...
 		ItemAspect = 0.72, -- ...and this x as tall
 		ItemNameTextSize = 15,
 		ItemNameHeight = 0.2, -- share of the slot at its bottom for the name
 		ItemNamePadding = 6,
-		ReturnHeight = 30,
-		ReturnWidth = 130, -- at the end of the ITEMS row
+		ItemsSectionGap = 3, -- under the line above ITEMS (tighter than SectionGap)
+		ItemsHeadingGap = 4, -- between the ITEMS heading and its slots
+		-- < RETURN: on its own line under ITEMS, at the left column's left edge.
+		ReturnHeight = 28,
+		ReturnWidth = 130,
 		ReturnTextSize = 22,
-		ReturnGap = 20, -- between the ITEMS slots and RETURN
+		ReturnGap = 8, -- between the ITEMS slots and RETURN
+		ReturnBottom = 2, -- above the body's bottom (which already has MarginY under it)
 
 		-- The right side: WEAPONS.
 		WeaponShare = 0.17,

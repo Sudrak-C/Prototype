@@ -29,7 +29,7 @@ export type Options = {
 	caption: boolean, -- the item's name at the bottom (ITEMS)
 	plusSize: number, -- text size of the "+"
 	splats: Instance?, -- where its splat goes, behind it; nil = no splat
-	nameBelow: boolean?, -- the item's name under it (grid tiles)
+	nameBelow: number?, -- the item's name under it, this share of its width wide (grid tiles)
 }
 
 export type Slot = {
@@ -114,10 +114,9 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 	local below: TextLabel? = nil
 	if options.nameBelow then
 		local label = Widgets.text(frame, "", L.GridNameTextSize, C.Looks.Owned.Text)
-		-- A little wider than the tile; long names shrink to fit.
 		label.AnchorPoint = Vector2.new(0.5, 0)
 		label.Position = UDim2.fromScale(0.5, 1)
-		label.Size = UDim2.new(1.12, 0, 0, L.GridNameHeight)
+		label.Size = UDim2.new(options.nameBelow, 0, 0, L.GridNameHeight)
 		label.TextScaled = true
 		label.TextTruncate = Enum.TextTruncate.None
 		Rough.new("UITextSizeConstraint", { MaxTextSize = L.GridNameTextSize, MinTextSize = 10 }, label)

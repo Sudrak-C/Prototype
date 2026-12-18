@@ -182,7 +182,7 @@ function Window.new(onClose: () -> ()): Window
 
 	local back, backLabel = textButton(body, Ui.Text.Return, L.ReturnTextSize, false, onClose)
 	back.Name = "Return"
-	backLabel.TextXAlignment = Enum.TextXAlignment.Right -- at the end of the ITEMS row
+	backLabel.TextXAlignment = Enum.TextXAlignment.Left -- on its own line, at the left column's edge
 
 	local hovered: Config.Item? = nil -- the tile whose note is up
 	local overNote = false

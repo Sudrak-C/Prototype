@@ -147,12 +147,13 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 		table.clear(tiles)
 		shown = slotType
 		local ring = Layout.isRing(slotType)
+		local nameWidth = Layout.grid(Vector2.new(area.w, area.h), slotType).nameWidth
 		for _, item in itemsOf(slotType) do
 			local slot = Slot.new(scroller, {
 				shape = if ring then "Ring" else "Box",
 				caption = false,
 				plusSize = L.SlotPlusTextSize,
-				nameBelow = true,
+				nameBelow = nameWidth,
 			}, function()
 				handlers.click(item)
 			end)
