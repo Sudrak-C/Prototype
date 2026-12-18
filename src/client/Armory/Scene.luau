@@ -5,6 +5,7 @@
 -- from the right edge behind the weapons). Keeps clicks from reaching the game.
 -- light() adds what's around the avatar: a faint cold cone of light from
 -- above, a dark patch under its feet and low fog in front of them.
+-- In front of a real scene (WorldStage) only the vignette and the smears are kept.
 -- No glow anywhere: flat colours faded with gradients. Settings in
 -- ArmoryUiConfig.Scene.
 
@@ -73,7 +74,9 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 	}, image)
 end
 
-function Scene.new(name: string, order: number): Scene
+-- With `world` (a real LoadoutScene behind it) there's no base and no fog, only
+-- the vignette and the smears, so the world shows through.
+function Scene.new(name: string, order: number, world: boolean): Scene
 	local gui = Instance.new("ScreenGui")
 	gui.Name = name
 	gui.ScreenInsets = Enum.ScreenInsets.None
@@ -91,11 +94,14 @@ function Scene.new(name: string, order: number): Scene
 		Selectable = false,
 		Modal = true, -- frees the mouse in first person
 	}, gui)
+	if world then
+		back.BackgroundTransparency = 1
+	end
 	Rough.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(S.TopColor, S.BottomColor) }, back)
 
 	-- Fog: big smoke layers, each wandering slowly back and forth.
 	local drifts: { Tween } = {}
-	for _ = 1, math.max(S.FogLayers, 0) do
+	for _ = 1, if world then 0 else math.max(S.FogLayers, 0) do
 		local start = Vector2.new(random:NextNumber(0.3, 0.7), random:NextNumber(0.3, 0.7))
 		local turn = random:NextNumber(0, 360)
 		local fog = Rough.new("ImageLabel", {

@@ -40,16 +40,16 @@ local ArmoryUiConfig = {
 		RingFillTransparency = 0.15,
 		RingFillInset = 0.13, -- share of the ring's size left around the fill
 
-		-- How a slot or tile is drawn in each state: its border or ring, and its
-		-- letter (or the "+").
+		-- How a slot or tile is drawn in each state: its border or ring, its letter
+		-- (or the "+") and a tile's name; Opacity is of all three.
 		Looks = {
-			Empty = { Border = Color3.fromRGB(96, 96, 96), Text = Color3.fromRGB(118, 118, 118) }, -- an empty slot, with "+"
-			Dim = { Border = Color3.fromRGB(64, 64, 64), Text = Color3.fromRGB(82, 82, 82) }, -- a tile not owned
-			Owned = { Border = Color3.fromRGB(168, 168, 168), Text = Color3.fromRGB(220, 220, 220) }, -- a tile owned
-			Filled = { Border = Color3.fromRGB(200, 200, 200), Text = Color3.fromRGB(240, 240, 240) }, -- a slot with an item
-			Equipped = { Border = Color3.fromRGB(236, 236, 236), Text = Color3.fromRGB(255, 255, 255) }, -- a tile in a slot
-			Selected = { Border = Color3.fromRGB(255, 255, 255), Text = Color3.fromRGB(255, 255, 255) }, -- the slot being filled
-		} :: { [string]: { Border: Color3, Text: Color3 } },
+			Empty = { Border = Color3.fromRGB(96, 96, 96), Text = Color3.fromRGB(118, 118, 118), Opacity = 1 }, -- an empty slot, with "+"
+			Dim = { Border = Color3.fromRGB(210, 210, 210), Text = Color3.fromRGB(200, 200, 200), Opacity = 0.5 }, -- a tile not owned
+			Owned = { Border = Color3.fromRGB(236, 236, 236), Text = Color3.fromRGB(230, 230, 230), Opacity = 1 }, -- a tile owned
+			Filled = { Border = Color3.fromRGB(210, 210, 210), Text = Color3.fromRGB(240, 240, 240), Opacity = 1 }, -- a slot with an item
+			Equipped = { Border = Color3.fromRGB(255, 255, 255), Text = Color3.fromRGB(255, 255, 255), Opacity = 1 }, -- a tile in a slot
+			Selected = { Border = Color3.fromRGB(255, 255, 255), Text = Color3.fromRGB(255, 255, 255), Opacity = 1 }, -- the slot being filled
+		} :: { [string]: { Border: Color3, Text: Color3, Opacity: number } },
 		HoverBrighten = 0.35, -- under the mouse the border goes this far to white
 		ItemName = Color3.fromRGB(170, 170, 170), -- under an item in an ITEMS slot
 
@@ -61,6 +61,12 @@ local ArmoryUiConfig = {
 		NoteText = Color3.fromRGB(22, 21, 20),
 		NoteBody = Color3.fromRGB(58, 56, 54),
 		NoteStatus = Color3.fromRGB(22, 21, 20),
+		-- The BUY / EQUIP button on the note, and BUY when there isn't enough money.
+		NoteButton = Color3.fromRGB(20, 19, 18),
+		NoteButtonText = Color3.fromRGB(240, 240, 240),
+		NoteButtonBorder = Color3.fromRGB(20, 19, 18),
+		NoteButtonOff = Color3.fromRGB(150, 147, 143),
+		NoteButtonOffText = Color3.fromRGB(222, 219, 214),
 
 		Splat = Color3.fromRGB(226, 226, 226), -- tints the splat texture
 	},
@@ -120,14 +126,18 @@ local ArmoryUiConfig = {
 	-- The torn note next to a hovered tile.
 	Note = {
 		ScaleType = Enum.ScaleType.Stretch,
-		Width = 236,
-		Padding = 16, -- around its text, inside the torn edges
-		Gap = 10, -- between it and the tile
+		Width = 330,
+		Padding = 22, -- around its text, inside the torn edges
+		Gap = 12, -- between it and the tile
 		Rotation = 1.5, -- at most this many degrees off straight, either way
-		TitleTextSize = 21,
-		BodyTextSize = 15,
-		StatusTextSize = 14,
-		LineGap = 4,
+		TitleTextSize = 29,
+		BodyTextSize = 21,
+		StatusTextSize = 19,
+		LineGap = 6,
+		ButtonHeight = 46, -- BUY $X / EQUIP, across the note
+		ButtonTextSize = 23,
+		ButtonGap = 6, -- above the button
+		HideDelay = 0.2, -- seconds it waits after the mouse leaves a tile, to get to the note
 		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
@@ -136,55 +146,58 @@ local ArmoryUiConfig = {
 	Layout = {
 		ReferenceSize = Vector2.new(1280, 720),
 		MaxScale = 2,
-		Margin = 0.037, -- share of the screen between everything and its edges
-		TopBarMargin = 0.03,
-		TopBarHeight = 48,
-		TopBarGap = 14,
+		MarginX = 0.03, -- share of the screen between everything and its sides...
+		MarginY = 0.028, -- ...and its bottom
+		TopBarMargin = 0.022,
+		TopBarHeight = 44,
+		TopBarGap = 8,
 		TopBarClearance = 10, -- between Roblox's own buttons and the title
 		TitleTextSize = 44,
 		MoneyTextSize = 30,
 		MoneyWidth = 240,
 
 		-- The left side: the loadout's top row, the grid and ITEMS.
-		LeftShare = 0.4, -- of the width...
-		LeftMin = 400, -- ...but at least...
-		LeftMax = 600, -- ...and at most this
+		LeftShare = 0.46, -- of the width...
+		LeftMin = 440, -- ...but at least...
+		LeftMax = 660, -- ...and at most this
 		HeadingHeight = 18,
 		HeadingTextSize = 16,
-		HeadingGap = 8, -- between a heading and what's under it
-		ArmourHeight = 88, -- the ARMOUR box
+		HeadingGap = 6, -- between a heading and what's under it
+		ArmourHeight = 114, -- the ARMOUR box
 		ArmourAspect = 0.72, -- width / height
-		TopRowGap = 48, -- between the armour box and the perks
-		RingSize = 78, -- a perk slot
-		RingGap = 18,
-		SlotPlusTextSize = 34,
-		LetterShare = 0.5, -- the placeholder letter, of a box's size...
-		RingLetterShare = 0.46, -- ...and of a ring's
-		PictureShare = 0.7, -- an item's icon, of its slot or tile
-		SectionGap = 14, -- above and below each divider
+		TopRowGap = 40, -- between the armour box and the perks
+		RingSize = 101, -- a perk slot
+		RingGap = 16,
+		SlotPlusTextSize = 40,
+		LetterShare = 0.56, -- the placeholder letter, of a box's size...
+		RingLetterShare = 0.56, -- ...and of a ring's
+		PictureShare = 0.8, -- an item's icon, of its slot or tile
+		SectionGap = 8, -- above and below each divider
 		GridTitleHeight = 26,
 		GridTitleTextSize = 23,
 		GridHintTextSize = 15,
-		-- The grid: Columns across; a tile takes TileShare of its cell. Armour
-		-- tiles are TallAspect times as tall as wide.
-		GridColumns = 5,
-		GridRows = 2.4, -- rows of rings or squares that always fit; tiles get smaller on wide screens
-		TileShare = 0.8,
+		-- The grid: Columns across; a tile takes TileShare of its cell, with its
+		-- name under it. Armour tiles are TallAspect times as tall as wide.
+		GridColumns = 4,
+		GridRows = 2, -- rows that always show; tiles get smaller when there's less height
+		TileShare = 0.9,
+		GridPadding = 6, -- inside the grid's edges, so tiles are never cut off
+		GridNameHeight = 20, -- the name under a tile
+		GridNameTextSize = 17,
 		TallAspect = 1.35,
 		GridFade = 0.3, -- share of the grid's height fading out at the bottom while there's more below
 		ScrollbarWidth = 2,
 		ScrollbarGap = 12,
-		ItemsShare = 0.86, -- share of the left side the three ITEMS slots take
-		ItemGap = 18,
-		ItemMax = 150, -- an ITEMS slot is at most this wide...
-		ItemAspect = 0.86, -- ...and this x as tall
+		ItemGap = 14,
+		ItemMax = 120, -- an ITEMS slot is at most this wide...
+		ItemAspect = 0.72, -- ...and this x as tall
 		ItemNameTextSize = 15,
 		ItemNameHeight = 0.2, -- share of the slot at its bottom for the name
 		ItemNamePadding = 6,
 		ReturnHeight = 30,
-		ReturnWidth = 150,
+		ReturnWidth = 130, -- at the end of the ITEMS row
 		ReturnTextSize = 22,
-		ReturnGap = 18, -- between ITEMS and RETURN
+		ReturnGap = 20, -- between the ITEMS slots and RETURN
 
 		-- The right side: WEAPONS.
 		WeaponShare = 0.17,
@@ -270,11 +283,13 @@ local ArmoryUiConfig = {
 		Plus = "+",
 		Return = "< RETURN",
 		Remove = "REMOVE",
-		-- The last line of the note.
+		-- The note: its last line, then its button.
 		Equipped = "EQUIPPED",
-		Owned = "OWNED — click to equip",
-		Price = "%s — click to buy", -- %s = the price
+		Owned = "OWNED",
+		NotOwned = "%s", -- %s = the price
 		CantAfford = "%s — not enough money",
+		Buy = "BUY %s",
+		Equip = "EQUIP",
 		ComingSoonTitle = "Coming soon",
 		ComingSoonBody = "Weapons aren't ready yet.",
 	},

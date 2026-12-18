@@ -2,13 +2,15 @@
 -- The open armory, on the whole screen with no panels: the foggy scene behind
 -- (Scene), ARMORY and the money on top, and on the left ink smear the loadout's
 -- top row (ARMOUR, three PERK rings), the grid of one category and the ITEMS
--- slots; WEAPONS down the right on its own smear; the player's avatar in the
--- fog in the middle; < RETURN at the bottom left.
+-- slots with < RETURN; WEAPONS down the right on its own smear; the player's
+-- avatar in the fog in the middle. When Workspace has a LoadoutScene the
+-- character is shown there instead, and only the smears and the vignette are
+-- left of the background (WorldStage).
 --   Clicking a slot picks it to fill and shows its category in the grid; a
 --   filled slot clicked again offers REMOVE.
 --   Clicking a tile buys it, or if it's owned puts it in the picked slot (or
 --   the first free one of its type).
---   Hovering a tile shows its note (Note).
+--   Hovering a tile shows its note (Note), with BUY or EQUIP on it.
 -- Where everything goes comes from Layout, worked out again whenever the
 -- screen changes size. Made when the armory opens and destroyed when it closes.
 
@@ -32,6 +34,7 @@ local Note = require(script.Parent.Note)
 local Scene = require(script.Parent.Scene)
 local Slot = require(script.Parent.Slot)
 local Store = require(script.Parent.Store)
+local WorldStage = require(script.Parent.WorldStage)
 
 local C = Ui.Colors
 local L = Ui.Layout
@@ -88,7 +91,9 @@ local function textButton(
 end
 
 function Window.new(onClose: () -> ()): Window
-	local scene = Scene.new("ArmoryBackground", BACKGROUND_ORDER)
+	-- In a real LoadoutScene when Workspace has one, else in the viewport.
+	local world = WorldStage.find()
+	local scene = Scene.new("ArmoryBackground", BACKGROUND_ORDER, world ~= nil)
 	local alive = true
 
 	-- Everything in front of the scene, laid out at 1/scale of the screen.
@@ -117,11 +122,25 @@ function Window.new(onClose: () -> ()): Window
 	money.Size = UDim2.new(0, L.MoneyWidth, 1, 0)
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
-	-- The avatar in the fog, under its light.
+	-- The character: in the real scene, or the avatar in the viewport's fog
+	-- under its light. Dragging across this area turns it either way.
 	local stage = Rough.holder(body, UDim2.new())
 	stage.ZIndex = 1
-	Scene.light(stage)
-	local preview = Preview.new(stage, L.AvatarWidthShare, Ui.Preview :: any)
+	local preview: Preview.Preview? = nil
+	local worldStage: WorldStage.WorldStage? = nil
+	if world then
+		worldStage = WorldStage.new(stage, world)
+	else
+		Scene.light(stage)
+		preview = Preview.new(stage, L.AvatarWidthShare, Ui.Preview :: any)
+	end
+	local function turnAvatar()
+		if preview then
+			preview.turn(M.TurnDegrees, M.TurnTime)
+		elseif worldStage then
+			worldStage.turn(M.TurnDegrees, M.TurnTime)
+		end
+	end
 
 	-- Headings, lines and the grid's title.
 	local headings: { [string]: TextLabel } = {}
@@ -161,20 +180,35 @@ function Window.new(onClose: () -> ()): Window
 		end)
 	end
 
-	local back = textButton(body, Ui.Text.Return, L.ReturnTextSize, false, onClose)
+	local back, backLabel = textButton(body, Ui.Text.Return, L.ReturnTextSize, false, onClose)
 	back.Name = "Return"
+	backLabel.TextXAlignment = Enum.TextXAlignment.Right -- at the end of the ITEMS row
 
+	local hovered: Config.Item? = nil -- the tile whose note is up
+	local overNote = false
+	local hideId = 0
+	local hideNote: (item: Config.Item) -> ()
 	local note = Note.new(canvas, function()
 		return scale.Scale
 	end, function()
 		return canvasSize
+	end, function(over)
+		overNote = over
+		local item = hovered
+		if not over and item then
+			hideNote(item)
+		end
 	end)
+	local function closeNote()
+		hovered = nil
+		overNote = false
+		note.hide()
+	end
 
 	-- State: the grid's category, the slot being filled, the slot offering REMOVE.
 	local category: Config.SlotType = "Perk"
 	local selected: string? = nil
 	local removing: string? = nil
-	local hovered: Config.Item? = nil -- the tile whose note is up
 	local current: Layout.Body? = nil
 
 	local slotsById: { [string]: Config.Slot } = {}
@@ -216,7 +250,7 @@ function Window.new(onClose: () -> ()): Window
 			local id = comingSoonId
 			task.delay(Ui.Note.ComingSoonTime, function()
 				if alive and comingSoonId == id and note.anchor() == frame then
-					note.hide()
+					closeNote()
 				end
 			end)
 		end
@@ -242,33 +276,25 @@ function Window.new(onClose: () -> ()): Window
 			end)
 			frame.MouseLeave:Connect(function()
 				if note.anchor() == frame then
-					note.hide()
+					closeNote()
 				end
 			end)
 		end
 	end
 
-	-- The note over a tile: its name, description and what clicking it does.
-	local function showNote(item: Config.Item, frame: GuiObject)
-		hovered = item
-		local status
-		if Store.slotOf(item) then
-			status = Ui.Text.Equipped
-		elseif Store.owns(item) then
-			status = Ui.Text.Owned
-		elseif Store.canAfford(item) then
-			status = string.format(Ui.Text.Price, Widgets.money(item.Price))
-		else
-			status = string.format(Ui.Text.CantAfford, Widgets.money(item.Price))
-		end
-		note.show(frame, item.Name, item.Description, status)
+	-- The note over a tile closes a moment after the mouse leaves the tile,
+	-- unless the mouse got to the note (for its button) by then.
+	hideNote = function(item)
+		hideId += 1
+		local id = hideId
+		task.delay(Ui.Note.HideDelay, function()
+			if alive and id == hideId and not overNote and hovered == item then
+				closeNote()
+			end
+		end)
 	end
-	local function hideNote(item: Config.Item)
-		if hovered == item then
-			hovered = nil
-			note.hide()
-		end
-	end
+	local showNote: (item: Config.Item, frame: GuiObject) -> ()
+
 
 	local function paintSlots()
 		for id, widget in slots do
@@ -325,7 +351,7 @@ function Window.new(onClose: () -> ()): Window
 		selected = nil
 		paintSlots()
 		slots[slotId].stamp()
-		preview.turn(M.TurnDegrees, M.TurnTime)
+		turnAvatar()
 	end
 
 	local function buy(item: Config.Item)
@@ -344,17 +370,9 @@ function Window.new(onClose: () -> ()): Window
 		end
 	end
 
-	local function onTile(item: Config.Item)
-		Sounds.play("Click")
+	-- An owned item into its slot.
+	local function use(item: Config.Item)
 		hideRemove()
-		if item.ComingSoon then
-			say("ComingSoon")
-			return
-		end
-		if not Store.owns(item) then
-			buy(item)
-			return
-		end
 		local target = targetFor(item)
 		if not target then
 			say("PickSlot")
@@ -370,13 +388,61 @@ function Window.new(onClose: () -> ()): Window
 		equip(target, item)
 	end
 
+	-- A tile clicked: buys it, or puts it in.
+	local function onTile(item: Config.Item)
+		Sounds.play("Click")
+		hideRemove()
+		if item.ComingSoon then
+			say("ComingSoon")
+		elseif Store.owns(item) then
+			use(item)
+		else
+			buy(item)
+		end
+	end
+
+	-- The note over a tile: its name, description, whether it's owned or its
+	-- price, and BUY or EQUIP.
+	showNote = function(item, frame)
+		hideId += 1 -- a hide that was waiting is off
+		hovered = item
+		local status: string
+		local action: Note.Action? = nil
+		if Store.slotOf(item) then
+			status = Ui.Text.Equipped
+		elseif Store.owns(item) then
+			status = Ui.Text.Owned
+			action = {
+				text = Ui.Text.Equip,
+				enabled = true,
+				onClick = function()
+					Sounds.play("Click")
+					use(item)
+				end,
+			}
+		else
+			local price = Widgets.money(item.Price)
+			local affordable = Store.canAfford(item)
+			status = string.format(if affordable then Ui.Text.NotOwned else Ui.Text.CantAfford, price)
+			action = {
+				text = string.format(Ui.Text.Buy, price),
+				enabled = affordable,
+				onClick = function()
+					Sounds.play("Click")
+					buy(item)
+				end,
+			}
+		end
+		note.show(frame, item.Name, item.Description, status, action)
+	end
+
+
 	grid = Grid.new(body, { click = onTile, hover = showNote, leave = hideNote })
 
 	local function showCategory(slotType: Config.SlotType, animate: boolean, delay: number?)
 		category = slotType
 		setGridTitle()
-		note.hide()
-		hovered = nil
+		closeNote()
 		grid.show(slotType, animate, delay)
 	end
 
@@ -460,8 +526,7 @@ function Window.new(onClose: () -> ()): Window
 		end
 		grid.place(layout.grid, layout.scrollbar)
 		placeRemove()
-		note.hide()
-		hovered = nil
+		closeNote()
 		Widgets.setScale(gui, frame.scale)
 	end
 	fit()
@@ -509,6 +574,9 @@ function Window.new(onClose: () -> ()): Window
 	showCategory(category, true, M.GridDelay)
 
 	task.spawn(function()
+		if not preview then
+			return -- the real scene shows the character itself
+		end
 		local avatar = Store.avatar()
 		if not alive then
 			return
@@ -529,7 +597,12 @@ function Window.new(onClose: () -> ()): Window
 			topbarChanged:Disconnect()
 			grid.destroy()
 			note.destroy()
-			preview.destroy()
+			if preview then
+				preview.destroy()
+			end
+			if worldStage then
+				worldStage.destroy()
+			end
 			gui:Destroy()
 			scene.destroy()
 		end,

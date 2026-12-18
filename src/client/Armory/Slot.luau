@@ -4,8 +4,8 @@
 --   Box   panel C's sketchy border (armour, items, weapons)
 -- It shows the item's icon (ArmoryConfig Icon), or until there is one its first
 -- letter, or a "+" when empty. ITEMS slots also have the item's name at the
--- bottom. Its state (ArmoryUiConfig.Colors.Looks) only changes colours, so it
--- can be faded in like anything else (Motion.fadeIn).
+-- bottom, and grid tiles have it under them. Its state (ArmoryUiConfig.Colors.Looks)
+-- sets colours and opacity; set it before fading it in (Motion.fadeIn).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -29,6 +29,7 @@ export type Options = {
 	caption: boolean, -- the item's name at the bottom (ITEMS)
 	plusSize: number, -- text size of the "+"
 	splats: Instance?, -- where its splat goes, behind it; nil = no splat
+	nameBelow: boolean?, -- the item's name under it (grid tiles)
 }
 
 export type Slot = {
@@ -109,6 +110,20 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		caption = label
 	end
 
+	-- Under it, outside its box: the grid's tiles.
+	local below: TextLabel? = nil
+	if options.nameBelow then
+		local label = Widgets.text(frame, "", L.GridNameTextSize, C.Looks.Owned.Text)
+		-- A little wider than the tile; long names shrink to fit.
+		label.AnchorPoint = Vector2.new(0.5, 0)
+		label.Position = UDim2.fromScale(0.5, 1)
+		label.Size = UDim2.new(1.12, 0, 0, L.GridNameHeight)
+		label.TextScaled = true
+		label.TextTruncate = Enum.TextTruncate.None
+		Rough.new("UITextSizeConstraint", { MaxTextSize = L.GridNameTextSize, MinTextSize = 10 }, label)
+		below = label
+	end
+
 	-- The ink splat, behind the slot in `options.splats`.
 	local splat: ImageLabel? = nil
 	if options.splats then
@@ -138,6 +153,15 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		outline.ImageColor3 = border
 		letter.TextColor3 = colors.Text
 		plus.TextColor3 = colors.Text
+		-- Not owned: everything half see-through.
+		local clear = 1 - math.clamp(colors.Opacity, 0, 1)
+		outline.ImageTransparency = clear
+		letter.TextTransparency = clear
+		picture.ImageTransparency = clear
+		if below then
+			below.TextColor3 = colors.Text
+			below.TextTransparency = clear
+		end
 		if not ring then
 			Widgets.setFill(frame, if look == "Selected" then C.SelectedFill else C.BoxFill)
 		end
@@ -161,6 +185,9 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		letter.Text = if item then string.upper(string.sub(item.Name, 1, 1)) else ""
 		if caption then
 			caption.Text = if item then item.Name else ""
+		end
+		if below then
+			below.Text = if item then item.Name else ""
 		end
 		paint()
 	end

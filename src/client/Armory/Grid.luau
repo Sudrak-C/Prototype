@@ -1,6 +1,6 @@
 --!strict
 -- The grid of one category's items (armour, perks or items) under the loadout's
--- top row: Columns across, as many rows as it needs, scrolling down with a thin
+-- top row, each with its name under it: Columns across, as many rows as it needs, scrolling down with a thin
 -- scroll bar of its own on the right. While there's more below, its bottom edge
 -- fades out (a gradient over the whole grid, in a CanvasGroup).
 -- Perks are rings, armour tall boxes and items squares. Items not owned are dim.
@@ -152,6 +152,7 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 				shape = if ring then "Ring" else "Box",
 				caption = false,
 				plusSize = L.SlotPlusTextSize,
+				nameBelow = true,
 			}, function()
 				handlers.click(item)
 			end)
