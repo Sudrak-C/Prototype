@@ -51,17 +51,17 @@
 --   Chance  0 to 1 that a spot puffs at all (default 1)
 --   Sweep   seconds until the furthest spot goes off, so it tears outwards
 --
--- Bubble, once per attack: the glass bubbles that bend the view. One at the start
--- and then one every Interval; none after the attack. The middle is on the floor,
--- so each one bends its own ring of it.
---   Interval  seconds between two
---   Time      how long one lives. Time / Interval is how many are alive at once.
---   EndScale  size at the end, a share of the attack's real width (with Spots: of
---             the widest that fits in the cone there)
+-- Bubble, once per attack: the glass bubble that bends the view. One at the start,
+-- then the next when the last one is NextAt through its life, so there's only ever
+-- one at full strength: a rhythm of pulses. None start after the attack.
+--   Time      how long one lives (it grows and fades out the whole time)
+--   NextAt    0 to 1: share of the last one's life when the next starts (1 = none
+--             at the same time)
 --   StartTransparency  how hard it bends, above 1: the further above, the harder, but
 --             also the more it looks like a shiny object. It melts away to 1.
---   Spots     where they come up, one after the other: shares of the cone's length.
---             Without it they're all at the feet.
+--   EndScale  size at the end, a share of the attack's real width
+--   Reach     flies down the cone this far (a share of it) while it grows; without
+--             it, it stays round the Origin bone
 
 export type Feel = {
 	Rings: number, Blur: number,
@@ -121,7 +121,9 @@ local VFX = {
 	-- The glass bubbles of every attack (client/DistortionBubble). They only show on
 	-- high graphics quality and never on phones.
 	Glass = {
-		Enabled = true, -- false = no glass in any attack; all the rest stays
+		-- THE SWITCH. false = no glass bubbles in any attack. The rings, smoke and
+		-- camera shake all stay as they are.
+		Enabled = true,
 		MaxBubbles = 30, -- alive at once, for all players together; more are left out
 		-- Above 1 the glass bends the view. At 1 it does nothing, so ending there
 		-- makes it melt away. Below 1 it's normal glass.
@@ -218,9 +220,9 @@ local VFX = {
 		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
 		Beats = { 0.227 }, -- both arms are thrust out here
 
-		-- Outwards along the floor, one with every Pulse. Each Spot gets a new one every
-		-- Interval x the number of Spots, so about two are alive in each.
-		Bubble = { Interval = 0.35, Time = 2, EndScale = 1, Spots = { 0.22, 0.42, 0.62 }, StartTransparency = 3 },
+		-- From the head down the cone, about 5 in one blast. At the end it's 60% as wide
+		-- as the cone is there (for an Angle of 60).
+		Bubble = { Time = 1.2, NextAt = 0.7, StartTransparency = 2.2, EndScale = 0.52, Reach = 0.75 },
 
 		Release = {
 			-- The burst out of the siren.
@@ -322,7 +324,8 @@ local VFX = {
 		PulseInterval = 0.35, -- the rhythm. Change the Delays in Pulse along with it.
 		Beats = { 0.57 }, -- it bends down into the cry here
 
-		Bubble = { Interval = 0.6, Time = 2.5, EndScale = 1, StartTransparency = 3 },
+		-- Round the chest, out to the real radius. 3 in one cry.
+		Bubble = { Time = 1.2, NextAt = 0.7, StartTransparency = 2.2, EndScale = 1 },
 
 		Release = {
 			-- Out across the floor, evenly after each other.
@@ -424,18 +427,6 @@ local VFX = {
 		Turn = 90, -- degrees it's turned to your right, so the blast flies past
 		Gap = 0.9, -- seconds between two attacks
 		ShakeLikeCaster = true, -- you feel it as if it were your own; false = as Nearby
-	},
-
-	-- /bubbletest: the glass bubbles alone, exactly as in the tutorial.
-	BubbleTest = {
-		Sizes = { 10, 36 }, -- studs across; the first one without a number
-		Gap = 12, -- studs between you and their edge
-		Interval = 1,
-		Time = 10,
-		StartTransparency = 3,
-		-- The tutorial's ball, and always in the same place. "/bubbletest 36 push"
-		-- uses the Tint and PushBack of Glass instead, like the attacks.
-		Look = { Tint = Color3.fromRGB(248, 248, 248), PushBack = 0, PushPerStud = 0 },
 	},
 }
 

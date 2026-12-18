@@ -54,8 +54,7 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - For a new texture, set `Fill` to the part of the image's width the drawing takes up, or rings end short of the real range.
 - The steady rings are in `Pulse`. Their `Delay`s spread them evenly over one `PulseInterval`, so change both together.
 - Every ring fades in and out over `FadeIn` and `FadeOut` (shares of its life). `FadeFrom` is its transparency at its clearest.
-- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and one every `Interval`. Their middle is on the floor, so each bends its own ring of it: at the feet, or at each of the `Spots` down the cone in turn. `StartTransparency` is how strong they bend and has to be above 1; further above 1 also makes them shinier. `VfxConfig.Glass` has the rest. They only show on high graphics quality and never on phones. Turn them off with `Glass.Enabled = false`.
-- `/bubbletest` (developers) shows only those bubbles on the floor in front of you, as in the tutorial they come from; `/bubbletest 36` the big ones, and `/bubbletest 36 push` drawn in the order the attacks use. Run it without anything after it to stop.
+- `Bubble` in an attack's group sets its glass bubbles, which grow and bend the view behind them: one at the start and the next when the last one is `NextAt` through its `Time`, so they don't sit inside each other (Roblox hides glass behind glass). `StartTransparency` is how strong they bend and has to be above 1; further above 1 also makes them shinier. `VfxConfig.Glass` has the rest. They only show on high graphics quality and never on phones. Turn them off with `Glass.Enabled = false`.
 - The bubbles (`client/DistortionBubble.luau`) use a side effect of Roblox's Glass that isn't an official feature. An update broke it for a few days in November 2026. Everything else still shows without it.
 
 ## Custom bodies
