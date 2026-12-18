@@ -204,6 +204,7 @@ local ShopUiConfig = {
 		SpinSpeed = 14, -- degrees/s, when not dragging
 		DragSpeed = 0.5, -- degrees per pixel
 		LoadTimeout = 1.5, -- seconds to wait for the idle before showing the model
+		ShowPlatform = true, -- the disc and ring under the model
 
 		-- A ViewportFrame has exactly one light and an even fill.
 		LightColor = Color3.fromRGB(222, 234, 255), -- cool key light

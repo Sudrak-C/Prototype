@@ -21,8 +21,8 @@ export type Item = {
 	Id: string, -- unique; what's stored, saved and sent. Never rename one in use.
 	Name: string,
 	Type: SlotType,
-	Description: string, -- one or two short lines, in the slot and the drawer
-	Effect: string, -- a few words for the LOADOUT panel ("levers 20% faster")
+	Description: string, -- one or two short lines, on the note over its tile
+	Effect: string, -- a few words on what it does ("levers 20% faster"); not shown yet
 	Price: number,
 	OwnedByDefault: boolean,
 	ComingSoon: boolean, -- listed, but can't be bought or equipped
@@ -59,8 +59,8 @@ local ArmoryConfig = {
 		Consumable = { Unique = false }, -- three Bandages is fine
 	} :: { [string]: { Unique: boolean } },
 
-	-- The menu puts Weapon slots on the left, Armour and Perk on the right and
-	-- Consumable along the bottom, in this order.
+	-- The menu shows them in this order: Armour and Perk in its top row,
+	-- Consumable (ITEMS) along the bottom left, Weapon down the right.
 	Slots = {
 		{ Id = "Weapon1", Type = "Weapon" },
 		{ Id = "Weapon2", Type = "Weapon" },
@@ -69,6 +69,7 @@ local ArmoryConfig = {
 		{ Id = "Armour", Type = "Armour" },
 		{ Id = "Perk1", Type = "Perk" },
 		{ Id = "Perk2", Type = "Perk" },
+		{ Id = "Perk3", Type = "Perk" },
 		{ Id = "Consumable1", Type = "Consumable" },
 		{ Id = "Consumable2", Type = "Consumable" },
 		{ Id = "Consumable3", Type = "Consumable" },

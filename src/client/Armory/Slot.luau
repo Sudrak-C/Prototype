@@ -1,88 +1,146 @@
 --!strict
--- One loadout slot, with the shop's row border (panel C).
---   empty:  dim, its label and a faint "+"
---   filled: brighter, an amber edge, the item's icon, its name on a strip of
---           tape (the brush stroke) and its description
--- Where its parts go is worked out by Layout.slot(). Clicking it opens its drawer.
+-- One ring or box with an item in it: a loadout slot, or a tile in the grid.
+--   Ring  the stamp ring (perks)
+--   Box   panel C's sketchy border (armour, items, weapons)
+-- It shows the item's icon (ArmoryConfig Icon), or until there is one its first
+-- letter, or a "+" when empty. ITEMS slots also have the item's name at the
+-- bottom. Its state (ArmoryUiConfig.Colors.Looks) only changes colours, so it
+-- can be faded in like anything else (Motion.fadeIn).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
-local ShopUi = require(Shared:WaitForChild("ShopUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Motion = require(script.Parent.Parent.Shop.Motion)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
-local Icon = require(script.Parent.Icon)
 local Layout = require(script.Parent.Layout)
 
 local C = Ui.Colors
 local L = Ui.Layout
 local M = Ui.Motion
 
+export type Shape = "Ring" | "Box"
+export type Look = "Empty" | "Dim" | "Owned" | "Filled" | "Equipped" | "Selected"
+
+export type Options = {
+	shape: Shape,
+	caption: boolean, -- the item's name at the bottom (ITEMS)
+	plusSize: number, -- text size of the "+"
+	splats: Instance?, -- where its splat goes, behind it; nil = no splat
+}
+
 export type Slot = {
 	frame: TextButton,
 	place: (rect: Layout.Rect) -> (), -- in its parent
-	set: (item: Config.Item?) -> (),
-	setActive: (active: boolean) -> (), -- its drawer is open
-	drop: (delay: number) -> (), -- shows it, dropping into place
-	stamp: () -> (), -- the punch of an item put in it
+	set: (item: Config.Item?, look: Look) -> (),
+	drop: (delay: number) -> (), -- shows it, dropping into place and fading in
+	pop: (delay: number) -> (), -- shows it, growing from small and fading in
+	stamp: () -> (), -- an item went in: the splat, the punch and a shake
+	destroy: () -> (),
 }
 
 local Slot = {}
 
-local function put(object: GuiObject, r: Layout.Rect)
-	object.Position, object.Size = Layout.udim(r)
-end
+local WHITE = Color3.new(1, 1, 1)
+local PRESS = "Press" -- the UIScale Motion.pressable() gives the frame
 
-function Slot.new(parent: Instance, label: string, onClick: () -> ()): Slot
-	local frame = Widgets.clickable(parent, UDim2.new(), UDim2.new(), C.EmptyFill, onClick)
-	Widgets.smoke(frame)
-	local border = Widgets.texture(frame, "Double", C.EmptyBorder, Widgets.Z.Border)
+local random = Random.new()
 
-	local caption = Widgets.text(frame, label, L.SlotLabelTextSize, C.EmptyLabel)
-	caption.TextXAlignment = Enum.TextXAlignment.Left
+function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
+	local ring = options.shape == "Ring"
+	local frame = Widgets.clickable(parent, UDim2.new(), UDim2.new(), C.BoxFill, onClick)
+	frame.BackgroundTransparency = if ring then 1 else C.BoxFillTransparency
 
-	local plus = Widgets.text(frame, Ui.Text.Plus, L.PlusTextSize, C.Plus)
-	local icon = Icon.new(frame)
+	-- The outline: a ring around a dark disc, or a sketchy box.
+	local outline: ImageLabel
+	if ring then
+		local inset = C.RingFillInset
+		local disc = Rough.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1 - inset * 2, 1 - inset * 2),
+			BackgroundColor3 = C.RingFill,
+			BackgroundTransparency = C.RingFillTransparency,
+			BorderSizePixel = 0,
+			ZIndex = Widgets.Z.Back,
+		}, frame)
+		Rough.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)
+		outline = Rough.new("ImageLabel", {
+			Name = "Ring",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Image = Ui.Textures.Ring,
+			ScaleType = Enum.ScaleType.Fit,
+			ZIndex = Widgets.Z.Border,
+		}, frame)
+	else
+		outline = Widgets.textureFrom(frame, Ui.Textures.Box, "Border", WHITE, Widgets.Z.Border)
+	end
 
-	-- The name on a strip of tape.
-	local tape = Rough.holder(frame, UDim2.new())
-	tape.ZIndex = Widgets.Z.Content
-	Widgets.textureFrom(tape, Ui.Tape, "Tape", C.Tape, Widgets.Z.Brush)
-	local name = Widgets.text(tape, "", 20, C.TapeText)
-	name.Position = UDim2.fromOffset(L.TapePadding, 0)
-	name.Size = UDim2.new(1, -L.TapePadding * 2, 1, 0)
-	name.TextXAlignment = Enum.TextXAlignment.Left
-	name.TextScaled = true -- as tall as the tape, smaller when the name is long
+	-- What's inside, over the top part when there's a name under it.
+	local content = Rough.holder(frame, UDim2.fromScale(1, if options.caption then 1 - L.ItemNameHeight else 1))
+	content.ZIndex = Widgets.Z.Content
+	local share = if ring then L.RingLetterShare else L.LetterShare
+	local letter = Widgets.text(content, "", 20)
+	letter.AnchorPoint = Vector2.new(0.5, 0.5)
+	letter.Position = UDim2.fromScale(0.5, 0.52)
+	letter.Size = UDim2.fromScale(share, share)
+	letter.TextScaled = true
+	Rough.new("UIAspectRatioConstraint", { AspectRatio = 1 }, letter)
+	local picture = Rough.new("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(L.PictureShare, L.PictureShare),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = Widgets.Z.Content,
+	}, content)
+	local plus = Widgets.text(content, Ui.Text.Plus, options.plusSize)
 
-	local description = Widgets.text(frame, "", L.DescriptionTextSize, C.Description)
-	description.TextWrapped = true
-	description.TextXAlignment = Enum.TextXAlignment.Left
-	description.TextYAlignment = Enum.TextYAlignment.Top
+	local caption: TextLabel? = nil
+	if options.caption then
+		local label = Widgets.text(frame, "", L.ItemNameTextSize, C.ItemName)
+		label.AnchorPoint = Vector2.new(0, 1)
+		local pad = L.ItemNamePadding
+		label.Position = UDim2.new(0, pad, 1, -pad / 2)
+		label.Size = UDim2.new(1, -pad * 2, L.ItemNameHeight, -pad / 2)
+		caption = label
+	end
 
-	local item: Config.Item? = nil
-	local active, hovered = false, false
-	local dropping: Tween? = nil
+	-- The ink splat, behind the slot in `options.splats`.
+	local splat: ImageLabel? = nil
+	if options.splats then
+		splat = Rough.new("ImageLabel", {
+			Name = "Splat",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundTransparency = 1,
+			Image = Ui.Textures.Splat,
+			ImageColor3 = C.Splat,
+			ImageTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Visible = false,
+			ZIndex = Widgets.Z.Content - 1,
+		}, options.splats)
+	end
+
+	local look: Look = "Empty"
+	local hovered = false
+	local size = Vector2.zero
 
 	local function paint()
-		local filled = item ~= nil
-		Widgets.setFill(frame, if filled then C.FilledFill else C.EmptyFill)
-		frame.BackgroundTransparency = if filled then 0 else C.EmptyFillTransparency
-		border.ImageColor3 = if active
-			then C.ActiveBorder
-			elseif hovered then ShopUi.Colors.BorderHover
-			elseif filled then C.FilledBorder
-			else C.EmptyBorder
-		border.ImageTransparency = if filled or active or hovered then 0 else C.EmptyBorderTransparency
-		caption.TextColor3 = if filled then C.FilledLabel else C.EmptyLabel
-		plus.Visible = not filled
-		tape.Visible = filled
-		description.Visible = filled
-		icon.set(item)
-		name.Text = if item then item.Name else ""
-		description.Text = if item then item.Description else ""
+		local colors = C.Looks[look] or C.Looks.Empty
+		local border = colors.Border
+		if hovered then
+			border = border:Lerp(WHITE, C.HoverBrighten)
+		end
+		outline.ImageColor3 = border
+		letter.TextColor3 = colors.Text
+		plus.TextColor3 = colors.Text
+		if not ring then
+			Widgets.setFill(frame, if look == "Selected" then C.SelectedFill else C.BoxFill)
+		end
 	end
 	frame.MouseEnter:Connect(function()
 		hovered = true
@@ -92,7 +150,27 @@ function Slot.new(parent: Instance, label: string, onClick: () -> ()): Slot
 		hovered = false
 		paint()
 	end)
-	paint()
+
+	local function set(item: Config.Item?, newLook: Look)
+		look = newLook
+		local hasPicture = item ~= nil and item.Icon ~= ""
+		plus.Visible = item == nil
+		letter.Visible = item ~= nil and not hasPicture
+		picture.Visible = hasPicture
+		picture.Image = if item then item.Icon else ""
+		letter.Text = if item then string.upper(string.sub(item.Name, 1, 1)) else ""
+		if caption then
+			caption.Text = if item then item.Name else ""
+		end
+		paint()
+	end
+	set(nil, "Empty")
+
+	local dropping: Tween? = nil
+	local function scale(): UIScale?
+		local found = frame:FindFirstChild(PRESS)
+		return if found and found:IsA("UIScale") then found else nil
+	end
 
 	return {
 		frame = frame,
@@ -104,28 +182,51 @@ function Slot.new(parent: Instance, label: string, onClick: () -> ()): Slot
 			-- Anchored in its middle, for the press and the stamp.
 			frame.Position = UDim2.fromOffset(r.x + r.w / 2, r.y + r.h / 2)
 			frame.Size = UDim2.fromOffset(r.w, r.h)
-			local parts = Layout.slot(r.w, r.h)
-			put(icon.frame, parts.icon)
-			put(plus, parts.icon)
-			put(caption, parts.label)
-			put(tape, parts.name)
-			put(description, parts.description)
+			size = Vector2.new(r.w, r.h)
+			if splat then
+				splat.Position = frame.Position
+			end
 		end,
-		set = function(new)
-			item = new
-			paint()
-		end,
-		setActive = function(isActive)
-			active = isActive
-			paint()
-		end,
+		set = set,
 		drop = function(delay)
 			frame.Visible = true
 			dropping = Motion.slideIn(frame, Vector2.new(0, -M.SlotDrop), M.SlotDropTime, M.SlotDropStyle, delay)
+			Motion.fadeIn(frame, M.SlotDropTime, delay)
+		end,
+		pop = function(delay)
+			frame.Visible = true
+			local grow = scale()
+			if grow then
+				grow.Scale = M.TilePopFrom
+				Motion.tween(grow, M.TilePopTime, M.TilePopStyle, Enum.EasingDirection.Out, { Scale = 1 }, delay)
+			end
+			Motion.fadeIn(frame, M.TileFadeTime, delay)
 		end,
 		stamp = function()
 			Motion.punch(frame, M.StampScale, M.StampTime)
 			Motion.shake(frame, M.StampShake, M.StampShakeTime, M.StampShakeSteps)
+			local ink = splat
+			if not ink then
+				return
+			end
+			-- Grows out from behind the slot, holds a moment and fades.
+			local side = math.max(size.X, size.Y) * M.SplatSize
+			ink.Visible = true
+			ink.Rotation = random:NextNumber(0, 360)
+			ink.Size = UDim2.fromOffset(side * M.SplatFrom, side * M.SplatFrom)
+			ink.ImageTransparency = 1 - M.SplatOpacity
+			Motion.tween(ink, M.SplatGrowTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+				Size = UDim2.fromOffset(side, side),
+			})
+			Motion.tween(ink, M.SplatFadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In, {
+				ImageTransparency = 1,
+			}, M.SplatGrowTime + M.SplatHold)
+		end,
+		destroy = function()
+			frame:Destroy()
+			if splat then
+				splat:Destroy()
+			end
 		end,
 	}
 end

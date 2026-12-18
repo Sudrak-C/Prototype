@@ -1,11 +1,16 @@
 --!strict
--- The open armory, covering the whole screen with no outer frame: the shop's
--- dark backdrop in a warm tint, ARMORY and the money on top, the player's own
--- avatar under a workbench lamp in the middle (Scene), and around it like a
--- character sheet: weapon slots down the left, gear slots and the LOADOUT panel
--- down the right, consumables along the bottom. Where everything goes comes
--- from Layout, worked out again whenever the screen changes size.
--- Made when the armory opens and destroyed when it closes.
+-- The open armory, on the whole screen with no panels: the foggy scene behind
+-- (Scene), ARMORY and the money on top, and on the left ink smear the loadout's
+-- top row (ARMOUR, three PERK rings), the grid of one category and the ITEMS
+-- slots; WEAPONS down the right on its own smear; the player's avatar in the
+-- fog in the middle; < RETURN at the bottom left.
+--   Clicking a slot picks it to fill and shows its category in the grid; a
+--   filled slot clicked again offers REMOVE.
+--   Clicking a tile buys it, or if it's owned puts it in the picked slot (or
+--   the first free one of its type).
+--   Hovering a tile shows its note (Note).
+-- Where everything goes comes from Layout, worked out again whenever the
+-- screen changes size. Made when the armory opens and destroyed when it closes.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -15,25 +20,22 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
 local ShopUi = require(Shared:WaitForChild("ShopUiConfig"))
-local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
-local Backdrop = require(script.Parent.Parent.Shop.Backdrop)
 local Motion = require(script.Parent.Parent.Shop.Motion)
 local Preview = require(script.Parent.Parent.Shop.Preview)
 local ShopStore = require(script.Parent.Parent.Shop.Store)
 local Sounds = require(script.Parent.Parent.Shop.Sounds)
-local Tint = require(script.Parent.Parent.Shop.Tint)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
-local Drawer = require(script.Parent.Drawer)
+local Grid = require(script.Parent.Grid)
 local Layout = require(script.Parent.Layout)
-local Loadout = require(script.Parent.Loadout)
+local Note = require(script.Parent.Note)
 local Scene = require(script.Parent.Scene)
 local Slot = require(script.Parent.Slot)
 local Store = require(script.Parent.Store)
 
+local C = Ui.Colors
 local L = Ui.Layout
 local M = Ui.Motion
-local SC = ShopUi.Colors
 
 export type Window = { destroy: () -> () }
 
@@ -43,32 +45,53 @@ local Window = {}
 local BACKGROUND_ORDER = 52
 local WINDOW_ORDER = 53
 
+-- The order the slots drop in.
+local DROP_ORDER: { Config.SlotType } = { "Armour", "Perk", "Consumable", "Weapon" }
+local GRID_TYPES: { [string]: boolean } = { Armour = true, Perk = true, Consumable = true }
+
 local function put(object: GuiObject, r: Layout.Rect)
 	object.Position, object.Size = Layout.udim(r)
 end
 
--- "WEAPON 1" when there's more than one slot of a type, "ARMOUR" otherwise.
-local function slotLabels(): { [string]: string }
-	local counts: { [string]: number } = {}
-	for _, slot in Config.Slots do
-		counts[slot.Type] = (counts[slot.Type] or 0) + 1
+local function hex(color: Color3): string
+	return string.format(
+		"#%02X%02X%02X",
+		math.round(color.R * 255),
+		math.round(color.G * 255),
+		math.round(color.B * 255)
+	)
+end
+
+-- A box with a label that brightens under the mouse: < RETURN and REMOVE.
+local function textButton(
+	parent: Instance,
+	text: string,
+	size: number,
+	border: boolean,
+	onClick: () -> ()
+): (TextButton, TextLabel)
+	local frame = Widgets.clickable(parent, UDim2.new(), UDim2.new(), C.BoxFill, onClick)
+	frame.BackgroundTransparency = if border then 0 else 1
+	local label = Widgets.text(frame, text, size, C.Return)
+	if border then
+		Widgets.textureFrom(frame, Ui.Textures.Box, "Border", C.Looks.Filled.Border, Widgets.Z.Border)
+	else
+		label.TextXAlignment = Enum.TextXAlignment.Left
 	end
-	local seen: { [string]: number } = {}
-	local labels = {}
-	for _, slot in Config.Slots do
-		seen[slot.Type] = (seen[slot.Type] or 0) + 1
-		local name = (Ui.Text.Types :: any)[slot.Type] or string.upper(slot.Type)
-		labels[slot.Id] = if counts[slot.Type] > 1 then `{name} {seen[slot.Type]}` else name
-	end
-	return labels
+	frame.MouseEnter:Connect(function()
+		label.TextColor3 = C.ReturnHover
+	end)
+	frame.MouseLeave:Connect(function()
+		label.TextColor3 = C.Return
+	end)
+	return frame, label
 end
 
 function Window.new(onClose: () -> ()): Window
-	local tint = Tint.new(Ui.Tint)
-	local background = Backdrop.new("ArmoryBackground", BACKGROUND_ORDER, tint)
+	local scene = Scene.new("ArmoryBackground", BACKGROUND_ORDER)
 	local alive = true
 
-	-- Everything in front of the backdrop, laid out at 1/scale of the screen.
+	-- Everything in front of the scene, laid out at 1/scale of the screen.
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Armory"
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
@@ -82,28 +105,49 @@ function Window.new(onClose: () -> ()): Window
 	body.ZIndex = 2
 	local topBar = Rough.holder(canvas, UDim2.fromScale(1, 1))
 	topBar.ZIndex = 3
+	local canvasSize = Vector2.new(1, 1) -- layout pixels; fit() sets it
 
-	-- Top bar: ARMORY, the money and X.
-	local title = Widgets.text(topBar, Ui.Text.Title, Widgets.textSize(L.TitleTextSize))
-	title.Size = UDim2.new(0, L.TitleWidth, 1, 0)
+	-- Top bar: ARMORY and the money.
+	local title = Widgets.text(topBar, Ui.Text.Title, L.TitleTextSize, C.Title)
+	title.Size = UDim2.fromScale(0.5, 1)
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	local close = Widgets.button(
-		topBar,
-		UDim2.new(1, -L.CloseSize, 0, 0),
-		UDim2.fromOffset(L.CloseSize, L.CloseSize),
-		Widgets.textSize(L.CloseTextSize),
-		{ text = Ui.Text.Close, fill = SC.ButtonQuiet, color = UiConfig.Colors.Text, enabled = true },
-		onClose
-	)
-	close.frame.Name = "Close"
-	local money = Widgets.text(topBar, "", L.MoneyTextSize)
-	money.Position = UDim2.new(1, -L.CloseSize - L.MoneyGap - L.MoneyWidth, 0, 0)
-	money.Size = UDim2.fromOffset(L.MoneyWidth, L.CloseSize)
+	local money = Widgets.text(topBar, "", L.MoneyTextSize, C.Title)
+	money.AnchorPoint = Vector2.new(1, 0)
+	money.Position = UDim2.fromScale(1, 0)
+	money.Size = UDim2.new(0, L.MoneyWidth, 1, 0)
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
-	-- Why something failed: across the top of the avatar's area.
-	local message = Widgets.text(body, "", L.MessageTextSize, SC.Warning)
-	message.ZIndex = 7
+	-- The avatar in the fog, under its light.
+	local stage = Rough.holder(body, UDim2.new())
+	stage.ZIndex = 1
+	Scene.light(stage)
+	local preview = Preview.new(stage, L.AvatarWidthShare, Ui.Preview :: any)
+
+	-- Headings, lines and the grid's title.
+	local headings: { [string]: TextLabel } = {}
+	for slotType, text in Ui.Text.Headings :: { [string]: string } do
+		local label = Widgets.text(body, text, L.HeadingTextSize, C.Heading)
+		label.TextXAlignment = if slotType == "Weapon" then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+		headings[slotType] = label
+	end
+	local dividers: { Frame } = {}
+	for _ = 1, 2 do
+		table.insert(
+			dividers,
+			Rough.new("Frame", {
+				BackgroundColor3 = C.Divider,
+				BorderSizePixel = 0,
+				ZIndex = Widgets.Z.Content,
+			}, body)
+		)
+	end
+	local gridTitle = Widgets.text(body, "", L.GridTitleTextSize, C.GridHeading)
+	gridTitle.TextXAlignment = Enum.TextXAlignment.Left
+	gridTitle.RichText = true
+
+	-- Why something didn't work: under the avatar.
+	local message = Widgets.text(body, "", L.MessageTextSize, C.Message)
+	message.ZIndex = 5
 	local messageId = 0
 	local function say(problem: string)
 		Sounds.play("Error")
@@ -117,126 +161,157 @@ function Window.new(onClose: () -> ()): Window
 		end)
 	end
 
-	-- The avatar under the lamp. Its area moves out of an open drawer's way.
-	local stage = Rough.holder(body, UDim2.new())
-	stage.ZIndex = 1
-	local preview = Preview.new(stage, L.AvatarWidthShare, Ui.Preview :: any)
-	local scene = Scene.new(stage, preview)
+	local back = textButton(body, Ui.Text.Return, L.ReturnTextSize, false, onClose)
+	back.Name = "Return"
 
-	-- Section headings, in the accent.
-	local titles: { [Layout.Side]: TextLabel } = {}
-	local alignments: { [Layout.Side]: Enum.TextXAlignment } =
-		{ Left = Enum.TextXAlignment.Left, Right = Enum.TextXAlignment.Left, Bottom = Enum.TextXAlignment.Center }
-	for side, text in Ui.Text.Sections :: { [string]: string } do
-		local label = Widgets.text(body, text, L.SectionTitleTextSize, Ui.Accent)
-		label.TextXAlignment = alignments[side :: Layout.Side]
-		label.Visible = false -- until the slots drop in
-		titles[side :: Layout.Side] = label
-	end
+	local note = Note.new(canvas, function()
+		return scale.Scale
+	end, function()
+		return canvasSize
+	end)
 
-	local loadout = Loadout.new(body, tint)
-	loadout.frame.Visible = false
+	-- State: the grid's category, the slot being filled, the slot offering REMOVE.
+	local category: Config.SlotType = "Perk"
+	local selected: string? = nil
+	local removing: string? = nil
+	local hovered: Config.Item? = nil -- the tile whose note is up
+	local current: Layout.Body? = nil
 
-	-- Clicks outside the drawer close it.
-	local dismiss = Rough.new("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		AutoButtonColor = false,
-		Text = "",
-		Selectable = false,
-		Visible = false,
-		ZIndex = 8,
-	}, body)
-
-	local labels = slotLabels()
+	local slotsById: { [string]: Config.Slot } = {}
 	local slots: { [string]: Slot.Slot } = {}
-	local order: { Slot.Slot } = {} -- as they drop in
-	local drawer: Drawer.Drawer? = nil
-	local drawerSide: Layout.Side? = nil
-	local current: Layout.Body? = nil -- the layout in use
-	local stageTween: Tween? = nil
-	local openDrawer: (slot: Config.Slot) -> ()
+	local onSlot: (slot: Config.Slot) -> ()
+	local remove: () -> ()
 
-	-- The avatar's area: all of the middle, or what an open drawer leaves.
-	local function placeStage(animate: boolean)
+	local removeButton = textButton(body, Ui.Text.Remove, L.RemoveTextSize, true, function()
+		remove()
+	end)
+	removeButton.Name = "Remove"
+	removeButton.ZIndex = 6
+	removeButton.Visible = false
+
+	-- Under its slot, kept on the canvas.
+	local function placeRemove()
 		local layout = current
-		if not layout then
+		local id = removing
+		if not (layout and id) then
 			return
 		end
-		local r = if drawerSide then layout.stageWith[drawerSide] else layout.stage
-		local position, size = Layout.udim(r)
-		if stageTween then
-			stageTween:Cancel()
-			stageTween = nil
-		end
-		if animate then
-			stageTween =
-				Motion.tween(stage, M.ShiftTime, M.ShiftStyle, Enum.EasingDirection.Out, { Position = position, Size = size })
-		else
-			stage.Position, stage.Size = position, size
-		end
+		local r = layout.slots[id]
+		local size = L.RemoveSize
+		removeButton.Position = UDim2.fromOffset(r.x + r.w / 2, r.y + r.h + L.RemoveGap + size.Y / 2)
+		removeButton.Size = UDim2.fromOffset(size.X, size.Y)
+	end
+	local function hideRemove()
+		removing = nil
+		removeButton.Visible = false
 	end
 
-	local function closeDrawer()
-		local old = drawer
-		if not old then
-			return
+	-- The weapons' note: they aren't ready.
+	local comingSoonId = 0
+	local function comingSoon(frame: GuiObject, stay: boolean)
+		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "")
+		hovered = nil
+		if stay then
+			comingSoonId += 1
+			local id = comingSoonId
+			task.delay(Ui.Note.ComingSoonTime, function()
+				if alive and comingSoonId == id and note.anchor() == frame then
+					note.hide()
+				end
+			end)
 		end
-		drawer = nil
-		drawerSide = nil
-		dismiss.Visible = false
-		old.close()
-		slots[old.slotId].setActive(false)
-		placeStage(true)
 	end
-	dismiss.Activated:Connect(closeDrawer)
 
 	for _, slot in Config.Slots do
-		local widget = Slot.new(body, labels[slot.Id], function()
-			Sounds.play("Click")
-			openDrawer(slot)
+		slotsById[slot.Id] = slot
+		local widget = Slot.new(body, {
+			shape = if Layout.isRing(slot.Type) then "Ring" else "Box",
+			caption = slot.Type == "Consumable",
+			plusSize = if slot.Type == "Weapon" then L.WeaponPlusTextSize else L.SlotPlusTextSize,
+			splats = body,
+		}, function()
+			onSlot(slot)
 		end)
+		widget.frame.Name = slot.Id
 		widget.frame.Visible = false -- until it drops in
 		slots[slot.Id] = widget
-		table.insert(order, widget)
+		if slot.Type == "Weapon" then
+			local frame = widget.frame
+			frame.MouseEnter:Connect(function()
+				comingSoon(frame, false)
+			end)
+			frame.MouseLeave:Connect(function()
+				if note.anchor() == frame then
+					note.hide()
+				end
+			end)
+		end
 	end
 
-	-- Everything into place for the screen's size.
-	local function fit()
-		local space = gui.AbsoluteSize
-		if space.X <= 0 or space.Y <= 0 then
-			return
+	-- The note over a tile: its name, description and what clicking it does.
+	local function showNote(item: Config.Item, frame: GuiObject)
+		hovered = item
+		local status
+		if Store.slotOf(item) then
+			status = Ui.Text.Equipped
+		elseif Store.owns(item) then
+			status = Ui.Text.Owned
+		elseif Store.canAfford(item) then
+			status = string.format(Ui.Text.Price, Widgets.money(item.Price))
+		else
+			status = string.format(Ui.Text.CantAfford, Widgets.money(item.Price))
 		end
-		local inset = GuiService.TopbarInset
-		local frame = Layout.canvas(space, inset.Min.X, inset.Max.Y)
-		scale.Scale = frame.scale
-		canvas.Size = UDim2.fromOffset(frame.size.X, frame.size.Y)
-		put(topBar, frame.topBar)
-		put(body, frame.body)
+		note.show(frame, item.Name, item.Description, status)
+	end
+	local function hideNote(item: Config.Item)
+		if hovered == item then
+			hovered = nil
+			note.hide()
+		end
+	end
 
-		local layout = Layout.body(Vector2.new(frame.body.w, frame.body.h))
-		current = layout
-		for side, label in titles do
-			put(label, layout.titles[side])
-		end
+	local function paintSlots()
 		for id, widget in slots do
-			widget.place(layout.slots[id])
+			local item = Store.equipped(id)
+			local look: Slot.Look = if selected == id then "Selected" elseif item then "Filled" else "Empty"
+			widget.set(item, look)
 		end
-		loadout.place(layout.loadout)
-		put(message, layout.message)
-		placeStage(false)
-		if drawer and drawerSide then
-			drawer.place(layout.drawers[drawerSide])
-		end
-		Widgets.setScale(gui, frame.scale)
 	end
-	fit()
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
-	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
 
-	-- Puts `item` in the slot (nil empties it).
-	local function pick(slot: Config.Slot, item: Config.Item?)
-		local ok, problem = Store.equip(slot.Id, item)
+	local function setGridTitle()
+		gridTitle.Text = string.format(
+			'%s  <font size="%d" color="%s">%s</font>',
+			(Ui.Text.GridTitles :: any)[category] or string.upper(category),
+			L.GridHintTextSize,
+			hex(C.GridHint),
+			Ui.Text.GridHint
+		)
+	end
+
+	-- Where an owned item goes: the picked slot if it's of the item's type,
+	-- else the first empty one, else the only one. nil when the player must pick.
+	local function targetFor(item: Config.Item): string?
+		local picked = selected
+		if picked and slotsById[picked].Type == item.Type then
+			return picked
+		end
+		local first, count = nil, 0
+		for _, slot in Config.Slots do
+			if slot.Type == item.Type then
+				count += 1
+				first = first or slot.Id
+				if not Store.equipped(slot.Id) then
+					return slot.Id
+				end
+			end
+		end
+		return if count == 1 then first else nil
+	end
+
+	local grid: Grid.Grid
+
+	local function equip(slotId: string, item: Config.Item)
+		local ok, problem = Store.equip(slotId, item)
 		if not alive then
 			return
 		end
@@ -246,15 +321,11 @@ function Window.new(onClose: () -> ()): Window
 			end
 			return
 		end
-		closeDrawer()
-		if item then
-			Sounds.play("Equip")
-			slots[slot.Id].stamp()
-			scene.flicker(true)
-			preview.turn(M.TurnDegrees, M.TurnTime)
-		else
-			Sounds.play("Click")
-		end
+		Sounds.play("Equip")
+		selected = nil
+		paintSlots()
+		slots[slotId].stamp()
+		preview.turn(M.TurnDegrees, M.TurnTime)
 	end
 
 	local function buy(item: Config.Item)
@@ -273,68 +344,170 @@ function Window.new(onClose: () -> ()): Window
 		end
 	end
 
-	openDrawer = function(slot)
-		local same = drawer and drawer.slotId == slot.Id
-		closeDrawer()
-		local layout = current
-		if same or not layout then
+	local function onTile(item: Config.Item)
+		Sounds.play("Click")
+		hideRemove()
+		if item.ComingSoon then
+			say("ComingSoon")
 			return
 		end
-		local side = Layout.SIDES[slot.Type]
-		slots[slot.Id].setActive(true)
-		dismiss.Visible = true
-		drawerSide = side
-		drawer = Drawer.new(body, slot, side, layout.drawers[side], labels, tint, {
-			pick = function(item)
-				pick(slot, item)
-			end,
-			buy = buy,
-			say = say,
-			close = closeDrawer,
-		})
-		placeStage(true)
+		if not Store.owns(item) then
+			buy(item)
+			return
+		end
+		local target = targetFor(item)
+		if not target then
+			say("PickSlot")
+			return
+		end
+		if Store.equipped(target) == item then
+			return -- already there
+		end
+		if Config.Types[item.Type].Unique and Store.slotOf(item, target) then
+			say("AlreadyEquipped")
+			return
+		end
+		equip(target, item)
 	end
+
+	grid = Grid.new(body, { click = onTile, hover = showNote, leave = hideNote })
+
+	local function showCategory(slotType: Config.SlotType, animate: boolean, delay: number?)
+		category = slotType
+		setGridTitle()
+		note.hide()
+		hovered = nil
+		grid.show(slotType, animate, delay)
+	end
+
+	onSlot = function(slot)
+		Sounds.play("Click")
+		if slot.Type == "Weapon" then
+			comingSoon(slots[slot.Id].frame, true)
+			return
+		end
+		local wasSelected = selected == slot.Id
+		local wasRemoving = removing == slot.Id
+		hideRemove()
+		if wasSelected then
+			if Store.equipped(slot.Id) and not wasRemoving then
+				removing = slot.Id
+				removeButton.Visible = true
+				placeRemove()
+			elseif not Store.equipped(slot.Id) then
+				selected = nil -- an empty slot clicked twice: never mind
+			end
+		else
+			selected = slot.Id
+		end
+		if GRID_TYPES[slot.Type] and slot.Type ~= category then
+			showCategory(slot.Type, true)
+		end
+		paintSlots()
+	end
+
+	remove = function()
+		local id = removing
+		hideRemove()
+		if not id then
+			return
+		end
+		Sounds.play("Click")
+		local ok, problem = Store.equip(id, nil)
+		if alive and not ok and problem then
+			say(problem)
+		end
+	end
+
+	-- Everything into place for the screen's size.
+	local function fit()
+		local space = gui.AbsoluteSize
+		if space.X <= 0 or space.Y <= 0 then
+			return
+		end
+		local inset = GuiService.TopbarInset
+		local frame = Layout.canvas(space, inset.Min.X, inset.Max.Y)
+		scale.Scale = frame.scale
+		canvasSize = frame.size
+		canvas.Size = UDim2.fromOffset(frame.size.X, frame.size.Y)
+		put(topBar, frame.topBar)
+		put(body, frame.body)
+
+		local layout = Layout.body(Vector2.new(frame.body.w, frame.body.h))
+		current = layout
+		for slotType, label in headings do
+			local r = layout.headings[slotType]
+			label.Visible = r ~= nil
+			if r then
+				put(label, r)
+			end
+		end
+		for i, line in dividers do
+			local r = layout.dividers[i]
+			line.Visible = r ~= nil
+			if r then
+				put(line, r)
+			end
+		end
+		put(gridTitle, layout.gridTitle)
+		put(stage, layout.stage)
+		put(message, layout.message)
+		local r = layout.back
+		back.Position = UDim2.fromOffset(r.x + r.w / 2, r.y + r.h / 2)
+		back.Size = UDim2.fromOffset(r.w, r.h)
+		for id, widget in slots do
+			widget.place(layout.slots[id])
+		end
+		grid.place(layout.grid, layout.scrollbar)
+		placeRemove()
+		note.hide()
+		hovered = nil
+		Widgets.setScale(gui, frame.scale)
+	end
+	fit()
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
+	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
 
 	local function refresh()
 		money.Text = Widgets.money(ShopStore.get().Money)
-		local equipped: { [string]: Config.Item } = {}
-		for id, widget in slots do
-			local item = Store.equipped(id)
-			widget.set(item)
-			if item then
-				equipped[id] = item
-			end
+		paintSlots()
+		grid.refresh()
+		local item, anchor = hovered, note.anchor()
+		if item and anchor then
+			showNote(item, anchor)
 		end
-		loadout.show(equipped, true)
-		if drawer then
-			drawer.refresh()
+		if removing and not Store.equipped(removing) then
+			hideRemove()
 		end
 	end
 	local stopListening = Store.onChange(refresh)
+	setGridTitle()
 	refresh()
 
-	-- Opening: the backdrop fades in and the top bar comes down; the avatar
-	-- fades in, then the slots drop in one by one like gear laid on a table.
-	background.fadeIn(ShopUi.Motion.BackgroundFadeTime)
-	Motion.slideIn(topBar, Vector2.new(0, -M.TitleDrop), M.TitleDropTime, Enum.EasingStyle.Quart)
-
-	local dropped = false
-	local function dropSlots()
-		if dropped or not alive then
-			return
-		end
-		dropped = true
-		for _, label in titles do
-			label.Visible = true
-			Motion.fadeIn(label, M.SlotDropTime)
-		end
-		for i, widget in order do
-			widget.drop((i - 1) * M.SlotStagger)
-		end
-		-- The LOADOUT panel last, in place under the gear.
-		loadout.frame.Visible = true
-		Motion.fadeIn(loadout.frame, M.SlotDropTime, #order * M.SlotStagger)
+	-- Opening: the scene fades in and the smears are painted in from their
+	-- edges; the titles and lines fade in, the slots drop in one by one, the
+	-- grid's tiles pop up, and the avatar fades in once it's here.
+	scene.open()
+	Motion.fadeIn(topBar, M.UiFadeTime)
+	for _, label in headings do
+		Motion.fadeIn(label, M.UiFadeTime, M.UiDelay)
 	end
+	for _, line in dividers do
+		Motion.fadeIn(line, M.UiFadeTime, M.UiDelay)
+	end
+	Motion.fadeIn(gridTitle, M.UiFadeTime, M.UiDelay)
+	Motion.fadeIn(back, M.UiFadeTime, M.UiDelay)
+	local i = 0
+	for _, slotType in DROP_ORDER do
+		for _, slot in Config.Slots do
+			if slot.Type == slotType then
+				slots[slot.Id].drop(M.SlotsDelay + i * M.SlotStagger)
+				i += 1
+			end
+		end
+	end
+	showCategory(category, true, M.GridDelay)
+
 	task.spawn(function()
 		local avatar = Store.avatar()
 		if not alive then
@@ -344,22 +517,21 @@ function Window.new(onClose: () -> ()): Window
 			idle = Ui.AvatarIdle,
 			yaw = Ui.AvatarYaw,
 			locked = false,
-			accent = Ui.Accent,
+			accent = C.Looks.Filled.Border, -- the platform's ring, hidden here
 			name = "the avatar",
 		})
-		task.delay(M.SlotsAfterAvatar, dropSlots)
 	end)
-	task.delay(M.SlotsWaitForAvatar, dropSlots) -- the avatar is taking too long
 
 	return {
 		destroy = function()
 			alive = false
 			stopListening()
 			topbarChanged:Disconnect()
-			scene.destroy()
+			grid.destroy()
+			note.destroy()
 			preview.destroy()
 			gui:Destroy()
-			background.destroy()
+			scene.destroy()
 		end,
 	}
 end

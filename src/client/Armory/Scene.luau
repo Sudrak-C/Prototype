@@ -1,160 +1,236 @@
 --!strict
--- What's behind the avatar, as if it stood under a workbench lamp: a faint warm
--- pool of light on and around the plate, and slow smoke drifting behind it.
--- Both are the smoke texture, tinted, at low opacity, with edges that fade out
--- (no glow). The lamp flickers now and then: the pool and the light on the
--- avatar dip in quick steps. Settings in ArmoryUiConfig.Scene.
+-- The dark, foggy place the armory is in, on the whole screen behind its UI:
+-- a near-black base, smoke drifting slowly in layers, a heavy vignette, and
+-- the two black ink smears the UI sits on (from the left edge, and mirrored
+-- from the right edge behind the weapons). Keeps clicks from reaching the game.
+-- light() adds what's around the avatar: a faint cold cone of light from
+-- above, a dark patch under its feet and low fog in front of them.
+-- No glow anywhere: flat colours faded with gradients. Settings in
+-- ArmoryUiConfig.Scene.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Ui = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ArmoryUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
-local Preview = require(script.Parent.Parent.Shop.Preview)
+local Motion = require(script.Parent.Parent.Shop.Motion)
 
 local S = Ui.Scene
-local SMOKE = "rbxassetid://79267713786011"
+local M = Ui.Motion
 
 export type Scene = {
-	flicker: (strong: boolean) -> (), -- right now; strong for an equip
+	open: () -> (), -- fades it in and wipes the smears in from their edges
 	destroy: () -> (),
 }
 
-type Step = { ends: number, level: number } -- seconds after the flicker started
-
 local Scene = {}
+
+local BLACK = Color3.new(0, 0, 0)
+local WHITE = Color3.new(1, 1, 1)
 
 local random = Random.new()
 
--- Transparent at both ends, `edge` of the way in from each.
-local function fadeAtEnds(edge: number): NumberSequence
+-- Transparent at both ends, `edge` of the way in from each, `opacity` between.
+local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	local e = math.clamp(edge, 0.01, 0.49)
+	local solid = 1 - opacity
 	return NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(e, 0),
-		NumberSequenceKeypoint.new(1 - e, 0),
+		NumberSequenceKeypoint.new(e, solid),
+		NumberSequenceKeypoint.new(1 - e, solid),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 end
 
--- A box whose contents fade out towards all four sides: two canvas groups, one
--- fading across and one down. Returns the outer one and where to put things.
-local function softBox(parent: Instance, edge: number, z: number): (CanvasGroup, CanvasGroup)
-	local outer = Rough.new("CanvasGroup", { BackgroundTransparency = 1, ZIndex = z }, parent)
-	Rough.new("UIGradient", { Transparency = fadeAtEnds(edge) }, outer)
-	local inner = Rough.new("CanvasGroup", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, outer)
-	Rough.new("UIGradient", { Rotation = 90, Transparency = fadeAtEnds(edge) }, inner)
-	return outer, inner
-end
-
--- A few dips: { until, brightness } steps, then back to 1.
-local function pattern(strong: boolean): { Step }
-	local f = S.Flicker
-	local dips = if strong then S.EquipFlicker.Dips else random:NextInteger(f.DipsMin, f.DipsMax)
-	local low = if strong then S.EquipFlicker.DepthMin else f.DepthMin
-	local high = if strong then S.EquipFlicker.DepthMax else f.DepthMax
-	local steps: { Step } = {}
-	local t = 0
-	for i = 1, dips do
-		t += random:NextNumber(f.DipTimeMin, f.DipTimeMax)
-		table.insert(steps, { ends = t, level = random:NextNumber(low, high) })
-		if i < dips then
-			t += random:NextNumber(f.GapMin, f.GapMax)
-			table.insert(steps, { ends = t, level = 1 })
-		end
-	end
-	return steps
-end
-
--- Behind the preview in `stage` (the preview is at ZIndex 1).
-function Scene.new(stage: GuiObject, preview: Preview.Preview): Scene
-	-- Smoke, drifting behind everything.
-	local smokeBox, smokeInner = softBox(stage, S.SmokeEdge, -1)
-	smokeBox.Size = UDim2.fromScale(1, 1)
-	local smoke = Rough.new("ImageLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(S.SmokeSize, S.SmokeSize),
+-- A smear in from one edge of the screen. Its gradient hides it until open()
+-- slides the gradient across (Offset), so it seems painted in from the edge.
+-- The right one is turned round, so its solid side is on the right; the
+-- gradient turns with it.
+local function smear(parent: Instance, width: number, right: boolean): UIGradient
+	local image = Rough.new("ImageLabel", {
+		Name = if right then "RightSmear" else "LeftSmear",
+		AnchorPoint = Vector2.new(if right then 1 else 0, 0.5),
+		Position = UDim2.fromScale(if right then 1 else 0, 0.5),
+		Size = UDim2.fromScale(width, S.SmearHeight),
+		Rotation = if right then 180 else 0,
 		BackgroundTransparency = 1,
-		Image = SMOKE,
-		ImageColor3 = S.SmokeColor,
-		ImageTransparency = 1 - S.SmokeOpacity,
-		Rotation = random:NextNumber(0, 360),
-	}, smokeInner)
-	Rough.new("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Width }, smoke)
+		Image = Ui.Textures.Smear,
+		ImageColor3 = S.SmearColor,
+		ImageTransparency = S.SmearTransparency,
+		ScaleType = Enum.ScaleType.Stretch,
+		ZIndex = 3,
+	}, parent)
+	-- Shown left of 0.5 (+ Offset), hidden right of 0.55.
+	return Rough.new("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.55, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Offset = Vector2.new(0.5, 0), -- all shown
+	}, image)
+end
 
-	-- The pool of lamp light around the plate.
-	local poolBox, poolInner = softBox(stage, S.PoolEdge, 0)
-	poolBox.AnchorPoint = Vector2.new(0.5, 0.5)
-	poolBox.Position = UDim2.fromScale(0.5, S.PoolCentreY)
-	poolBox.Size = UDim2.fromScale(S.PoolWidth, S.PoolHeight)
-	local pool = Rough.new("ImageLabel", {
+function Scene.new(name: string, order: number): Scene
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = order
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+	local back = Rough.new("TextButton", {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Image = SMOKE,
-		ImageColor3 = S.PoolColor,
-		ImageTransparency = 1 - S.PoolOpacity,
-		ScaleType = Enum.ScaleType.Crop,
-	}, poolInner)
+		BackgroundColor3 = WHITE, -- the gradient's colours
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		Selectable = false,
+		Modal = true, -- frees the mouse in first person
+	}, gui)
+	Rough.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(S.TopColor, S.BottomColor) }, back)
 
-	local start = os.clock()
-	local turn = smoke.Rotation
-	local steps: { Step }? = nil
-	local flickerFrom = 0
-	local nextFlicker = start + random:NextNumber(S.Flicker.EveryMin, S.Flicker.EveryMax)
-	local lastLevel = -1
-
-	local function flicker(strong: boolean)
-		steps = pattern(strong)
-		flickerFrom = os.clock()
+	-- Fog: big smoke layers, each wandering slowly back and forth.
+	local drifts: { Tween } = {}
+	for _ = 1, math.max(S.FogLayers, 0) do
+		local start = Vector2.new(random:NextNumber(0.3, 0.7), random:NextNumber(0.3, 0.7))
+		local turn = random:NextNumber(0, 360)
+		local fog = Rough.new("ImageLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(start.X, start.Y),
+			Size = UDim2.fromScale(S.FogSize, S.FogSize),
+			Rotation = turn,
+			BackgroundTransparency = 1,
+			Image = Ui.Textures.Smoke,
+			ImageColor3 = S.FogColor,
+			ImageTransparency = 1 - random:NextNumber(S.FogOpacityMin, S.FogOpacityMax),
+			ZIndex = 1,
+		}, back)
+		Rough.new("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Width }, fog)
+		local away = start + Vector2.new(random:NextNumber(-1, 1), random:NextNumber(-1, 1)).Unit * S.FogDrift
+		local seconds = S.FogDriftTime * random:NextNumber(0.8, 1.2)
+		local info = TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		local drift = TweenService:Create(fog, info, {
+			Position = UDim2.fromScale(away.X, away.Y),
+			Rotation = turn + random:NextNumber(-S.FogTurn, S.FogTurn),
+		})
+		drift:Play()
+		table.insert(drifts, drift)
 	end
 
-	local connection = RunService.RenderStepped:Connect(function()
-		local now = os.clock()
-		local t = now - start
+	-- Dark edges, over the fog: every layer darkens both pairs of sides once more.
+	local edges = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(math.clamp(S.VignetteSize, 0.01, 0.49), 1),
+		NumberSequenceKeypoint.new(1 - math.clamp(S.VignetteSize, 0.01, 0.49), 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	for _ = 1, math.max(S.VignetteLayers, 1) do
+		for _, rotation in { 0, 90 } do
+			local layer = Rough.new("Frame", {
+				Size = UDim2.fromScale(1, 1),
+				BackgroundColor3 = BLACK,
+				BackgroundTransparency = 1 - S.VignetteOpacity,
+				BorderSizePixel = 0,
+				ZIndex = 2,
+			}, back)
+			Rough.new("UIGradient", { Rotation = rotation, Transparency = edges }, layer)
+		end
+	end
 
-		-- The smoke wanders in a slow loop and turns.
-		local phase = t / math.max(S.SmokeDriftTime, 0.1) * math.pi * 2
-		smoke.Position = UDim2.fromScale(
-			0.5 + math.sin(phase) * S.SmokeDrift,
-			0.5 + math.cos(phase * 0.7) * S.SmokeDrift
-		)
-		smoke.Rotation = turn + t * S.SmokeTurnSpeed
-
-		-- The lamp: full brightness, except during a flicker.
-		if not steps and now >= nextFlicker then
-			flicker(false)
-		end
-		local level = 1
-		local current = steps
-		if current then
-			local elapsed = now - flickerFrom
-			local found = false
-			for _, step in current do
-				if elapsed < step.ends then
-					level = step.level
-					found = true
-					break
-				end
-			end
-			if not found then
-				steps = nil
-				nextFlicker = now + random:NextNumber(S.Flicker.EveryMin, S.Flicker.EveryMax)
-			end
-		end
-		if level ~= lastLevel then
-			lastLevel = level
-			pool.ImageTransparency = 1 - S.PoolOpacity * level
-			preview.setBrightness(level)
-		end
-	end)
+	-- The smears, over the vignette so their black is solid.
+	local left = smear(back, S.LeftSmearWidth, false)
+	local right = smear(back, S.RightSmearWidth, true)
 
 	return {
-		flicker = flicker,
+		open = function()
+			Motion.fadeIn(back, M.SceneFadeTime)
+			for i, gradient in { left, right } do
+				gradient.Offset = Vector2.new(-0.55, 0) -- all hidden
+				Motion.tween(
+					gradient,
+					M.SmearWipeTime,
+					M.SmearWipeStyle,
+					Enum.EasingDirection.Out,
+					{ Offset = Vector2.new(0.5, 0) },
+					(i - 1) * M.RightSmearDelay
+				)
+			end
+		end,
 		destroy = function()
-			connection:Disconnect()
+			for _, drift in drifts do
+				drift:Cancel()
+			end
+			gui:Destroy()
 		end,
 	}
+end
+
+-- Around the avatar, in `stage` under its viewport (which is at ZIndex 1):
+-- the cone of light and the shadow behind it, the ground fog in front of it.
+function Scene.light(stage: GuiObject)
+	-- The cone: bands that start lower and get wider, all reaching the floor, so
+	-- they overlap most at the bottom. One CanvasGroup fades the whole cone at
+	-- the top and the floor; each band fades out at its own sides.
+	local cone = Rough.new("CanvasGroup", {
+		Name = "Light",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0, S.ConeTop),
+		Size = UDim2.fromScale(1, S.ConeBottom - S.ConeTop),
+		ZIndex = 0,
+	}, stage)
+	Rough.new("UIGradient", { Rotation = 90, Transparency = fadeAtEnds(S.ConeEndFade, 1) }, cone)
+	local bands = math.max(S.ConeBands, 1)
+	local each = 1 - (1 - math.clamp(S.ConeOpacity, 0, 1)) ^ (1 / bands) -- so all of them add up to ConeOpacity
+	for i = 1, bands do
+		local t = if bands > 1 then (i - 1) / (bands - 1) else 1
+		local top = (i - 1) / bands
+		local band = Rough.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, top),
+			Size = UDim2.fromScale(S.ConeTopWidth + (S.ConeBottomWidth - S.ConeTopWidth) * t, 1 - top),
+			BackgroundColor3 = S.ConeColor,
+			BorderSizePixel = 0,
+		}, cone)
+		Rough.new("UIGradient", { Transparency = fadeAtEnds(S.ConeSideSoftness, each) }, band)
+	end
+
+	-- A dark patch under the feet.
+	local shadow = Rough.new("Frame", {
+		Name = "Shadow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, S.ShadowY),
+		Size = UDim2.fromScale(S.ShadowWidth, S.ShadowHeight),
+		BackgroundColor3 = BLACK,
+		BorderSizePixel = 0,
+		ZIndex = 0,
+	}, stage)
+	Rough.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, shadow)
+	Rough.new("UIGradient", { Transparency = fadeAtEnds(S.ShadowSoftness, S.ShadowOpacity) }, shadow)
+
+	-- Low fog in front of the feet, soft on every side.
+	if S.GroundFogOpacity > 0 then
+		local fog = Rough.new("CanvasGroup", {
+			Name = "GroundFog",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(0, S.GroundFogTop),
+			Size = UDim2.fromScale(1, S.ConeBottom - S.GroundFogTop),
+			ZIndex = 2,
+		}, stage)
+		Rough.new("UIGradient", { Transparency = fadeAtEnds(S.GroundFogSideFade, 1) }, fog)
+		local smoke = Rough.new("ImageLabel", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Image = Ui.Textures.Smoke,
+			ImageColor3 = S.GroundFogColor,
+			ImageTransparency = 1 - S.GroundFogOpacity,
+			ScaleType = Enum.ScaleType.Crop,
+		}, fog)
+		Rough.new("UIGradient", { Rotation = 90, Transparency = fadeAtEnds(S.GroundFogEdgeFade, 1) }, smoke)
+	end
 end
 
 return Scene

@@ -1,5 +1,6 @@
 --!strict
--- The 3D model in the middle of the shop: the entity's rig on a platform,
+-- The 3D model in the middle of the shop: the entity's rig on a platform (none
+-- when Preview.ShowPlatform is off, as in the armory),
 -- playing its idle, or a black silhouette of it if the player doesn't own it.
 -- The armory shows the player's own avatar with it (showModel).
 -- Drag to turn it; left alone it turns slowly by itself.
@@ -136,6 +137,12 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 			Transparency = 1 - Settings.Platform.TextureOpacity,
 		}, platform)
 	end
+	if not Settings.ShowPlatform then
+		platform.Transparency, ring.Transparency = 1, 1
+		if wear then
+			wear.Transparency = 1
+		end
+	end
 
 	local noModel = Rough.text(parent, Ui.Text.NoModel, 40, UiConfig.Colors.OutlineDim)
 	noModel.Visible = false
@@ -165,6 +172,7 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 	local drag: InputObject? = nil
 	local dragX = 0
 	local basePivot = CFrame.identity -- the model's own, before a turn
+	local baseYaw = 0 -- radians it was turned by when shown
 	local turning: { from: number, seconds: number, angle: number }? = nil
 
 	local function clear()
@@ -252,7 +260,11 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 			local tile = radius * 2 * settings.TextureScale
 			wear.StudsPerTileU, wear.StudsPerTileV = tile, tile
 		end
-		placeCamera(thickness, ringRadius)
+		if Settings.ShowPlatform then
+			placeCamera(thickness, ringRadius)
+		else
+			placeCamera(0, box.radius) -- nothing under the feet to fit
+		end
 	end
 
 	local function showModel(template: Model?, options: ModelOptions)
@@ -268,6 +280,7 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 
 		local clone = template:Clone()
 		clone:PivotTo(CFrame.Angles(0, math.rad(options.yaw), 0))
+		baseYaw = math.rad(options.yaw)
 		if options.idle ~= "" then
 			alignToMixamo(clone)
 		end
@@ -385,7 +398,7 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 			return
 		end
 		-- The camera has gone round by `orbit`; the model faces it when turned as much.
-		local towards = math.rad(orbit)
+		local towards = math.rad(orbit) - baseYaw
 		towards = (towards + math.pi) % (2 * math.pi) - math.pi
 		local most = math.rad(degrees)
 		local angle = if math.abs(towards) > math.rad(5)

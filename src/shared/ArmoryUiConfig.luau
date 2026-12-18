@@ -1,247 +1,286 @@
 --!strict
 -- How the survivor armory looks and moves. Items, prices and stats are in
--- ArmoryConfig. It shares the shop's textures, panel colours, backdrop and
--- button motion (ShopUiConfig); only what's its own is here. Its accent is the
--- survivors' (UiConfig.Accents.SurvivorAccent).
-
-local UiConfig = require(script.Parent.UiConfig)
-
-local ACCENT = UiConfig.Accents.SurvivorAccent -- muted amber / rust
+-- ArmoryConfig. Black, white and grey only: no accent colour, no glow, flat
+-- colours and hard outlines. The UI sits straight on ink smears over a foggy
+-- scene, with no boxed panels. It shares the shop's button motion and sounds
+-- (ShopUiConfig).
 
 local ArmoryUiConfig = {
-	Accent = ACCENT, -- headings, EQUIPPED, the plate's ring, filled slots' edges, icon letters
-	-- The backdrop's tint, the panels' edges and the drawer rows: dark and a little warm.
-	Tint = Color3.fromRGB(34, 25, 19),
-
-	Colors = {
-		-- Empty slots: dim, a faint "+" and their label only.
-		EmptyFill = Color3.fromRGB(12, 12, 13),
-		EmptyFillTransparency = 0.4,
-		EmptyBorder = Color3.fromRGB(110, 106, 101),
-		EmptyBorderTransparency = 0.5,
-		EmptyLabel = Color3.fromRGB(104, 100, 95),
-		Plus = Color3.fromRGB(66, 63, 60),
-		-- Filled slots: brighter, with an amber edge and the name on a strip of tape.
-		FilledFill = Color3.fromRGB(26, 22, 19),
-		FilledBorder = ACCENT,
-		FilledLabel = Color3.fromRGB(150, 144, 136),
-		Tape = Color3.fromRGB(214, 204, 184), -- the brush strip behind the item name
-		TapeText = Color3.fromRGB(18, 14, 12),
-		Description = Color3.fromRGB(180, 173, 163),
-		ActiveBorder = Color3.fromRGB(255, 253, 246), -- the slot whose drawer is open
-		-- Item icons; with no picture, a box with the first letter in the accent.
-		IconBack = Color3.fromRGB(28, 26, 25),
-		IconBorder = Color3.fromRGB(84, 80, 76),
-		ComingSoon = Color3.fromRGB(96, 92, 88),
-		BuyButton = Color3.fromRGB(60, 58, 66), -- like the Saviors' PURCHASE
-		-- LOADOUT panel: what an item adds, and what it takes away.
-		StatUp = ACCENT,
-		StatDown = Color3.fromRGB(158, 66, 58),
+	-- Every texture it uses.
+	Textures = {
+		Smear = "rbxassetid://87528346166460", -- black dry-brush: solid on the left, frays to the right
+		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
+		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
+		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in
+		Smoke = "rbxassetid://79267713786011", -- the fog
+		-- Box borders (panel C), 9-sliced like the shop's.
+		Box = {
+			Image = "rbxassetid://129615977304965",
+			SliceCenter = Rect.new(48, 48, 464, 464),
+			SliceScale = 0.2,
+			Bleed = 3,
+		},
 	},
 
-	-- The strip of tape behind a filled slot's item name: the brush stroke,
-	-- drawn thinner than the shop's.
-	Tape = {
-		Image = "rbxassetid://116677722290661",
-		SliceCenter = Rect.new(110, 100, 914, 156),
-		SliceScale = 0.11,
-		Bleed = 4,
+	Colors = {
+		Title = Color3.fromRGB(236, 236, 236), -- ARMORY, the money
+		Heading = Color3.fromRGB(150, 150, 150), -- ARMOUR, PERKS, ITEMS, WEAPONS
+		GridHeading = Color3.fromRGB(226, 226, 226), -- the category over the grid...
+		GridHint = Color3.fromRGB(120, 120, 120), -- ...and "pick one" after it
+		Divider = Color3.fromRGB(92, 92, 92),
+		Return = Color3.fromRGB(210, 210, 210),
+		ReturnHover = Color3.fromRGB(255, 255, 255),
+		Message = Color3.fromRGB(230, 230, 230), -- why something didn't work
+
+		-- Inside boxes and rings: a flat near-black, a little see-through.
+		BoxFill = Color3.fromRGB(8, 8, 8),
+		BoxFillTransparency = 0.3,
+		SelectedFill = Color3.fromRGB(30, 30, 30), -- the slot being filled
+		RingFill = Color3.fromRGB(6, 6, 6),
+		RingFillTransparency = 0.15,
+		RingFillInset = 0.13, -- share of the ring's size left around the fill
+
+		-- How a slot or tile is drawn in each state: its border or ring, and its
+		-- letter (or the "+").
+		Looks = {
+			Empty = { Border = Color3.fromRGB(96, 96, 96), Text = Color3.fromRGB(118, 118, 118) }, -- an empty slot, with "+"
+			Dim = { Border = Color3.fromRGB(64, 64, 64), Text = Color3.fromRGB(82, 82, 82) }, -- a tile not owned
+			Owned = { Border = Color3.fromRGB(168, 168, 168), Text = Color3.fromRGB(220, 220, 220) }, -- a tile owned
+			Filled = { Border = Color3.fromRGB(200, 200, 200), Text = Color3.fromRGB(240, 240, 240) }, -- a slot with an item
+			Equipped = { Border = Color3.fromRGB(236, 236, 236), Text = Color3.fromRGB(255, 255, 255) }, -- a tile in a slot
+			Selected = { Border = Color3.fromRGB(255, 255, 255), Text = Color3.fromRGB(255, 255, 255) }, -- the slot being filled
+		} :: { [string]: { Border: Color3, Text: Color3 } },
+		HoverBrighten = 0.35, -- under the mouse the border goes this far to white
+		ItemName = Color3.fromRGB(170, 170, 170), -- under an item in an ITEMS slot
+
+		-- The custom scroll bar beside the grid.
+		ScrollTrack = Color3.fromRGB(58, 58, 58),
+		ScrollThumb = Color3.fromRGB(176, 176, 176),
+
+		-- The torn note: dark text on it.
+		NoteText = Color3.fromRGB(22, 21, 20),
+		NoteBody = Color3.fromRGB(58, 56, 54),
+		NoteStatus = Color3.fromRGB(22, 21, 20),
+
+		Splat = Color3.fromRGB(226, 226, 226), -- tints the splat texture
+	},
+
+	-- The scene behind everything (Scene.luau), on the whole screen.
+	Scene = {
+		TopColor = Color3.fromRGB(16, 16, 17), -- the base, top to bottom
+		BottomColor = Color3.fromRGB(4, 4, 4),
+
+		-- Smoke layers drifting slowly in the dark, each tweened back and forth.
+		FogLayers = 3,
+		FogColor = Color3.fromRGB(150, 150, 154),
+		FogOpacityMin = 0.06,
+		FogOpacityMax = 0.12,
+		FogSize = 1.3, -- x the screen's width
+		FogDrift = 0.08, -- share of the screen a layer wanders
+		FogTurn = 14, -- degrees a layer turns while it wanders
+		FogDriftTime = 26, -- seconds one way; each layer a little different
+
+		VignetteSize = 0.32, -- share of the screen the dark edges reach in
+		VignetteOpacity = 0.75,
+		VignetteLayers = 2,
+
+		-- The ink smears: behind the left UI from the left edge, and mirrored
+		-- behind the weapons from the right edge.
+		SmearColor = Color3.fromRGB(0, 0, 0),
+		SmearTransparency = 0.04,
+		LeftSmearWidth = 0.6, -- share of the screen's width
+		RightSmearWidth = 0.3,
+		SmearHeight = 1.12, -- share of the screen's height, past the edges
+
+		-- The cold light from above onto the avatar, as shares of its area. Thin
+		-- bands, each wider than the last and starting lower, overlap into a
+		-- cone; it fades out at the top and at the floor.
+		ConeColor = Color3.fromRGB(200, 204, 212),
+		ConeOpacity = 0.16, -- where all bands overlap
+		ConeBands = 5,
+		ConeTopWidth = 0.16,
+		ConeBottomWidth = 0.75,
+		ConeTop = -0.2, -- starts above the area, near the top of the screen
+		ConeBottom = 1.02,
+		ConeSideSoftness = 0.42, -- of each band's width, fading out at its sides
+		ConeEndFade = 0.22, -- of its height, fading at the top and the bottom
+		-- A dark patch under the feet, and low fog in front of them.
+		ShadowY = 0.93,
+		ShadowWidth = 0.5,
+		ShadowHeight = 0.07,
+		ShadowOpacity = 0.7,
+		ShadowSoftness = 0.45, -- of its width, fading out at its ends
+		GroundFogOpacity = 0.16, -- 0 = none
+		GroundFogTop = 0.78,
+		GroundFogColor = Color3.fromRGB(170, 170, 174),
+		GroundFogSideFade = 0.3, -- of its width
+		GroundFogEdgeFade = 0.4, -- of its height, top and bottom
+	},
+
+	-- The torn note next to a hovered tile.
+	Note = {
+		ScaleType = Enum.ScaleType.Stretch,
+		Width = 236,
+		Padding = 16, -- around its text, inside the torn edges
+		Gap = 10, -- between it and the tile
+		Rotation = 1.5, -- at most this many degrees off straight, either way
+		TitleTextSize = 21,
+		BodyTextSize = 15,
+		StatusTextSize = 14,
+		LineGap = 4,
+		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
 	-- Pixels are on a screen of ReferenceSize and scale with it, like the shop.
-	-- Shares are of the area under the top bar, so it fills any screen.
+	-- Shares are of the area under the top bar.
 	Layout = {
 		ReferenceSize = Vector2.new(1280, 720),
 		MaxScale = 2,
-		Margin = 0.025, -- share of the screen between everything and its edges
-		TopBarMargin = 0.015, -- share of the screen around the title, money and X
-		TopBarHeight = 55,
-		TopBarGap = 10, -- between the top bar and the rest
+		Margin = 0.037, -- share of the screen between everything and its edges
+		TopBarMargin = 0.03,
+		TopBarHeight = 48,
+		TopBarGap = 14,
 		TopBarClearance = 10, -- between Roblox's own buttons and the title
-		TitleTextSize = 40,
-		TitleWidth = 320,
-		MoneyTextSize = 32,
-		MoneyWidth = 190,
-		MoneyGap = 18, -- between the money and X
-		CloseSize = 55,
-		CloseTextSize = 28,
-		MessageTextSize = 22,
+		TitleTextSize = 44,
+		MoneyTextSize = 30,
+		MoneyWidth = 240,
 
-		-- The two columns: weapons on the left (over its full height), gear and
-		-- the LOADOUT panel on the right.
-		ColumnShare = 0.215, -- of the width...
-		ColumnMin = 220, -- ...but at least...
-		ColumnMax = 420, -- ...and at most this
-		GearSlotShare = 0.175, -- armour and perk slots, of the height
-		GearSlotMin = 76,
-		GearSlotMax = 140,
-		LoadoutMin = 200, -- the gear slots get shorter before the LOADOUT panel gets less
-		-- Consumables along the bottom, between the columns.
-		ConsumableShare = 0.24, -- of the height
-		ConsumableMin = 96,
-		ConsumableMax = 220,
-		MiddleGap = 18, -- between the columns and the middle
-		SlotGap = 12,
-		SectionTitleHeight = 30, -- WEAPONS, GEAR, CONSUMABLES
-		SectionTitleTextSize = 24,
-		StageGap = 4, -- between the avatar's area and what's under it
-		AvatarWidthShare = 0.95, -- most of its area's width the avatar and plate may use
+		-- The left side: the loadout's top row, the grid and ITEMS.
+		LeftShare = 0.4, -- of the width...
+		LeftMin = 400, -- ...but at least...
+		LeftMax = 600, -- ...and at most this
+		HeadingHeight = 18,
+		HeadingTextSize = 16,
+		HeadingGap = 8, -- between a heading and what's under it
+		ArmourHeight = 88, -- the ARMOUR box
+		ArmourAspect = 0.72, -- width / height
+		TopRowGap = 48, -- between the armour box and the perks
+		RingSize = 78, -- a perk slot
+		RingGap = 18,
+		SlotPlusTextSize = 34,
+		LetterShare = 0.5, -- the placeholder letter, of a box's size...
+		RingLetterShare = 0.46, -- ...and of a ring's
+		PictureShare = 0.7, -- an item's icon, of its slot or tile
+		SectionGap = 14, -- above and below each divider
+		GridTitleHeight = 26,
+		GridTitleTextSize = 23,
+		GridHintTextSize = 15,
+		-- The grid: Columns across; a tile takes TileShare of its cell. Armour
+		-- tiles are TallAspect times as tall as wide.
+		GridColumns = 5,
+		GridRows = 2.4, -- rows of rings or squares that always fit; tiles get smaller on wide screens
+		TileShare = 0.8,
+		TallAspect = 1.35,
+		GridFade = 0.3, -- share of the grid's height fading out at the bottom while there's more below
+		ScrollbarWidth = 2,
+		ScrollbarGap = 12,
+		ItemsShare = 0.86, -- share of the left side the three ITEMS slots take
+		ItemGap = 18,
+		ItemMax = 150, -- an ITEMS slot is at most this wide...
+		ItemAspect = 0.86, -- ...and this x as tall
+		ItemNameTextSize = 15,
+		ItemNameHeight = 0.2, -- share of the slot at its bottom for the name
+		ItemNamePadding = 6,
+		ReturnHeight = 30,
+		ReturnWidth = 150,
+		ReturnTextSize = 22,
+		ReturnGap = 18, -- between ITEMS and RETURN
 
-		-- Inside a slot.
-		SlotPadding = 10,
-		IconShare = 0.36, -- the icon square is at most this share of the slot's width
-		-- Slots narrower than this (width / height) put the icon and name in a row
-		-- above the description, instead of the icon beside both.
-		StackBelowRatio = 1.7,
-		StackedIconShare = 0.42, -- of the inside height, in that case
-		SlotLabelHeight = 17,
-		SlotLabelTextSize = 15,
-		NameHeight = 32, -- item names are scaled to this tall, smaller if they're long
-		NameHeightStacked = 28,
-		TapePadding = 7, -- between the tape's ends and the name
-		DescriptionTextSize = 15,
-		PlusTextSize = 46,
+		-- The right side: WEAPONS.
+		WeaponShare = 0.17,
+		WeaponMin = 190,
+		WeaponMax = 300,
+		WeaponAspect = 0.5, -- height / width
+		WeaponGap = 18,
+		WeaponPlusTextSize = 30,
 
-		-- The LOADOUT panel.
-		LoadoutPadding = 14,
-		LoadoutTitleTextSize = 24,
-		LoadoutStatHeight = 25,
-		LoadoutStatTextSize = 18,
-		LoadoutLineTextSize = 15,
-
-		-- The drawer of items for a slot.
-		DrawerSideShare = 0.3, -- weapons from the left, gear from the right: of the width
-		DrawerBottomShare = 0.52, -- consumables from the bottom: of the height
-		DrawerPadding = 16,
-		DrawerTitleHeight = 40,
-		DrawerTitleTextSize = 24,
-		DrawerRowHeight = 88,
-		DrawerRowGap = 8,
-		DrawerNameTextSize = 24,
-		DrawerDescriptionTextSize = 15,
-		DrawerStatusTextSize = 17,
-		DrawerButton = Vector2.new(112, 44), -- the price button of an item not owned
-		DrawerButtonTextSize = 19,
+		StageGap = 24, -- between the sides and the avatar's area
+		AvatarWidthShare = 0.9, -- most of its area's width the avatar may use
+		MessageHeight = 26,
+		MessageTextSize = 20,
+		RemoveSize = Vector2.new(96, 30), -- REMOVE under a filled slot clicked twice
+		RemoveTextSize = 16,
+		RemoveGap = 8, -- between the slot and REMOVE
 	},
 
-	-- Overrides of ShopUiConfig.Preview for the avatar: lit like a workbench lamp
-	-- on the right, with the other side left dark.
+	-- Replaces some of ShopUiConfig.Preview (and its Motion.ModelFadeTime /
+	-- ModelRise) for the avatar.
 	Preview = {
-		SpinSpeed = 0, -- it only turns when dragged
+		ShowPlatform = false,
+		SpinSpeed = 0, -- stays put unless dragged
 		FieldOfView = 18,
-		CameraHeight = 0.62,
-		CameraMargin = 0.04,
-		ModelHeightFraction = 0.95,
-		LightColor = Color3.fromRGB(255, 192, 136), -- warm key light
-		LightDirection = Vector3.new(-1, -0.45, -0.35), -- seen from the camera: from the right, a little above and in front
-		Ambient = Color3.fromRGB(44, 34, 28), -- the unlit side; darker = more contrast
-		ModelFadeTime = 0.6,
-		ModelRise = 22,
+		CameraHeight = 0.66, -- x the avatar's height above its feet
+		CameraMargin = 0.05,
+		ModelHeightFraction = 0.84,
+		-- A cold light from above; a dark fill.
+		LightColor = Color3.fromRGB(206, 210, 218),
+		LightDirection = Vector3.new(0.3, -1, -0.3), -- seen from the camera: from above, a little from the front
+		Ambient = Color3.fromRGB(50, 51, 55),
+		ModelFadeTime = 0.8,
+		ModelRise = 16,
 	},
+	AvatarIdle = "rbxassetid://507766666", -- R15 idle; "" = stands still
+	AvatarYaw = 145, -- degrees; 0 faces the camera, 180 shows its back
 
-	-- What the avatar does: R15's default idle.
-	AvatarIdle = "rbxassetid://507766666",
-	AvatarYaw = 0, -- degrees
-
-	-- Behind the avatar. Both layers are the smoke texture with soft edges.
-	Scene = {
-		-- A faint warm pool of lamp light on and around the plate.
-		PoolColor = Color3.fromRGB(226, 142, 72),
-		PoolOpacity = 0.2,
-		PoolCentreY = 0.86, -- share of the avatar's area, from the top
-		PoolWidth = 0.9, -- shares of the avatar's area
-		PoolHeight = 0.34,
-		PoolEdge = 0.4, -- how much of each side fades out
-		-- Slow smoke drifting behind the avatar.
-		SmokeColor = Color3.fromRGB(196, 168, 140),
-		SmokeOpacity = 0.12,
-		SmokeSize = 1.6, -- x the area's longest side
-		SmokeEdge = 0.3,
-		SmokeDrift = 0.05, -- share of the area it wanders
-		SmokeDriftTime = 22, -- seconds for one wander
-		SmokeTurnSpeed = 1.2, -- degrees per second
-
-		-- The lamp flickers now and then: a few quick dips in brightness of the
-		-- light pool and the light on the avatar.
-		Flicker = {
-			EveryMin = 2.5, -- seconds between flickers
-			EveryMax = 7,
-			DipsMin = 1,
-			DipsMax = 3,
-			DepthMin = 0.8, -- brightness during a dip; 1 = none
-			DepthMax = 0.93,
-			DipTimeMin = 0.04,
-			DipTimeMax = 0.09,
-			GapMin = 0.03, -- full brightness between two dips
-			GapMax = 0.12,
-		},
-		-- The flicker when an item is put in a slot.
-		EquipFlicker = {
-			Dips = 3,
-			DepthMin = 0.55,
-			DepthMax = 0.75,
-		},
-	},
-
-	-- Times in seconds, distances in pixels. Presses, hovers and the backdrop's
-	-- fade are the shop's (ShopUiConfig.Motion).
+	-- Times in seconds, distances in pixels on a screen of Layout.ReferenceSize.
 	Motion = {
-		-- Opening: the avatar fades in, then the slots drop onto the table one by one.
-		SlotsWaitForAvatar = 1.2, -- the most the slots wait for the avatar to arrive
-		SlotsAfterAvatar = 0.3, -- after it starts fading in
-		SlotDrop = 40,
-		SlotDropTime = 0.42,
-		SlotDropStyle = Enum.EasingStyle.Back, -- Out: a slight overshoot
-		SlotStagger = 0.06,
-		TitleDrop = 30, -- the top bar comes down
-		TitleDropTime = 0.3,
+		-- Opening.
+		SceneFadeTime = 0.35,
+		SmearWipeTime = 0.55,
+		SmearWipeStyle = Enum.EasingStyle.Quart,
+		RightSmearDelay = 0.08,
+		UiDelay = 0.15, -- titles, headings and lines fade in
+		UiFadeTime = 0.35,
+		SlotsDelay = 0.25,
+		SlotDrop = 26,
+		SlotDropTime = 0.38,
+		SlotDropStyle = Enum.EasingStyle.Back,
+		SlotStagger = 0.045,
+		GridDelay = 0.45,
 
-		DrawerTime = 0.32,
-		DrawerStyle = Enum.EasingStyle.Quart, -- Out when opening, In when closing
-		DrawerRowStagger = 0.03,
-		-- The avatar moves out of an open drawer's way, and back.
-		ShiftTime = 0.4,
-		ShiftStyle = Enum.EasingStyle.Quart, -- Out
+		-- Grid tiles popping in when the category changes.
+		TilePopFrom = 0.4, -- scale
+		TilePopTime = 0.28,
+		TilePopStyle = Enum.EasingStyle.Back,
+		TileStagger = 0.025,
+		TileFadeTime = 0.2,
 
-		-- An item put in a slot: the slot is stamped, the lamp flickers and the
-		-- avatar turns a little towards the camera and back.
-		StampScale = 1.15, -- pops to this, then settles at 1
+		-- An item going in: the splat behind the slot, the stamp, the avatar's turn.
+		SplatSize = 1.7, -- x the slot
+		SplatFrom = 0.55, -- scale it grows from
+		SplatGrowTime = 0.12,
+		SplatOpacity = 0.85,
+		SplatHold = 0.06,
+		SplatFadeTime = 0.45,
+		StampScale = 1.15,
 		StampTime = 0.25,
 		StampShake = 3, -- degrees
 		StampShakeTime = 0.18,
 		StampShakeSteps = 4,
-		TurnDegrees = 25,
-		TurnTime = 0.8,
-
-		StatTime = 0.45, -- LOADOUT numbers counting to their new values
-		StatStyle = Enum.EasingStyle.Quart, -- Out
+		TurnDegrees = 35, -- towards the camera and back
+		TurnTime = 0.9,
 	},
 
 	Text = {
 		Title = "ARMORY",
-		Sections = { Left = "WEAPONS", Right = "GEAR", Bottom = "CONSUMABLES" },
-		-- Slot labels; numbered when there's more than one of a type.
-		Types = { Weapon = "WEAPON", Armour = "ARMOUR", Perk = "PERK", Consumable = "CONSUMABLE" },
+		Headings = { Armour = "ARMOUR", Perk = "PERKS", Consumable = "ITEMS", Weapon = "WEAPONS" },
+		-- Over the grid: the category, then the hint in grey.
+		GridTitles = { Armour = "ARMOUR", Perk = "PERKS", Consumable = "ITEMS" },
+		GridHint = "— pick one",
 		Plus = "+",
-		Close = "X",
-		Owned = "OWNED",
+		Return = "< RETURN",
+		Remove = "REMOVE",
+		-- The last line of the note.
 		Equipped = "EQUIPPED",
-		EquippedElsewhere = "IN %s", -- %s = the other slot's label
-		ComingSoon = "COMING SOON",
-		Remove = "EMPTY SLOT",
-		RemoveHint = "Take the item out of this slot.",
-		Loadout = "LOADOUT",
-		Stats = {
-			Health = "Health",
-			DamageReduction = "Damage reduction",
-			MoveSpeed = "Move speed",
-			Stamina = "Stamina",
-		},
-		NothingEquipped = "No perks or consumables yet.",
-		Count = " x%d", -- after a consumable's name when it's in more than one slot
+		Owned = "OWNED — click to equip",
+		Price = "%s — click to buy", -- %s = the price
+		CantAfford = "%s — not enough money",
+		ComingSoonTitle = "Coming soon",
+		ComingSoonBody = "Weapons aren't ready yet.",
 	},
 
-	-- For the errors ArmoryService answers with.
+	-- Why something didn't work: from the server (ArmoryConfig.Reply.Error), or
+	-- the menu's own.
 	Messages = {
 		UnknownItem = "That item doesn't exist.",
 		UnknownSlot = "That slot doesn't exist.",
@@ -251,6 +290,7 @@ local ArmoryUiConfig = {
 		NotEnoughMoney = "You can't afford that.",
 		NotOwned = "Buy it first.",
 		AlreadyEquipped = "That's already in another slot.",
+		PickSlot = "Every slot is full. Click one to replace it.",
 		Failed = "The server didn't answer. Try again.",
 	} :: { [string]: string },
 }

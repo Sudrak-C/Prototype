@@ -72,12 +72,12 @@ local UiConfig = {
 		},
 	},
 
-	-- One accent per side, for small details in the shop, the armory and on the
-	-- roll screen. Flat colours only.
+	-- One accent per side, for small details in the shop and on the roll screen.
+	-- Flat colours only.
 	Accents = {
 		HunterAccent = Color3.fromRGB(205, 24, 30), -- vibrant red, the same as Colors.Health
 		SaviorAccent = Color3.fromRGB(70, 110, 150), -- muted steel blue
-		SurvivorAccent = Color3.fromRGB(194, 122, 64), -- muted amber / rust; the armory's accent
+		SurvivorAccent = Color3.fromRGB(232, 226, 208), -- off-white
 		NeutralAccent = Color3.fromRGB(232, 226, 208), -- the shop's ROLL LIST tab
 	},
 

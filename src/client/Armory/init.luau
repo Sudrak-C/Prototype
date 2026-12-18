@@ -2,10 +2,10 @@
 -- The survivor armory: the player's loadout of weapons, armour, perks and
 -- consumables around their own avatar. Opened only by the server for now
 -- (ArmoryService.Open, which /survivor uses; later an NPC or workbench prompt),
--- or by Armory.open() from another client script. Closes with X and Escape.
+-- or by Armory.open() from another client script. Closes with < RETURN and Escape.
 --   Window   everything on screen while it's open
 --   Store    the player's armory; money is the shop's
---   Slot, Drawer   the parts of the window
+--   Scene, Slot, Grid, Note, Layout   the parts of the window
 -- While it's open the camera lock is paused, attacks are off, and the HUD, chat
 -- and player list are hidden (MenuChrome). It closes the shop if that's open.
 
