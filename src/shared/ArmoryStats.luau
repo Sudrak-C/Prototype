@@ -1,8 +1,8 @@
 --!strict
 -- A survivor's stats with a loadout on: the default character's health and
 -- speed and the sprint stamina (the same values the round uses), plus what the
--- equipped items add (ArmoryConfig Stats). Used by the armory's LOADOUT panel,
--- and for the gameplay that will apply the items.
+-- equipped items add (ArmoryConfig Stats). Applied to the Survivor at the start
+-- of a round (server/Round/SurvivorKit).
 
 local CombatConfig = require(script.Parent.CombatConfig)
 local MatchConfig = require(script.Parent.MatchConfig)

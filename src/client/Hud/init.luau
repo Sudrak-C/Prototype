@@ -32,6 +32,12 @@ function Hud.init()
 	AbilitySlots.init(canvas)
 end
 
+-- The whole screen, for the round's own parts of the HUD (client/Round). They're
+-- hidden with the rest while a menu is open.
+function Hud.canvas(): Frame
+	return canvas
+end
+
 -- For full-screen menus. Everything keeps updating while it's hidden.
 function Hud.setVisible(visible: boolean)
 	(canvas.Parent :: ScreenGui).Enabled = visible

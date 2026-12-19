@@ -3,9 +3,11 @@
 -- server. Also picks who a click was aimed at. Used by client and server.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local HitShape = require(script.Parent.HitShape)
 local Registry = require(script.Parent.CharacterRegistry)
+local RoundConfig = require(script.Parent.RoundConfig)
 local Types = require(script.Parent.CombatTypes)
 
 export type Target = { model: Model, humanoid: Humanoid, root: BasePart }
@@ -36,9 +38,19 @@ function Targets.list(attacker: Model?): { Target }
 	return list
 end
 
+-- The Survivor and the Saviors are on one side while a round runs.
+local RUNNING = { Prep = true, Match = true, Overtime = true, End = true }
+local SAVIOR_SIDE = { Survivor = true, Protector = true }
+
 -- Whether this attacker's hits work on this character: it has to be one of the
--- TargetRoles of the attacker's character file, if it has any.
+-- TargetRoles of the attacker's character file, if it has any, and during a
+-- round not on the same side (RoundConfig.FriendlyFire).
 function Targets.canHit(attacker: Model, target: Model): boolean
+	if not RoundConfig.FriendlyFire and RUNNING[ReplicatedStorage:GetAttribute("RoundPhase") :: any] then
+		if SAVIOR_SIDE[attacker:GetAttribute("Role") :: any] and SAVIOR_SIDE[target:GetAttribute("Role") :: any] then
+			return false
+		end
+	end
 	local def = Registry.find(attacker:GetAttribute("CharacterId"))
 	local roles = def and def.TargetRoles
 	return not roles or roles[target:GetAttribute("Role") :: any] == true

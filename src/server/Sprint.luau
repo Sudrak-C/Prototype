@@ -2,7 +2,8 @@
 -- Server-side sprint and stamina. The client only says "I want to sprint"
 -- (SprintRequest true/false); the server drains/regens stamina and sets the
 -- speed through Movement, so it stacks with buffs like Frenzy.
--- HUD reads player attributes Stamina, MaxStamina, Exhausted.
+-- HUD reads player attributes Stamina, MaxStamina, Exhausted. The player attribute
+-- BonusStamina (the Survivor's perks, server/Round/SurvivorKit) adds to the maximum.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -40,6 +41,7 @@ local function settingsFor(player: Player): Settings
 			merged[key] = value
 		end
 	end
+	merged.MaxStamina += (player:GetAttribute("BonusStamina") :: number?) or 0
 	return merged
 end
 
@@ -73,6 +75,21 @@ local function reset(player: Player)
 		char:SetAttribute("SprintMultiplier", nil)
 		Movement.refresh(char)
 	end
+end
+
+-- Gives stamina at once (an Adrenaline Shot), up to the maximum.
+function Sprint.give(player: Player, amount: number)
+	local s = states[player]
+	if not s then
+		return
+	end
+	s.stamina = math.min(s.settings.MaxStamina, s.stamina + amount)
+	if s.exhausted and s.stamina >= s.settings.RefillMinimum then
+		s.exhausted = false
+		player:SetAttribute("Exhausted", nil)
+	end
+	s.sentStamina = s.stamina
+	player:SetAttribute("Stamina", s.stamina)
 end
 
 local function step(player: Player, s: State, dt: number, now: number)

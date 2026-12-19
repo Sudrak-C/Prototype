@@ -96,6 +96,12 @@ local function watchDeath(player: Player, char: Model)
 	end)
 end
 
+-- The character the player gets with their next body (server/Round/Spawner);
+-- nil = the default one, their own avatar.
+function CharacterService.assign(player: Player, id: string?)
+	player:SetAttribute("Character", id)
+end
+
 -- Switches the player's character. Returns false for an unknown id.
 function CharacterService.set(player: Player, id: string): boolean
 	local def = Registry.find(id)

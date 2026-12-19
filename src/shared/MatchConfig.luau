@@ -18,7 +18,7 @@ local MatchConfig = {
 	},
 
 	Commands = {
-		Timer = "/timer", -- /timer start | /timer reset
+		Timer = "/timer", -- /timer start | /timer reset | /timer <seconds left>
 		FakeCards = "/fakecards",
 		Edges = "/edges", -- /edges [blocky|smooth]; no argument toggles
 	},

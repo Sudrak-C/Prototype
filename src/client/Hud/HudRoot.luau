@@ -1,6 +1,7 @@
 --!strict
 -- Creates the HUD ScreenGui and a full-screen canvas that is scaled so the
--- layout (designed at UiConfig.Scale.ReferenceSize) fits any screen.
+-- layout (designed at UiConfig.Scale.ReferenceSize) fits any screen. makeCanvas()
+-- does the same for another gui (the round's results).
 -- The GUI ignores Roblox's top inset so the timer can sit at the very top;
 -- topStack() keeps it clear of Roblox's buttons.
 
@@ -26,11 +27,13 @@ local function viewportSize(): Vector2
 	return if camera then camera.ViewportSize else UiConfig.Scale.ReferenceSize
 end
 
-function HudRoot.create(): Frame
+-- `onFit` is told the scale now and whenever the screen changes.
+function HudRoot.makeCanvas(name: string, displayOrder: number, onFit: ((scale: number) -> ())?): Frame
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "MatchHud"
+	gui.Name = name
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = displayOrder
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
@@ -45,12 +48,12 @@ function HudRoot.create(): Frame
 	local function fit()
 		local view = viewportSize()
 		local ref = UiConfig.Scale.ReferenceSize
-		currentScale = math.clamp(math.min(view.X / ref.X, view.Y / ref.Y), UiConfig.Scale.Min, UiConfig.Scale.Max)
-		scale.Scale = currentScale
+		local fitted = math.clamp(math.min(view.X / ref.X, view.Y / ref.Y), UiConfig.Scale.Min, UiConfig.Scale.Max)
+		scale.Scale = fitted
 		-- Canvas is 1/s of the screen so after scaling it covers it exactly.
-		canvas.Size = UDim2.fromScale(1 / currentScale, 1 / currentScale)
-		for _, fn in onRescale do
-			fn()
+		canvas.Size = UDim2.fromScale(1 / fitted, 1 / fitted)
+		if onFit then
+			onFit(fitted)
 		end
 	end
 
@@ -69,6 +72,15 @@ function HudRoot.create(): Frame
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
 
 	return canvas
+end
+
+function HudRoot.create(): Frame
+	return HudRoot.makeCanvas("MatchHud", 0, function(scale)
+		currentScale = scale
+		for _, fn in onRescale do
+			fn()
+		end
+	end)
 end
 
 -- Top-centre container at the very top of the screen. If an element of

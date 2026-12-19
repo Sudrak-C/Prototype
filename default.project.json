@@ -30,7 +30,9 @@
         "ArmoryAvatar": { "$className": "RemoteFunction" },
         "ArmoryState": { "$className": "RemoteEvent" },
         "ArmoryOpen": { "$className": "RemoteEvent" },
-        "LoadoutGridColumns": { "$className": "RemoteEvent" }
+        "LoadoutGridColumns": { "$className": "RemoteEvent" },
+        "LeverRequest": { "$className": "RemoteEvent" },
+        "RoundEvent": { "$className": "RemoteEvent" }
       }
     },
 

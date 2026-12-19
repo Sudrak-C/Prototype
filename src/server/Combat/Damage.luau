@@ -1,7 +1,9 @@
 --!strict
 -- The single entry point for ALL damage and crowd control.
 -- Every attack calls Damage.apply. Order: parry -> damage -> crowd control
--- (unless Overloaded) -> Overload meter.
+-- (unless Overloaded) -> Overload meter -> onHit listeners.
+-- Attributes on the target's model: Invulnerable (nothing happens to it) and
+-- DamageReduction (0.25 = 25% less), both set by the round.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -23,6 +25,14 @@ export type DamageInfo = {
 }
 
 local Damage = {}
+
+local listeners: { (info: DamageInfo, target: Model, dealt: number) -> () } = {}
+
+-- Calls `fn` after every hit that wasn't parried, with the damage it did (0 for
+-- one that only stuns, say).
+function Damage.onHit(fn: (info: DamageInfo, target: Model, dealt: number) -> ())
+	table.insert(listeners, fn)
+end
 
 local function applyCrowdControl(info: DamageInfo, model: Model)
 	local stun = info.stun or 0
@@ -59,6 +69,9 @@ function Damage.apply(info: DamageInfo): number
 	if target.Health <= 0 or not (model and model:IsA("Model")) or not model:IsDescendantOf(workspace) then
 		return 0
 	end
+	if model:GetAttribute("Invulnerable") == true then
+		return 0
+	end
 
 	-- Parry: block the hit and stun the attacker (through this same function,
 	-- so the attacker's Overload counts it).
@@ -82,6 +95,8 @@ function Damage.apply(info: DamageInfo): number
 		amount *= (info.attacker:GetAttribute("Buff_Damage") :: number?) or 1 -- set by Buffs
 	end
 
+	amount *= 1 - math.clamp((model:GetAttribute("DamageReduction") :: number?) or 0, 0, 1)
+
 	local dealt = 0
 	if amount > 0 then
 		dealt = math.min(amount, target.Health)
@@ -90,6 +105,9 @@ function Damage.apply(info: DamageInfo): number
 
 	if target.Health > 0 then
 		applyCrowdControl(info, model)
+	end
+	for _, listener in listeners do
+		listener(info, model, dealt)
 	end
 
 	return dealt

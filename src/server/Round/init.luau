@@ -1,0 +1,464 @@
+--!strict
+-- The round: Lobby -> Roll -> Prep -> Match -> Overtime -> End -> Lobby, over
+-- and over. Everything is decided here on the server; clients follow the
+-- attributes listed in shared/RoundConfig and the remote RoundEvent:
+--   "Notice" (name, ...)       a message, RoundConfig.Text.Notices
+--   "Ping" (kind, position)    a mark for the Hunter (Pings)
+--   "Check", "Verdict"         timing checks (Levers)
+--   "Echo" (hunter, seconds)   Echo Sense: outline the Hunter
+--   "Results" (data)           the results screen
+-- Parts: Roster (who's who, stats), Spawner (bodies), Map (markers), Levers,
+-- Exits, SurvivorKit and Items (the loadout), MapTest (/maptest).
+-- Without a Workspace.Map no round starts and the place works as it did before.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.RoundConfig)
+local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local Commands = require(script.Parent.Commands)
+local Damage = require(script.Parent.Combat.Damage)
+local Movement = require(script.Parent.Combat.Movement)
+local Status = require(script.Parent.Combat.Status)
+local MatchTimer = require(script.Parent.MatchTimer)
+local RollService = require(script.Parent.RollService)
+local ShopService = require(script.Parent.ShopService)
+local Exits = require(script.Exits)
+local Levers = require(script.Levers)
+local Map = require(script.Map)
+local MapTest = require(script.MapTest)
+local Roster = require(script.Roster)
+local Spawner = require(script.Spawner)
+local SurvivorKit = require(script.SurvivorKit)
+
+local Round = {}
+
+local PLAYING = { Prep = true, Match = true, Overtime = true }
+local LOBBY_TICK = 0.5 -- seconds between looks at the map and the player count
+
+local phase: Config.Phase = "Lobby"
+local outcome: Config.Outcome? = nil -- set = the round is over
+local roundId = 0 -- goes up with every round, so old respawns do nothing
+local map: Map.Found? = nil
+local startNow = false -- /round start
+local held = false -- /round end: no new round on its own until /round start
+local wishes: { [Player]: Config.Role } = {} -- /role, for the next round
+local releaseHunter: (() -> ())? = nil
+local remote: RemoteEvent
+
+local function now(): number
+	return workspace:GetServerTimeNow()
+end
+
+local function setPhase(new: Config.Phase, endsAt: number?)
+	phase = new
+	ReplicatedStorage:SetAttribute("RoundEndsAt", endsAt)
+	ReplicatedStorage:SetAttribute("RoundPhase", new)
+end
+
+local function finish(how: Config.Outcome)
+	if not outcome and phase ~= "Lobby" and phase ~= "End" then
+		outcome = how
+	end
+end
+
+-- Waits until `endsAt`; returns false as soon as the round is over.
+local function waitUntil(endsAt: number): boolean
+	while not outcome and now() < endsAt do
+		task.wait(Config.RoundTick)
+	end
+	return outcome == nil
+end
+
+local function pick(parts: { BasePart }): BasePart
+	return parts[math.random(1, #parts)]
+end
+
+-- Frozen and out of reach until the match starts.
+local function holdHunter(char: Model)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		return
+	end
+	local unlock = Movement.lock(char, Config.PrepSeconds * 2)
+	root.Anchored = true
+	Status.setBusy(char, true) -- no attacks, abilities or parry
+	char:SetAttribute("Invulnerable", true)
+	releaseHunter = function()
+		releaseHunter = nil
+		root.Anchored = false
+		Status.setBusy(char, false)
+		char:SetAttribute("Invulnerable", nil)
+		unlock()
+	end
+end
+
+-- Gives a member the body of their role at `spot`.
+local function enter(member: Roster.Member, spot: BasePart)
+	local player = member.player
+	local id: string? = nil
+	if member.role == "Survivor" then
+		SurvivorKit.prepare(player)
+	elseif member.entity then
+		local def = Registry.findByName(member.entity)
+		id = if def then def.Id else nil
+	end
+	local round = roundId
+	local char = Spawner.spawn(player, id, spot)
+	if not char or round ~= roundId or not PLAYING[phase] then
+		return
+	end
+	Roster.startedLiving(member)
+	if member.role == "Survivor" then
+		SurvivorKit.apply(player, char)
+	elseif member.role == "Hunter" and phase == "Prep" then
+		holdHunter(char)
+	end
+end
+
+local function respawnLater(member: Roster.Member)
+	local waits = Config.RespawnSeconds
+	local seconds = waits[math.min(member.deaths, #waits)]
+	local player = member.player
+	local round = roundId
+	player:SetAttribute("RespawnAt", now() + seconds)
+	task.delay(seconds, function()
+		if round == roundId and PLAYING[phase] and map and Roster.of(player) == member then
+			player:SetAttribute("RespawnAt", nil)
+			enter(member, pick(map.saviorSpawns))
+		end
+	end)
+end
+
+-- Every death comes here first. True = the round sees to the respawn.
+local function onDied(player: Player): boolean
+	local member = Roster.of(player)
+	if not member or not (PLAYING[phase] or phase == "End") then
+		return false
+	end
+	Levers.stop(player)
+	if PLAYING[phase] then
+		Roster.stoppedLiving(member)
+		member.deaths += 1
+		if member.role == "Survivor" then
+			finish("SurvivorDied")
+		elseif member.role == "Hunter" then
+			finish("HunterDied")
+		elseif not outcome then
+			respawnLater(member)
+		end
+	end
+	return true -- everyone goes back to the lobby after the results
+end
+
+local function onLeft(player: Player)
+	wishes[player] = nil
+	local member = Roster.of(player)
+	if not member then
+		return
+	end
+	Roster.remove(player)
+	if #Roster.all() == 0 then
+		finish("Stopped")
+	elseif member.role == "Survivor" then
+		finish("SurvivorLeft")
+	elseif member.role == "Hunter" then
+		finish("HunterLeft")
+	end
+end
+
+local function checkEscape()
+	local survivor = Roster.find("Survivor")
+	if survivor then
+		local _, root = Roster.body(survivor)
+		if root and Exits.isOut(root.Position) then
+			finish("Escaped")
+		end
+	end
+end
+
+local function onLeverDone(_player: Player?, done: number, total: number)
+	for _, member in Roster.all() do
+		if member.role ~= "Hunter" then
+			remote:FireClient(member.player, "Notice", "LeverDone", done, total)
+		end
+	end
+
+	local survivor = Roster.find("Survivor")
+	local hunter = Roster.find("Hunter")
+	local echo = if survivor then SurvivorKit.perks(survivor.player).EchoSeconds else nil
+	local hunterChar = if hunter then (Roster.body(hunter)) else nil
+	if survivor and echo and hunterChar then
+		remote:FireClient(survivor.player, "Echo", hunterChar, echo)
+	end
+
+	if done >= total and map then
+		Exits.openGate(map)
+		remote:FireAllClients("Notice", "ExitOpen")
+	end
+end
+
+-- Waits in the lobby until a round can start, and returns its map.
+local function lobby(): Map.Found
+	setPhase("Lobby")
+	MatchTimer.reset()
+	local startsAt: number? = nil
+	local warned: string? = nil
+	while true do
+		local found, problem = Map.find()
+		local needed = if RunService:IsStudio() then Config.StudioMinPlayers else Config.MinPlayers
+		local waiting: string? = nil
+		if not found then
+			waiting = "Map"
+			if startNow then
+				startNow = false
+				warn(`[Round] can't start: {problem}. Build one (ROUND_SETUP.md) or use {Config.Commands.MapTest}`)
+			elseif problem ~= warned and workspace:FindFirstChild(Config.Map.Name) then
+				warned = problem
+				warn(`[Round] the map isn't ready: {problem}`)
+			end
+		elseif startNow and #Players:GetPlayers() > 0 then
+			startNow = false
+			return found
+		elseif held then
+			waiting = "Held"
+		elseif #Players:GetPlayers() < needed then
+			waiting = "Players"
+		end
+
+		if waiting then
+			startsAt = nil
+		elseif not startsAt then
+			startsAt = now() + Config.LobbySeconds
+		elseif found and now() >= startsAt then
+			return found
+		end
+		ReplicatedStorage:SetAttribute("RoundWaiting", waiting)
+		ReplicatedStorage:SetAttribute("RoundEndsAt", startsAt)
+		task.wait(LOBBY_TICK)
+	end
+end
+
+-- Roll, Prep, Match and Overtime. Returns once the round has an outcome.
+local function play(found: Map.Found)
+	local results, assignments = RollService.rollRound(Players:GetPlayers(), wishes)
+	table.clear(wishes)
+	for _, assignment in assignments do
+		Roster.add(assignment.player, assignment.role, assignment.entity)
+		-- So the ground is there when they spawn, with StreamingEnabled.
+		task.spawn(pcall, assignment.player.RequestStreamAroundAsync, assignment.player, found.survivorSpawns[1].Position)
+	end
+
+	local rollEnds = now() + RollService.duration(results)
+	setPhase("Roll", rollEnds)
+	RollService.play(results)
+	if not waitUntil(rollEnds) then
+		return
+	end
+
+	Levers.place(found.root, found.leverSpots)
+	Roster.reveal()
+	local prepEnds = now() + Config.PrepSeconds
+	setPhase("Prep", prepEnds)
+	local savior = 0
+	for _, member in Roster.all() do
+		local spot
+		if member.role == "Survivor" then
+			spot = pick(found.survivorSpawns)
+		elseif member.role == "Hunter" then
+			spot = pick(found.hunterSpawns)
+		else
+			spot = found.saviorSpawns[savior % #found.saviorSpawns + 1]
+			savior += 1
+		end
+		task.spawn(enter, member, spot)
+		remote:FireClient(member.player, "Notice", "Prep" .. member.role, Config.Levers.Count)
+	end
+	if not waitUntil(prepEnds) then
+		return
+	end
+
+	setPhase("Match")
+	MatchTimer.reset()
+	MatchTimer.start()
+	if releaseHunter then
+		releaseHunter()
+	end
+	remote:FireAllClients("Notice", "Match")
+	while not outcome and MatchTimer.remaining() > 0 do
+		checkEscape()
+		task.wait(Config.RoundTick)
+	end
+	if outcome then
+		return
+	end
+
+	local overtimeEnds = now() + Config.OvertimeSeconds
+	setPhase("Overtime", overtimeEnds)
+	Exits.openExtraction(found)
+	remote:FireAllClients("Notice", "Overtime")
+	while not outcome and now() < overtimeEnds do
+		checkEscape()
+		task.wait(Config.RoundTick)
+	end
+	finish("OutOfTime")
+end
+
+-- The results screen: pays everyone and shows who did what.
+local function showResults(how: Config.Outcome)
+	local endsAt = now() + Config.EndSeconds
+	setPhase("End", endsAt)
+	MatchTimer.reset()
+	Levers.stopAll()
+	if releaseHunter then
+		releaseHunter()
+	end
+
+	local winner = Config.Winners[how]
+	local rows: { Config.ResultRow } = {}
+	for _, member in Roster.all() do
+		Roster.stoppedLiving(member)
+		local char = member.player.Character
+		if char then
+			char:SetAttribute("Invulnerable", true)
+		end
+		member.player:SetAttribute("RespawnAt", nil)
+		local won = winner ~= nil and (winner == "Hunter") == (member.role == "Hunter")
+		local earned = 0
+		if how ~= "Stopped" then
+			earned = Config.Rewards.PerRound + (if won then Config.Rewards.WinBonus else 0)
+			ShopService.AddMoney(member.player, earned)
+		end
+		table.insert(rows, {
+			UserId = member.player.UserId,
+			Name = member.player.DisplayName,
+			Role = member.role,
+			Entity = member.entity or "",
+			Levers = member.levers,
+			Damage = math.round(member.damage),
+			Deaths = member.deaths,
+			Alive = math.round(member.alive),
+			Earned = earned,
+			Won = won,
+		})
+	end
+	local order = { Survivor = 1, Protector = 2, Hunter = 3 }
+	table.sort(rows, function(a, b)
+		return if a.Role ~= b.Role then order[a.Role] < order[b.Role] else a.Name < b.Name
+	end)
+	local data: Config.ResultsData = { Outcome = how, EndsAt = endsAt, Rows = rows }
+	remote:FireAllClients("Results", data)
+	while now() < endsAt do
+		task.wait(Config.RoundTick)
+	end
+end
+
+-- Everyone back to the lobby as themselves, and the map as it was.
+local function cleanUp()
+	releaseHunter = nil
+	local played = Roster.all()
+	Roster.clear()
+	Levers.clear()
+	Exits.reset()
+	map = nil
+	for _, member in played do
+		SurvivorKit.clear(member.player)
+		task.spawn(Spawner.spawn, member.player, nil, Map.lobbySpawn())
+	end
+end
+
+local function run()
+	while true do
+		local found = lobby()
+		roundId += 1
+		outcome = nil
+		map = found
+		local ok, problem = xpcall(play, debug.traceback, found)
+		if not ok then
+			warn(`[Round] {problem}`)
+		end
+		ok, problem = xpcall(showResults, debug.traceback, outcome or "Stopped" :: Config.Outcome)
+		if not ok then
+			warn(`[Round] {problem}`)
+		end
+		cleanUp()
+	end
+end
+
+local ROLE_WORDS: { [string]: Config.Role } = { survivor = "Survivor", savior = "Protector", hunter = "Hunter" }
+
+local function registerCommands()
+	local names = Config.Commands
+	Commands.register(names.Round, function(player, args)
+		if args[1] == "start" then
+			held = false
+			startNow = phase == "Lobby"
+			print(if startNow then `[Round] {player.Name} starts a round` else `[Round] one is already running ({phase})`)
+		elseif args[1] == "end" then
+			held = true
+			startNow = false
+			finish("Stopped")
+			print(`[Round] {player.Name} stopped the rounds; {names.Round} start starts them again`)
+		else
+			print(`[Round] usage: {names.Round} start | {names.Round} end (now: {phase})`)
+		end
+	end)
+	Commands.register(names.Role, function(player, args)
+		local role = ROLE_WORDS[args[1] or ""]
+		if role then
+			wishes[player] = role
+			print(`[Round] {player.Name} plays {args[1]} in the next round`)
+		else
+			print(`[Round] usage: {names.Role} survivor | savior | hunter`)
+		end
+	end)
+	Commands.register(names.MapTest, function()
+		if phase ~= "Lobby" then
+			print(`[Round] {names.MapTest} only works between rounds ({names.Round} end)`)
+			return
+		end
+		print(`[Round] {MapTest.toggle()}`)
+		-- Everyone into the new lobby, or back out of the removed one.
+		for _, other in Players:GetPlayers() do
+			local id = other:GetAttribute("Character") :: string?
+			task.spawn(Spawner.spawn, other, id, Map.lobbySpawn())
+		end
+	end)
+	Commands.register(names.SkillCheck, function(player)
+		Levers.test(player)
+	end)
+	Commands.register(names.Levers, function()
+		if phase == "Match" or phase == "Overtime" then
+			Levers.finishAll()
+		else
+			print(`[Round] {names.Levers} works during the match (now: {phase})`)
+		end
+	end)
+end
+
+function Round.init()
+	remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundEvent") :: RemoteEvent
+
+	Levers.canPull = function()
+		return (phase == "Match" or phase == "Overtime") and outcome == nil
+	end
+	Levers.onDone = onLeverDone
+	Spawner.onDied = onDied
+	Damage.onHit(function(info, _target, dealt)
+		local player = if info.attacker then Players:GetPlayerFromCharacter(info.attacker) else nil
+		local member = Roster.of(player)
+		if member and PLAYING[phase] then
+			member.damage += dealt
+		end
+	end)
+	Players.PlayerRemoving:Connect(onLeft)
+
+	Levers.init()
+	SurvivorKit.init()
+	Spawner.init()
+	registerCommands()
+	task.spawn(run)
+end
+
+return Round

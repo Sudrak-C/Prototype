@@ -1,7 +1,8 @@
 --!strict
--- Match countdown (no round system yet). State lives on ReplicatedStorage:
--- TimerRunning, TimerEndsAt (server time), TimerRemaining (when stopped).
--- Dev command: /timer start | /timer reset
+-- Match countdown, started by the round (server/Round). State lives on
+-- ReplicatedStorage: TimerRunning, TimerEndsAt (server time), TimerRemaining
+-- (when stopped).
+-- Dev command: /timer start | /timer reset | /timer <seconds left>
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -35,15 +36,27 @@ function MatchTimer.reset()
 	ReplicatedStorage:SetAttribute("TimerRemaining", MatchConfig.Timer.StartSeconds)
 end
 
+-- Changes how much time is left, running or not.
+function MatchTimer.set(seconds: number)
+	if ReplicatedStorage:GetAttribute("TimerRunning") == true then
+		ReplicatedStorage:SetAttribute("TimerEndsAt", now() + seconds)
+	else
+		ReplicatedStorage:SetAttribute("TimerRemaining", seconds)
+	end
+end
+
 function MatchTimer.init()
 	MatchTimer.reset()
 	Commands.register(MatchConfig.Commands.Timer, function(_player, args)
-		if args[1] == "start" then
+		local seconds = tonumber(args[1])
+		if seconds and seconds >= 0 and seconds <= MatchConfig.Timer.StartSeconds then
+			MatchTimer.set(seconds)
+		elseif args[1] == "start" then
 			MatchTimer.start()
 		elseif args[1] == "reset" then
 			MatchTimer.reset()
 		else
-			print("[Timer] usage: /timer start | /timer reset")
+			print("[Timer] usage: /timer start | /timer reset | /timer <seconds left>")
 			return
 		end
 		print(`[Timer] {args[1]}`)

@@ -37,6 +37,23 @@ function Registry.get(id: any): Types.CharacterDef
 	return Registry.find(id) or (Config.DefaultCharacter :: any)
 end
 
+-- The character an entity of the shop and the roll is played with: "Siren Head"
+-- belongs to the character with the id "sirenhead", or with that DisplayName.
+-- nil = it has none yet.
+function Registry.findByName(name: string): Types.CharacterDef?
+	local wanted = string.lower(name)
+	local byId = Registry.find((string.gsub(wanted, "%s", "")))
+	if byId then
+		return byId
+	end
+	for _, def in defs do
+		if string.lower(def.DisplayName) == wanted then
+			return def
+		end
+	end
+	return nil
+end
+
 function Registry.ids(): { string }
 	local ids = {}
 	for id in defs do

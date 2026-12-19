@@ -65,6 +65,7 @@ local RollConfig = {
 		["Rake"] = { Icon = "" },
 		["El Silbon"] = { Icon = "" },
 		["Mothman"] = { Icon = "" },
+		["Siren Head"] = { Icon = "" },
 		["Placeholder A"] = { Icon = "" },
 		["Placeholder B"] = { Icon = "" },
 		-- Hunters
@@ -73,13 +74,9 @@ local RollConfig = {
 		["The Glitch"] = { Icon = "" },
 	} :: { [string]: { Icon: string } },
 
-	-- What real players have unlocked, until that is saved somewhere.
-	RealPlayers = {
-		Protectors = { "Rake", "El Silbon", "Mothman" },
-		Hunters = { "Wendigo", "Grim Reaper", "The Glitch" },
-	},
-
-	-- Fill the lobby up when there aren't enough real players.
+	-- Real players roll from their own roll lists (the shop's ROLL LIST). These
+	-- fill the lobby up when there aren't enough of them: for /roll, and for a
+	-- round in Studio, where they are only shown.
 	-- Optional per fake: FaceUserId or FaceImage instead of FakeFace's.
 	FakeLobby = {
 		{ Name = "Ghoulwick", Protectors = { "Rake", "Mothman" }, Hunters = { "Wendigo" } },

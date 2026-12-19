@@ -1,7 +1,8 @@
 --!strict
 -- Bottom left: one column of teammate cards (blank portrait, name, character
 -- name in role colour, health bar). Dead teammates are greyed with DECEASED.
--- Teammates = other non-Hunter players. Shown to Protectors only.
+-- Teammates = other non-Hunter players; during a round only those in it. Shown to
+-- Protectors only.
 -- /fakecards adds UiConfig.TeamCards.Fake for testing.
 
 local Players = game:GetService("Players")
@@ -33,8 +34,9 @@ local PORTRAIT = 50
 
 local function gather(): { Entry }
 	local entries: { Entry } = {}
+	local inRound = Players.LocalPlayer:GetAttribute("RoundRole") ~= nil
 	for _, player in Players:GetPlayers() do
-		if player ~= Players.LocalPlayer then
+		if player ~= Players.LocalPlayer and (not inRound or player:GetAttribute("RoundRole") ~= nil) then
 			local def = Registry.get(player:GetAttribute("Character"))
 			if def.Role ~= "Hunter" then
 				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")

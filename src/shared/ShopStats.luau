@@ -9,26 +9,9 @@ local Registry = require(script.Parent.CharacterRegistry)
 
 local ShopStats = {}
 
--- "Grim Reaper" belongs to the character with the id "grimreaper", or with
--- that DisplayName.
-local function findCharacter(name: string)
-	local wanted = string.lower(name)
-	local byId = Registry.find((string.gsub(wanted, "%s", "")))
-	if byId then
-		return byId
-	end
-	for _, id in Registry.ids() do
-		local def = Registry.find(id)
-		if def and string.lower(def.DisplayName) == wanted then
-			return def
-		end
-	end
-	return nil
-end
-
 -- nil if the entity has neither a character nor demo values.
 function ShopStats.of(entity: Config.Entity): Config.Stats?
-	local def = findCharacter(entity.Name)
+	local def = Registry.findByName(entity.Name)
 	if not def then
 		return entity.Stats
 	end

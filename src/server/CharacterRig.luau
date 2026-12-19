@@ -22,6 +22,22 @@ function CharacterRig.matches(char: Model, def: Types.CharacterDef): boolean
 	return char:GetAttribute("Rig") == (def.Rig and def.Rig.Model)
 end
 
+-- How far the middle of the root part is above the floor.
+local function standHeight(root: BasePart, humanoid: Humanoid): number
+	local legs = if humanoid.RigType == Enum.HumanoidRigType.R6 then 2 else 0
+	return root.Size.Y / 2 + humanoid.HipHeight + legs
+end
+
+-- Stands a character, with any body, on this floor point, facing its front.
+function CharacterRig.standOn(char: Model, floor: CFrame)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if root and root:IsA("BasePart") and humanoid then
+		local goal = floor * CFrame.new(0, standHeight(root, humanoid), 0)
+		char:PivotTo(goal * root.CFrame:ToObjectSpace(char:GetPivot()))
+	end
+end
+
 -- Floor point under a standing character, facing the way it faces.
 local function floorCFrame(char: Model): CFrame
 	local root = char:FindFirstChild("HumanoidRootPart")
@@ -29,8 +45,7 @@ local function floorCFrame(char: Model): CFrame
 	if not (root and root:IsA("BasePart") and humanoid) then
 		return char:GetPivot()
 	end
-	local legs = if humanoid.RigType == Enum.HumanoidRigType.R6 then 2 else 0
-	local height = root.Size.Y / 2 + humanoid.HipHeight + legs
+	local height = standHeight(root, humanoid)
 	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local dir = if look.Magnitude > 0.01 then look.Unit else -Vector3.zAxis
 	return CFrame.lookAlong(root.Position - Vector3.new(0, height, 0), dir)

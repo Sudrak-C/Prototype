@@ -110,6 +110,9 @@ local function onRequest(player: Player, seq: any, look: any)
 		HitboxDebug.log(`[M1] server refused {player.Name}'s click: dead, stunned, grabbing or still loading`)
 		return
 	end
+	if char:FindFirstChildOfClass("Tool") then
+		return -- the click uses the item in hand (server/Round/Items)
+	end
 
 	-- Pick the combo step. Too slow -> restart; after the finisher -> restart.
 	local combo = Registry.get(player:GetAttribute("Character")).Combo

@@ -73,6 +73,17 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - `CameraConfig.luau` holds the Ctrl camera lock, crosshair, phone button and turning settings. While locked the camera looks over the right shoulder; a character's optional `LockOffsetScale` (default 1) multiplies that offset for big bodies, and `/lockside` (developers) switches shoulders. Set `Crosshair.Image` to use your own crosshair.
 - A new menu must call `CameraLock.setMenuOpen("Name", true)` when it opens and `false` when it closes, so the mouse is released.
 
+## In a round
+
+`ROUND_SETUP.md` explains the round itself.
+
+- **Which character someone gets.** The roll picks an entity by its shop name, and the round looks up its character with `Registry.findByName`: "Siren Head" is the character with the `Id` `sirenhead`, or with that `DisplayName`. So a new character is used in rounds as soon as its name matches the one in `ShopConfig`. Entities without a character aren't picked for real players; if none in their list has one, they get `RoundConfig.FallbackEntities`.
+- **The Survivor** is always the player's own avatar (the default character). Their health, damage reduction, speed, stamina, perks and consumables come from the equipped loadout: values in `ArmoryConfig`, code in `server/Round/SurvivorKit.luau` and `Items.luau`.
+- **The Survivor's own movement** goes in `client/SurvivorMovement.luau`.
+- **Sides.** The Survivor and the Saviors can't hurt each other while a round runs (`RoundConfig.FriendlyFire`). Outside rounds nothing changed. `TargetRoles` still applies on top.
+- **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried.
+- **Tools.** Left click uses the item in your hand instead of punching.
+
 ## Ability fields
 
 | Field | Required | What it does |

@@ -1,9 +1,9 @@
 --!strict
 -- The survivor armory's data: the loadout slots, the items, their prices, their
--- stats and what a new player owns. Only data for now: the items don't do
--- anything in a round yet. How the menu looks is in ArmoryUiConfig; money is
--- the shop's (ShopConfig).
+-- stats, what they do in a round and what a new player owns. How the menu looks
+-- is in ArmoryUiConfig; money is the shop's (ShopConfig).
 --   shared/ArmoryStats     a loadout's totals (health, speed...)
+--   server/Round/SurvivorKit, Items   what armour, perks and consumables do
 --   server/ArmoryService   owned items and the equipped loadout, checked there
 --   client/Armory          the menu
 
@@ -15,6 +15,30 @@ export type ItemStats = {
 	DamageReduction: number?, -- 0.1 = 10% less damage taken; adds up
 	MoveSpeed: number?, -- added to walk speed (negative slows)
 	Stamina: number?, -- added to max stamina
+}
+
+-- What a perk does (server/Round/SurvivorKit).
+export type PerkDef = {
+	ZoneSize: number?, -- x the green zone of the timing checks
+	Footsteps: number?, -- x how loud footsteps are (no footstep sounds yet)
+	HealAmount: number?, -- x what heals give...
+	HealSpeed: number?, -- ...and x how fast slow heals go
+	HitSpeed: { Multiplier: number, Seconds: number, Cooldown: number }?, -- x speed after a hit
+	EchoSeconds: number?, -- how long the Hunter is outlined after a lever
+}
+
+-- What a consumable does when it's used (server/Round/Items).
+export type UseDef = {
+	Kind: "Heal" | "Boost" | "Decoy",
+	Heal: number?, -- health
+	Seconds: number?, -- how long the heal or the boost takes; no Seconds = at once
+	Speed: number?, -- x speed during that
+	Stamina: number?, -- given at once
+	-- Decoy: how it's thrown, studs/second, and the longest it may fly.
+	ThrowSpeed: number?,
+	ThrowUp: number?,
+	MaxFlight: number?, -- seconds
+	LieSeconds: number?, -- it stays on the ground this long
 }
 
 export type Item = {
@@ -30,6 +54,8 @@ export type Item = {
 	-- first letter until there is one.
 	Icon: string,
 	Stats: ItemStats?,
+	Perk: PerkDef?,
+	Use: UseDef?,
 }
 
 export type Slot = {
@@ -164,12 +190,13 @@ local ArmoryConfig = {
 			Id = "GreasedHands",
 			Name = "Greased Hands",
 			Type = "Perk",
-			Description = "Pull levers faster.",
-			Effect = "levers 20% faster",
+			Description = "The green zone on lever checks is wider.",
+			Effect = "green zone 30% wider",
 			Price = 1200,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Perk = { ZoneSize = 1.3 },
 		},
 		{
 			Id = "DeepLungs",
@@ -193,39 +220,43 @@ local ArmoryConfig = {
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Perk = { Footsteps = 0.6 },
 		},
 		{
 			Id = "FieldMedic",
 			Name = "Field Medic",
 			Type = "Perk",
-			Description = "Healing works faster on you.",
-			Effect = "heals 25% faster",
+			Description = "Healing is stronger and faster on you.",
+			Effect = "heals 25% more, 25% faster",
 			Price = 1600,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Perk = { HealAmount = 1.25, HealSpeed = 1.25 },
 		},
 		{
 			Id = "SecondWind",
 			Name = "Second Wind",
 			Type = "Perk",
 			Description = "A short burst of speed when you're hit.",
-			Effect = "+4 speed for 2 s when hit",
+			Effect = "25% faster for 2 s when hit, every 15 s",
 			Price = 1800,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Perk = { HitSpeed = { Multiplier = 1.25, Seconds = 2, Cooldown = 15 } },
 		},
 		{
 			Id = "EchoSense",
 			Name = "Echo Sense",
 			Type = "Perk",
 			Description = "See the Hunter's outline briefly when a lever finishes.",
-			Effect = "see the Hunter after a lever",
+			Effect = "see the Hunter for 4 s after a lever",
 			Price = 2200,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Perk = { EchoSeconds = 4 },
 		},
 
 		-- Consumables
@@ -239,6 +270,7 @@ local ArmoryConfig = {
 			OwnedByDefault = true,
 			ComingSoon = false,
 			Icon = "",
+			Use = { Kind = "Heal", Heal = 20 },
 		},
 		{
 			Id = "Medkit",
@@ -250,17 +282,19 @@ local ArmoryConfig = {
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Use = { Kind = "Heal", Heal = 50, Seconds = 4, Speed = 0.6 },
 		},
 		{
 			Id = "AdrenalineShot",
 			Name = "Adrenaline Shot",
 			Type = "Consumable",
 			Description = "A short boost to speed and stamina.",
-			Effect = "+3 speed, +30 stamina for 5 s",
+			Effect = "20% faster for 5 s, +30 stamina",
 			Price = 600,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Use = { Kind = "Boost", Seconds = 5, Speed = 1.2, Stamina = 30 },
 		},
 		{
 			Id = "Decoy",
@@ -272,6 +306,7 @@ local ArmoryConfig = {
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
+			Use = { Kind = "Decoy", ThrowSpeed = 60, ThrowUp = 30, MaxFlight = 5, LieSeconds = 4 },
 		},
 	} :: { Item },
 }

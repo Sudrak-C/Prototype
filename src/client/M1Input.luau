@@ -39,6 +39,9 @@ local function blockedBy(char: Model): string?
 	if blocked then
 		return blocked
 	end
+	if char:FindFirstChildOfClass("Tool") then
+		return "the click uses the item in hand"
+	end
 	local wait = ((player:GetAttribute("M1ReadyAt") :: number?) or 0) - LocalState.now()
 	if wait > 0 then
 		return string.format("the last hit isn't over for another %.2f s", wait)
