@@ -65,14 +65,14 @@ end
 
 function Roster.remove(player: Player)
 	members[player] = nil
+	player:SetAttribute("RoundRole", nil)
+	player:SetAttribute("RespawnAt", nil)
 end
 
 function Roster.clear()
-	for player in members do
-		player:SetAttribute("RoundRole", nil)
-		player:SetAttribute("RespawnAt", nil)
+	for player in table.clone(members) do
+		Roster.remove(player)
 	end
-	table.clear(members)
 end
 
 -- The character and root part of a living member, or nil.

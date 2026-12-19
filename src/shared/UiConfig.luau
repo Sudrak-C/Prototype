@@ -26,6 +26,9 @@ local UiConfig = {
 	-- large panel (cards, slots, portraits, bar backings). "" = none.
 	-- Must be an Image asset id (not a Decal id).
 	GrungeTextureId = "rbxassetid://79267713786011",
+	-- Dark see-through grime, heavy at all four edges: over the background of the
+	-- roll screen and the results (client/Grit).
+	GrimeTextureId = "rbxassetid://107319694680539",
 
 	Frame = {
 		SliceCenter = Rect.new(32, 32, 96, 96), -- the stretchable middle of the frame image, in its pixels

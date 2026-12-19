@@ -44,10 +44,11 @@ local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	})
 end
 
--- Grime in from one edge of the screen. The texture is heavy at all its edges,
--- so only its half on that side is shown: the image is twice as wide as the
--- frame that clips it. (Not ImageRectSize: that needs the texture's size in
--- pixels.) Its inner `fading` (a share of its width) fades out completely. open() slides that
+-- Grime in from one edge of the screen. The texture is light in the middle and
+-- dark at its edges. Only half of it is shown, the one that puts the light part
+-- at the screen's edge, behind the UI, and the dark edge on the inner side: the
+-- image is twice as wide as the frame that clips it. (Not ImageRectSize: that
+-- needs the texture's size in pixels.) Its inner `fading` (a share of its width) fades out completely. open() slides that
 -- gradient in from the edge (Offset), as if painted in.
 local function smear(parent: Instance, width: number, fading: number, right: boolean): UIGradient
 	local clip = Rough.new("Frame", {
@@ -61,7 +62,7 @@ local function smear(parent: Instance, width: number, fading: number, right: boo
 	}, parent)
 	local image = Rough.new("ImageLabel", {
 		Name = "Grime",
-		Position = UDim2.fromScale(if right then -1 else 0, 0),
+		Position = UDim2.fromScale(if right then 0 else -1, 0),
 		Size = UDim2.fromScale(2, 1),
 		BackgroundTransparency = 1,
 		Image = Ui.Textures.Smear,
@@ -69,20 +70,18 @@ local function smear(parent: Instance, width: number, fading: number, right: boo
 		ImageTransparency = S.SmearTransparency,
 		ScaleType = Enum.ScaleType.Stretch,
 	}, clip)
-	-- Over the whole image, whose middle is the frame's inner side.
+	-- Over the whole image, whose middle is at the screen's edge.
 	local fade = math.clamp(fading, 0.01, 0.99) / 2
 	return Rough.new("UIGradient", {
 		Transparency = if right
 			then NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 1),
-				NumberSequenceKeypoint.new(0.5 + fade, 0),
+				NumberSequenceKeypoint.new(fade, 0),
 				NumberSequenceKeypoint.new(1, 0),
 			})
 			else NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 0),
-				NumberSequenceKeypoint.new(0.5 - fade, 0),
-				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(1 - fade, 0),
 				NumberSequenceKeypoint.new(1, 1),
 			}),
 	}, image)

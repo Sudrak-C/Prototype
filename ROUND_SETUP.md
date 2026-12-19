@@ -22,10 +22,12 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
    the empty places on the roll screen; they don't play.
 4. Prep: you stand at the Survivor spawn. The items are in your backpack (1, 2, 3).
    Levers can't be pulled yet.
-5. Match: the levers are along the north wall. Hold **E**, and press **Space**
-   when the needle is in the green.
+5. Match: the levers are along the north wall. Hold **E**: the bar fills
+   in about 12 s. When a green zone shows on it, press **Space** while the needle
+   is in the green.
 6. After the fifth lever one gate opens. Follow the EXIT marker and walk in. The
-   results screen shows for 10 s, and you're back in the lobby.
+   results screen shows for 10 s, or until you press CONTINUE, and you're back in
+   the lobby.
 
 | To test | Do this |
 |---|---|
@@ -79,6 +81,9 @@ it is (`[Round] the map isn't ready: ...`) and the lobby waits.
   up to 10 studs above it. `Door` can be a Part or a Model: while the gate is open
   it's invisible and not solid, and it comes back for the next round. An open gate
   has the attribute `Open = true`, if you want lights or sounds to follow it.
+  The results screen says which gate the Survivor took: "the east gate", by the
+  side of the map it's on (north is -Z). For another name, give the gate's Model a
+  text attribute **`Label`**, like `old chapel door`.
 - **Extraction**: the part the Survivor has to stand on in overtime, again up to
   10 studs above it. It gets `Open = true` too.
 - **Markers you don't want to see** (spots, zones, spawns): Transparency 1,

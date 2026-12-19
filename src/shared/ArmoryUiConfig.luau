@@ -8,7 +8,7 @@
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
-		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavy at all four edges: its left half behind the left UI, its right half behind the weapons
+		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavy at all four edges: its right half behind the left UI, its left half behind the weapons, so the dark edge is on the inner side
 		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
 		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
 		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in

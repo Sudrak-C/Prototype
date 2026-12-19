@@ -1,6 +1,6 @@
 --!strict
 -- Everything about the role roll screen: the demo lobby, entities, layout,
--- timings and sounds. Colours (UiConfig.Accents) and fonts come from UiConfig.
+-- timings and sounds. The side colours (UiConfig.Accents) and fonts come from UiConfig.
 --   server/RollService   picks the results
 --   client/RollScreen    animates towards them
 
@@ -26,12 +26,39 @@ local RollConfig = {
 		-- PlateHeight centres them in the part above the plate
 		CardGap = 16, -- between the Protectors
 		RowGap = 6,
-		LabelHeight = 22,
-		LabelTextSize = 20,
-		TopMargin = 8, -- above the Survivor label
-		BottomMargin = 30, -- at least this much below the Hunter card
+		LabelHeight = 32, -- the headings on their brush strokes
+		LabelTextSize = 21,
+		LabelWidth = 210,
+		LabelGap = 5, -- down to the cards
+		TopMargin = 4, -- above the Survivor label
+		BottomMargin = 16, -- at least this much below the Hunter card
 		SideMargin = 20,
-		ImageInset = 1, -- keeps the contents inside the borders
+		ImageInset = 4, -- keeps the contents inside the borders
+	},
+
+	-- The headings: dark text on a brush stroke.
+	Heading = {
+		Brush = { -- 1024x256, drawn like ShopUiConfig.Textures
+			Image = "rbxassetid://116677722290661",
+			SliceCenter = Rect.new(110, 100, 914, 156),
+			SliceScale = 0.18,
+			Bleed = 6,
+		},
+		Color = Color3.fromRGB(206, 201, 190),
+		TextColor = Color3.fromRGB(14, 13, 12),
+	},
+
+	-- The cards' sketched borders, dim until the card has landed. Heavy and Double
+	-- are panels E and C (ShopUiConfig.Textures).
+	Card = {
+		BigBorder = "Heavy", -- the Survivor and the Hunter
+		SmallBorder = "Double", -- the Saviors
+		Border = Color3.fromRGB(226, 220, 208),
+		BorderDim = Color3.fromRGB(112, 108, 102),
+		SmokeColor = Color3.fromRGB(214, 208, 198), -- behind the portrait
+		SmokeOpacity = 0.34,
+		SmokeScale = 1.9, -- x the card
+		LineHeight = 2, -- in the side's colour, between the picture and the plate
 	},
 
 	-- The dark plate with the names, across the bottom of every card.
@@ -93,7 +120,16 @@ local RollConfig = {
 	FakeFace = {
 		UserId = 1,
 		Image = "",
-		Color = Color3.fromRGB(78, 74, 70),
+		-- Each fake gets the next one, so they're told apart as the wheel turns.
+		Colors = {
+			Color3.fromRGB(96, 92, 88),
+			Color3.fromRGB(176, 170, 162),
+			Color3.fromRGB(62, 60, 58),
+			Color3.fromRGB(136, 128, 118),
+			Color3.fromRGB(206, 200, 192),
+			Color3.fromRGB(78, 82, 86),
+			Color3.fromRGB(156, 156, 158),
+		},
 	},
 
 	Labels = {
@@ -102,17 +138,18 @@ local RollConfig = {
 		Hunter = "HUNTER",
 	},
 
-	Background = {
-		Opacity = 0.9, -- black over the game
-		SmokeOpacity = 0.12, -- UiConfig.GrungeTextureId
-		SmokeScale = 1.9, -- x the screen's longest side
-		VignetteImage = "", -- "rbxassetid://..."; "" = plain darker edges
+	Background = { -- client/Grit
+		Color = Color3.fromRGB(13, 13, 14),
+		Opacity = 0.96, -- over the game
+		SmokeOpacity = 0.3,
+		SmokeScale = 1.6, -- x the screen's width
+		GrimeTransparency = 0.05,
 		VignetteOpacity = 0.85,
-		VignetteSize = 0.3, -- plain edges: how far in, as a share of the screen
+		VignetteSize = 0.3, -- how far in, as a share of the screen
 	},
 
 	FaceBack = Color3.fromRGB(44, 42, 40), -- behind the headshots
-	SilhouetteBack = Color3.fromRGB(112, 14, 18), -- behind the black silhouettes
+	SilhouetteBack = Color3.fromRGB(98, 94, 89), -- behind the black silhouettes
 
 	Reel = {
 		SwapsPerSecond = 14, -- on average; with Quad it starts twice as fast
@@ -120,13 +157,18 @@ local RollConfig = {
 		EasingDirection = Enum.EasingDirection.Out,
 		Overshoot = 0.14, -- of a card, past the result
 		SettleTime = 0.16, -- seconds to snap back
+
+		-- The Survivor's is a wheel: every player comes by in turn, slow enough to
+		-- see each face, and the last few tick past one by one.
+		SurvivorSwapsPerSecond = 8,
+		SurvivorPop = 0.14, -- Landing.Pop for this card
 	},
 
 	-- Seconds.
 	Timing = {
 		FadeIn = 0.4,
 		FaceTimeout = 2.5, -- longest wait for the headshots to load
-		SurvivorRoll = 4.2,
+		SurvivorRoll = 4.6,
 		AfterSurvivor = 0.7,
 		ProtectorRoll = 2.4, -- the leftmost one
 		ProtectorGap = 0.3, -- each next one locks in this much later
@@ -143,7 +185,7 @@ local RollConfig = {
 		PopTime = 0.3,
 		FlashHold = 0.06, -- seconds the outline stays white
 		FlashFade = 0.35,
-		FlashThickness = 3,
+		FlashThickness = 1.6, -- x the border's, for a moment
 		RevealPop = 0.14, -- the Hunter's reveal
 	},
 

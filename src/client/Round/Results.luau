@@ -1,13 +1,19 @@
 --!strict
--- The results screen: who won, and a line per player with their stats and the
--- money they got. Counts as a menu (MenuChrome): the HUD is hidden and attacks
--- are off while it's up.
+-- The results: one word stamped on a torn sheet with a line saying what happened,
+-- a small note per player with the one stat that matters for their role, and the
+-- money you got next to CONTINUE. Counts as a menu (MenuChrome): the HUD is
+-- hidden and attacks are off while it's up. Looks: RoundConfig.Ui.Results.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoundConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("RoundConfig"))
+local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local Grit = require(script.Parent.Parent.Grit)
 local HudRoot = require(script.Parent.Parent.Hud.HudRoot)
+local LocalState = require(script.Parent.Parent.LocalState)
 local MenuChrome = require(script.Parent.Parent.MenuChrome)
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Motion = require(script.Parent.Parent.Shop.Motion)
@@ -15,119 +21,269 @@ local Widgets = require(script.Parent.Parent.Shop.Widgets)
 
 local C = Config.Ui.Colors
 local L = Config.Ui.Results
+local Textures = Config.Ui.Textures
 local T = Config.Text
 
 local Results = {}
 
 local NAME = "RoundResults"
 local DISPLAY_ORDER = 60 -- over the menus, under the roll screen
-local PADDING = 18
+
+local QUAD, QUART = Enum.EasingStyle.Quad, Enum.EasingStyle.Quart
+local OUT, IN = Enum.EasingDirection.Out, Enum.EasingDirection.In
+local MIDDLE = Vector2.new(0.5, 0.5)
 
 local canvas: Frame
 local page: Frame? = nil
+local remote: RemoteEvent
+local random = Random.new()
 
-local function columnText(row: Config.ResultRow, key: string): string
-	if key == "Role" then
-		return T.Roles[row.Role] or row.Role
-	elseif key == "Entity" then
-		return if row.Entity == "" then T.OwnAvatar else row.Entity
-	elseif key == "Alive" then
-		return string.format("%d:%02d", row.Alive // 60, row.Alive % 60)
-	elseif key == "Earned" then
-		return Widgets.money(row.Earned)
-	end
-	return tostring((row :: any)[key])
+local function bold(label: TextLabel)
+	label.FontFace = Font.new(label.FontFace.Family, Enum.FontWeight.Bold)
 end
 
--- One line of cells; `cell(column)` gives each one's text and colour.
-local function makeLine(parent: Instance, y: number, height: number, size: number, cell: (key: string, title: string) -> (string, Color3))
-	local x = 0
-	for _, column in L.Columns do
-		local text, color = cell(column.Key, column.Title)
-		local label = Widgets.text(parent, text, size, color)
-		label.Position = UDim2.new(x, 10, 0, y)
-		label.Size = UDim2.new(column.Width, -20, 0, height)
-		label.TextXAlignment = if column.Left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
-		x += column.Width
+-- A line of text across a card, at `y` in it.
+local function cardLine(card: Instance, y: number, text: string, size: number, color: Color3): TextLabel
+	local label = Widgets.text(card, text, size, color)
+	label.Position = UDim2.fromOffset(L.Card.Padding, y)
+	label.Size = UDim2.new(1, -L.Card.Padding * 2, 0, size + 2)
+	label.TextScaled = true -- long names shrink
+	Rough.new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = 8 }, label)
+	return label
+end
+
+local function paper(parent: Instance, name: string, position: UDim2, size: UDim2, rotation: number, z: number): ImageLabel
+	return Rough.new("ImageLabel", {
+		Name = name,
+		AnchorPoint = MIDDLE,
+		Position = position,
+		Size = size,
+		Rotation = rotation,
+		BackgroundTransparency = 1,
+		Image = Textures.Note,
+		ZIndex = z,
+	}, parent)
+end
+
+-- How wide a label's text is, before any scaling. Yields.
+local function measure(label: TextLabel): number
+	local params = Instance.new("GetTextBoundsParams")
+	params.Text = label.Text
+	params.Font = label.FontFace
+	params.Size = label.TextSize
+	params.Width = math.huge
+	local ok, bounds = pcall(TextService.GetTextBoundsAsync, TextService, params)
+	return if ok then bounds.X else #label.Text * label.TextSize * 0.68
+end
+
+-- The sheet with the word and the line. Returns what plays the stamp.
+local function makeSheet(stage: Frame, data: Config.ResultsData): () -> ()
+	local S, W = L.Sheet, L.Stamp
+	local sheet =
+		paper(stage, "Sheet", UDim2.new(0.5, 0, 0.5, S.Y), UDim2.fromOffset(S.Width, S.Height), S.Rotation, 3)
+	local at = UDim2.new(0.5, 0, 0.5, W.Y)
+
+	local splat = Rough.new("ImageLabel", {
+		Name = "Splat",
+		AnchorPoint = MIDDLE,
+		Position = at,
+		Size = UDim2.fromOffset(L.Splat.Size * L.Splat.From, L.Splat.Size * L.Splat.From),
+		Rotation = random:NextNumber(0, 360),
+		BackgroundTransparency = 1,
+		Image = Textures.Splat,
+		ImageColor3 = C.InkDim,
+		ImageTransparency = 1,
+		ZIndex = 1,
+	}, sheet)
+
+	local stamp = Rough.holder(sheet, UDim2.fromOffset(S.Width, W.Height), at, MIDDLE)
+	stamp.Name = "Stamp"
+	stamp.Rotation = W.Rotation
+	stamp.ZIndex = 2
+	stamp.Visible = false
+	local scale = Rough.new("UIScale", { Scale = W.From }, stamp)
+	local word = Widgets.text(stamp, T.Results.Words[data.Outcome] or data.Outcome, W.TextSize, C.Ink)
+	word.TextTruncate = Enum.TextTruncate.None
+	bold(word)
+	Widgets.texture(stamp, "Heavy", C.Ink, 1)
+	task.spawn(function() -- the frame is as wide as the word needs
+		local width = measure(word) + W.SidePadding * 2
+		stamp.Size = UDim2.fromOffset(math.min(width, S.Width - 50), W.Height)
+	end)
+	if W.Wear > 0 then
+		Rough.new("ImageLabel", { -- paper showing through the ink
+			Name = "Wear",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Image = UiConfig.GrungeTextureId,
+			ImageColor3 = C.Border,
+			ImageTransparency = 1 - W.Wear,
+			ScaleType = Enum.ScaleType.Crop,
+			ZIndex = 5,
+		}, stamp)
 	end
+
+	local text = T.Results.Lines[data.Line] or ""
+	local line = Widgets.text(sheet, if data.Detail then string.format(text, data.Detail) else text, L.Line.TextSize, C.Ink)
+	line.Name = "Line"
+	line.AnchorPoint = MIDDLE
+	line.Position = UDim2.new(0.5, 0, 0.5, L.Line.Y)
+	line.Size = UDim2.new(1, -90, 0, L.Line.TextSize + 6)
+
+	Motion.slideIn(sheet, Vector2.new(0, S.Slide), S.SlideTime, QUART)
+	Motion.fadeIn(line, L.FadeTime, L.Line.Delay)
+
+	return function()
+		stamp.Visible = true
+		Motion.tween(scale, W.Time, QUAD, IN, { Scale = 1 })
+		task.wait(W.Time)
+		if not sheet.Parent then
+			return
+		end
+		-- It lands.
+		splat.ImageTransparency = 1 - L.Splat.Opacity
+		local full = UDim2.fromOffset(L.Splat.Size, L.Splat.Size)
+		Motion.tween(splat, L.Splat.GrowTime, QUAD, OUT, { Size = full })
+		Motion.tween(splat, L.Splat.FadeTime, QUAD, IN, { ImageTransparency = 1 - L.Splat.Stain }, L.Splat.GrowTime)
+		Motion.punch(sheet, W.SheetPunch, W.ShakeTime)
+		local step = W.ShakeTime / W.ShakeSteps
+		for i = 1, W.ShakeSteps do
+			local side = if i % 2 == 1 then 1 else -1
+			local off = if i == W.ShakeSteps then 0 else W.Shake * side * (1 - (i - 1) / W.ShakeSteps)
+			Motion.tween(sheet, step, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, { Rotation = S.Rotation + off })
+			task.wait(step)
+			if not sheet.Parent then
+				return
+			end
+		end
+	end
+end
+
+local function makeCard(stage: Frame, row: Config.ResultRow, x: number, own: boolean, delay: number)
+	local K = L.Card
+	local card = paper(
+		stage,
+		"Card",
+		UDim2.new(0.5, x, 0.5, K.Y - (if own then K.OwnRaise else 0)),
+		UDim2.fromOffset(K.Width, K.Height),
+		random:NextNumber(-K.Rotation, K.Rotation),
+		if own then 5 else 4
+	)
+	card:SetAttribute("UserId", row.UserId)
+	if own then
+		Rough.new("UIScale", { Scale = K.OwnScale }, card)
+	end
+
+	local y = 12
+	cardLine(card, y, T.Roles[row.Role] or row.Role, K.RoleTextSize, C.InkDim)
+	y += K.RoleTextSize + 4
+	Rough.new("Frame", {
+		Name = "RoleLine",
+		Position = UDim2.fromOffset(K.Padding, y),
+		Size = UDim2.new(1, -K.Padding * 2, 0, K.LineHeight),
+		BackgroundColor3 = if row.Role == "Survivor" then C.Ink else (C.Roles :: any)[row.Role] or C.Ink,
+		BorderSizePixel = 0,
+		ZIndex = Widgets.Z.Content,
+	}, card)
+	y += K.LineHeight + 3
+	bold(cardLine(card, y, row.Name, K.NameTextSize, C.Ink))
+	y += K.NameTextSize + 1
+	cardLine(card, y, if row.Entity == "" then T.Results.Human else row.Entity, K.EntityTextSize, C.InkDim)
+	y += K.EntityTextSize + 4
+	local stat = T.Results.Stats[row.Role]
+	local value = (row :: any)[stat.Key] :: number
+	bold(cardLine(card, y, tostring(value), K.StatTextSize, C.Ink))
+	y += K.StatTextSize
+	cardLine(card, y, if value == 1 then stat.One else stat.Many, K.StatLabelTextSize, C.InkDim)
+
+	Motion.fadeIn(card, K.DropTime / 2, delay)
+	Motion.slideIn(card, Vector2.new(0, -K.Drop), K.DropTime, QUART, delay)
+end
+
+local function makeFooter(stage: Frame, data: Config.ResultsData, earned: number?)
+	local F = L.Footer
+	local width = F.ButtonWidth + (if earned then F.MoneyWidth + F.Gap else 0)
+	local footer = Rough.holder(
+		stage,
+		UDim2.fromOffset(width, F.ButtonHeight),
+		UDim2.new(0.5, 0, 0.5, F.Y),
+		MIDDLE
+	)
+	footer.Name = "Footer"
+	footer.ZIndex = 4
+
+	local money: TextLabel? = nil
+	if earned then
+		local label = Widgets.text(footer, "+$0", F.MoneyTextSize, C.Text)
+		label.Name = "Earned"
+		label.Size = UDim2.new(0, F.MoneyWidth, 1, 0)
+		label.TextXAlignment = Enum.TextXAlignment.Right
+		bold(label)
+		money = label
+	end
+	local button = Widgets.button(
+		footer,
+		UDim2.new(1, -F.ButtonWidth, 0, 0),
+		UDim2.fromOffset(F.ButtonWidth, F.ButtonHeight),
+		F.ButtonTextSize,
+		{ text = "", fill = C.Box, color = C.Text, enabled = true },
+		function()
+			remote:FireServer("Continue")
+			Results.hide()
+		end
+	)
+	button.frame.Name = "Continue"
+	Motion.fadeIn(footer, L.FadeTime, F.Delay)
+
+	-- The countdown on the button, and the money counting up.
+	local opened = LocalState.now()
+	task.spawn(function()
+		while footer.Parent do
+			local left = math.max(0, math.ceil(data.EndsAt - LocalState.now()))
+			button.label.Text = string.format(T.Results.Continue, left)
+			if money and earned then
+				local t = math.clamp((LocalState.now() - opened - F.Delay) / F.CountTime, 0, 1)
+				money.Text = "+" .. Widgets.money(math.floor(earned * (1 - (1 - t) ^ 2) + 0.5))
+			end
+			task.wait()
+		end
+	end)
 end
 
 local function build(data: Config.ResultsData): Frame
 	local new = Rough.holder(canvas, UDim2.fromScale(1, 1))
 	new.Name = "Page"
-	local dim = Rough.new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = L.Dim,
-		BorderSizePixel = 0,
-		Active = true,
-		ZIndex = 0,
-	}, new)
-	Widgets.smoke(dim)
+	local back = Grit.background(new, L.Background, true)
+	local size = UiConfig.Scale.ReferenceSize
+	local stage = Rough.holder(new, UDim2.fromOffset(size.X, size.Y), UDim2.fromScale(0.5, 0.5), MIDDLE)
+	stage.Name = "Stage"
+	stage.ZIndex = 2
 
-	local heading = Rough.holder(
-		new,
-		UDim2.fromOffset(L.HeadingWidth, L.HeadingHeight),
-		UDim2.fromScale(0.5, 0.09),
-		Vector2.new(0.5, 0)
-	)
-	heading.Name = "Heading"
-	Widgets.texture(heading, "Brush", C.Border, Widgets.Z.Brush)
-	local title = Widgets.text(heading, T.Outcomes[data.Outcome] or data.Outcome, L.HeadingTextSize, C.Ink)
-	title.FontFace = Font.new(title.FontFace.Family, Enum.FontWeight.Bold)
+	local playStamp = makeSheet(stage, data)
 
-	local winner = Config.Winners[data.Outcome]
-	local line = if winner == "Hunter" then T.HunterWins elseif winner == "Saviors" then T.SaviorsWin else T.NobodyWins
-	local accent = if winner == "Hunter" then C.Roles.Hunter elseif winner == "Saviors" then C.Roles.Protector else C.Dim
-	local sub = Widgets.text(new, line, L.SubTextSize, C.Text)
-	sub.AnchorPoint = Vector2.new(0.5, 0)
-	sub.Position = UDim2.new(0.5, 0, 0.09, L.HeadingHeight + 14)
-	sub.Size = UDim2.fromOffset(L.HeadingWidth, L.SubTextSize + 6)
-	Rough.new("Frame", { -- the only bit of the side's colour
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.09, L.HeadingHeight + 14 + L.SubTextSize + 12),
-		Size = UDim2.fromOffset(120, 3),
-		BackgroundColor3 = accent,
-		BorderSizePixel = 0,
-	}, new)
-
-	local rowsTop = PADDING + L.HeaderTextSize + 14
-	local height = rowsTop + #data.Rows * L.RowHeight + PADDING
-	local top = L.HeadingHeight + 14 + L.SubTextSize + 34
-	local box = Widgets.panel(
-		new,
-		UDim2.new(0.5, -L.Width / 2, 0.09, top),
-		UDim2.fromOffset(L.Width, height),
-		C.Box,
-		0.1
-	)
-	box.Name = "Rows"
-	local inside = Rough.holder(box, UDim2.new(1, -PADDING * 2, 1, 0), UDim2.fromOffset(PADDING, 0))
-	inside.ZIndex = Widgets.Z.Content
-	makeLine(inside, PADDING, L.HeaderTextSize + 4, L.HeaderTextSize, function(_, header)
-		return header, C.Dim
-	end)
+	-- The cards side by side; your own is wider, so the row is measured first.
+	local own: Config.ResultRow? = nil
+	local widths: { number } = {}
+	local total = -L.Card.Gap
 	for i, row in data.Rows do
-		local own = row.UserId == Players.LocalPlayer.UserId
-		local strip = Rough.new("Frame", {
-			Name = "Row" .. i,
-			Position = UDim2.fromOffset(0, rowsTop + (i - 1) * L.RowHeight),
-			Size = UDim2.new(1, 0, 0, L.RowHeight),
-			BackgroundColor3 = if own then C.OwnRow else C.Row,
-			BackgroundTransparency = if own or i % 2 == 1 then 0 else 1,
-			BorderSizePixel = 0,
-			ZIndex = Widgets.Z.Content,
-		}, inside)
-		makeLine(strip, 0, L.RowHeight, L.RowTextSize, function(key)
-			local color = if key == "Role"
-				then (C.Roles :: any)[row.Role] or C.Text
-				elseif key == "Earned" and not row.Won then C.Dim
-				else C.Text
-			return columnText(row, key), color
-		end)
+		local mine = row.UserId == Players.LocalPlayer.UserId
+		own = if mine then row else own
+		widths[i] = L.Card.Width * (if mine then L.Card.OwnScale else 1)
+		total += widths[i] + L.Card.Gap
 	end
+	local x = -total / 2
+	for i, row in data.Rows do
+		makeCard(stage, row, x + widths[i] / 2, row == own, L.Card.Delay + (i - 1) * L.Card.Stagger)
+		x += widths[i] + L.Card.Gap
+	end
+	makeFooter(stage, data, if own then own.Earned else nil)
 
-	Motion.slideIn(heading, Vector2.new(0, -40), 0.35, Enum.EasingStyle.Quart)
+	Motion.fadeIn(back, L.FadeTime)
+	task.delay(L.Stamp.Delay, function()
+		if new.Parent then
+			playStamp()
+		end
+	end)
 	return new
 end
 
@@ -150,6 +306,7 @@ function Results.show(data: Config.ResultsData)
 end
 
 function Results.init()
+	remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundEvent") :: RemoteEvent
 	canvas = HudRoot.makeCanvas(NAME, DISPLAY_ORDER)
 	;(canvas.Parent :: ScreenGui).Enabled = false
 end

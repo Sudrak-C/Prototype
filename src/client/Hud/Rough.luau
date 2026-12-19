@@ -284,18 +284,6 @@ function Rough.setPanelAlpha(panel: Panel, alpha: number)
 	apply(panel)
 end
 
--- For panels made with an `outline`.
-function Rough.setOutline(panel: Panel, color: Color3, thickness: number)
-	panel.stroke.Color = color
-	panel.stroke.Thickness = thickness
-	for _, segment in panel.segments do
-		segment.BackgroundColor3 = color
-	end
-	if panel.edge then
-		panel.edge.ImageColor3 = color
-	end
-end
-
 -- Re-applies the edge style to every panel when /edges changes it. Call once.
 function Rough.watchStyle()
 	ReplicatedStorage:GetAttributeChangedSignal("HudEdgeStyle"):Connect(function()

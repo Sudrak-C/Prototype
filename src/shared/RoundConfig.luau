@@ -35,7 +35,7 @@ export type Check = {
 }
 export type Verdict = "Perfect" | "Good" | "Miss"
 
--- One line of the results screen.
+-- One player on the results screen (which shows only some of it).
 export type ResultRow = {
 	UserId: number,
 	Name: string,
@@ -48,7 +48,8 @@ export type ResultRow = {
 	Earned: number,
 	Won: boolean,
 }
-export type ResultsData = { Outcome: Outcome, EndsAt: number, Rows: { ResultRow } }
+-- Line is one of Text.Results.Lines, Detail what goes into it.
+export type ResultsData = { Outcome: Outcome, Line: string, Detail: string?, EndsAt: number, Rows: { ResultRow } }
 
 local RoundConfig = {
 	Commands = {
@@ -115,7 +116,7 @@ local RoundConfig = {
 
 	Levers = {
 		Count = 5, -- of the LeverSpots, at random
-		PullSeconds = 6, -- of holding, without checks
+		PullSeconds = 12, -- of holding, without any bonus; it also goes on during checks
 		Range = 9, -- studs from the lever
 		RangeTolerance = 3, -- more, on the server, for lag
 		HandleTurn = 110, -- degrees from untouched to done
@@ -124,22 +125,24 @@ local RoundConfig = {
 		ChecksMin = 2,
 		ChecksMax = 3,
 		ChecksFrom = 0.12,
-		ChecksTo = 0.9,
-		ChecksApart = 0.18, -- at least this much progress between two
+		ChecksTo = 0.8,
+		ChecksApart = 0.26, -- at least this much progress between two
+		CheckGap = 0.8, -- and at least this many seconds from a result to the next check
 
 		CheckLead = 0.5, -- seconds the bar shows before the needle moves
 		NeedleSeconds = 1.5, -- for one pass over the bar
 		ZoneSize = 0.15, -- share of the bar
 		PerfectSize = 0.045, -- in the middle of the zone
-		ZoneCenterMin = 0.4,
-		ZoneCenterMax = 0.85,
+		ZoneCenterMin = 0.48, -- clear of the lever's name on the left...
+		ZoneCenterMax = 0.72, -- ...and the % on the right
 		ZoneMax = 0.4, -- however much everything below widens it
 		SaviorRange = 15, -- a living Savior this close...
 		SaviorZone = 1.35, -- ...makes the zone this much wider
 		LatencyTolerance = 0.35, -- a press may reach the server this much late
 		ZoneGrace = 0.012, -- share of the bar forgiven on both sides
 
-		PerfectBonus = 0.08, -- of the whole lever
+		GoodBonus = 0.06, -- of the whole lever
+		PerfectBonus = 0.12,
 		MissPenalty = 0.25,
 	},
 
@@ -192,6 +195,7 @@ local RoundConfig = {
 		Textures = {
 			Note = "rbxassetid://96951636226233", -- a torn note
 			Ring = "rbxassetid://119023801379966", -- the markers
+			Splat = "rbxassetid://71525643917226", -- behind the stamped word
 		},
 
 		Colors = {
@@ -201,17 +205,16 @@ local RoundConfig = {
 			InkDim = Color3.fromRGB(70, 67, 63),
 			Box = Color3.fromRGB(10, 10, 10),
 			Border = Color3.fromRGB(226, 222, 212),
-			Track = Color3.fromRGB(34, 34, 34),
-			Progress = Color3.fromRGB(196, 192, 184),
-			Zone = Color3.fromRGB(104, 122, 92), -- a flat grey green
-			Perfect = Color3.fromRGB(168, 190, 148),
+			Track = Color3.fromRGB(20, 20, 20),
+			Progress = Color3.fromRGB(112, 109, 103),
+			ProgressFlash = Color3.fromRGB(255, 255, 255), -- for a moment after a hit
+			Zone = Color3.fromRGB(138, 164, 116), -- a flat grey green
+			Perfect = Color3.fromRGB(214, 232, 190),
 			Needle = Color3.fromRGB(255, 255, 255),
 			Ping = Color3.fromRGB(205, 24, 30), -- the Hunter's marks
 			Marker = Color3.fromRGB(236, 234, 228), -- the exit
 			Echo = Color3.fromRGB(205, 24, 30), -- the Hunter's outline (Echo Sense)
-			Row = Color3.fromRGB(20, 20, 20), -- results: every other line...
-			OwnRow = Color3.fromRGB(52, 51, 49), -- ...and your own
-			-- Only for the small role words.
+			-- Only for thin lines.
 			Roles = {
 				Survivor = Color3.fromRGB(232, 226, 208),
 				Protector = Color3.fromRGB(96, 138, 180),
@@ -219,25 +222,33 @@ local RoundConfig = {
 			},
 		},
 
-		-- The lever box, above the health bar.
+		-- The lever bar, above the health bar. The timing checks are on it.
 		Lever = {
-			Width = 400,
-			Height = 64,
-			Bottom = 104, -- from the bottom of the screen
-			TitleTextSize = 22,
-			BarHeight = 12,
-			Padding = 16,
-			-- The torn note with the timing check, above that box.
-			NoteWidth = 460,
-			NoteHeight = 124,
-			NoteGap = 10,
-			CheckHeight = 26,
-			NeedleWidth = 4,
-			NeedleOver = 8, -- the needle sticks out this much above and below
-			HintTextSize = 19,
-			VerdictSeconds = 0.7,
+			Width = 460,
+			Height = 50,
+			Bottom = 84, -- from the bottom of the screen
+			Border = 5, -- the bar stays this far inside the frame's outer edge
+			TextSize = 31,
+			TextInset = 16,
+			TextStroke = 2.5, -- the hard outline that keeps it readable on the fill
+			SmoothTime = 0.12, -- seconds the fill takes to catch up
+			NeedleWidth = 5,
+			NeedleOver = 7, -- the needle sticks out this much above and below
+			-- The key to press, over the zone; then PERFECT, MISSED...
+			TagTextSize = 20,
+			TagGap = 8,
+			VerdictSeconds = 0.5,
+			-- Punches: x its size, then back.
+			GoodPunch = 1.06,
+			PerfectPunch = 1.14,
+			PunchTime = 0.22,
+			FlashTime = 0.35,
+			MissShake = 1.6, -- degrees
+			MissShakeTime = 0.3,
+			MissShakeSteps = 5,
 			PromptWidth = 190,
 			PromptHeight = 40,
+			PromptTextSize = 22,
 		},
 
 		-- LEVERS x/5, next to the timer.
@@ -257,33 +268,84 @@ local RoundConfig = {
 			FadeShare = 0.5, -- of a ping's time it spends fading
 		},
 
+		-- The results: one word stamped on a torn sheet, a card per player, and what
+		-- you earned next to CONTINUE. Positions are from the middle of the screen.
 		Results = {
-			Width = 1060,
-			HeadingWidth = 760,
-			HeadingHeight = 96,
-			HeadingTextSize = 56,
-			SubTextSize = 24,
-			RowHeight = 38,
-			RowTextSize = 21,
-			HeaderTextSize = 16,
-			Dim = 0.2, -- transparency of the black behind it
-			-- Name, share of the width, alignment. In this order.
-			Columns = {
-				{ Key = "Name", Title = "PLAYER", Width = 0.24, Left = true },
-				{ Key = "Role", Title = "ROLE", Width = 0.13, Left = true },
-				{ Key = "Entity", Title = "ENTITY", Width = 0.15, Left = true },
-				{ Key = "Levers", Title = "LEVERS", Width = 0.09, Left = false },
-				{ Key = "Damage", Title = "DAMAGE", Width = 0.1, Left = false },
-				{ Key = "Deaths", Title = "DEATHS", Width = 0.09, Left = false },
-				{ Key = "Alive", Title = "ALIVE", Width = 0.09, Left = false },
-				{ Key = "Earned", Title = "EARNED", Width = 0.11, Left = false },
+			-- What's behind it, over the game (client/Grit).
+			Background = {
+				Color = Color3.fromRGB(12, 12, 13),
+				Opacity = 0.72,
+				SmokeOpacity = 0.3,
+				SmokeScale = 1.6,
+				GrimeTransparency = 0.05,
+				VignetteOpacity = 0.9,
+				VignetteSize = 0.34,
+			},
+			FadeTime = 0.3,
+
+			Sheet = { Y = -158, Width = 700, Height = 290, Rotation = -1.5, Slide = 60, SlideTime = 0.35 },
+			Stamp = {
+				Y = -22, -- from the middle of the sheet
+				TextSize = 96,
+				Height = 112,
+				SidePadding = 34, -- the stamp's frame, around the word
+				Rotation = -4,
+				Delay = 0.45, -- after the screen opens
+				From = 1.6, -- x its size
+				Time = 0.14,
+				Wear = 0.45, -- opacity of the worn patches in the ink; 0 = none
+				SheetPunch = 1.03,
+				Shake = 1.8, -- degrees the sheet rocks when it lands
+				ShakeTime = 0.35,
+				ShakeSteps = 5,
+			},
+			Splat = {
+				Size = 420,
+				From = 0.6, -- x Size, when the stamp lands
+				Opacity = 0.75,
+				Stain = 0.16, -- what's left of it
+				GrowTime = 0.12,
+				FadeTime = 0.5,
+			},
+			Line = { Y = 88, TextSize = 25, Delay = 0.75 }, -- from the middle of the sheet
+
+			Card = {
+				Y = 82,
+				Width = 150,
+				Height = 132,
+				Gap = 12,
+				OwnScale = 1.16, -- your own is bigger...
+				OwnRaise = 12, -- ...and sits higher
+				Rotation = 2.5, -- at most, at random
+				Padding = 16,
+				RoleTextSize = 13,
+				NameTextSize = 22,
+				EntityTextSize = 16,
+				StatTextSize = 28,
+				StatLabelTextSize = 12,
+				LineHeight = 2, -- in the role's colour
+				Drop = 46,
+				DropTime = 0.28,
+				Delay = 0.95,
+				Stagger = 0.08,
+			},
+
+			Footer = {
+				Y = 232,
+				Delay = 1.2,
+				MoneyWidth = 190,
+				MoneyTextSize = 46,
+				CountTime = 0.9, -- counting up from $0
+				Gap = 26,
+				ButtonWidth = 270,
+				ButtonHeight = 60,
+				ButtonTextSize = 26,
 			},
 		},
 	},
 
 	Text = {
 		Roles = { Survivor = "SURVIVOR", Protector = "SAVIOR", Hunter = "HUNTER" } :: { [string]: string },
-		OwnAvatar = "-",
 		-- Under the timer.
 		Captions = {
 			Lobby = "next round",
@@ -299,7 +361,7 @@ local RoundConfig = {
 		Lever = "LEVER %d/%d",
 		TestLever = "TIMING TEST",
 		Prompt = "HOLD E",
-		CheckHint = "PRESS SPACE IN THE GREEN",
+		PressKeys = { Keyboard = "SPACE", Gamepad = "A", Touch = "TAP" },
 		Verdicts = { Perfect = "PERFECT", Good = "GOOD", Miss = "MISSED" } :: { [string]: string },
 		Held = "THE HUNT STARTS IN",
 		Respawn = "YOU COME BACK IN",
@@ -307,18 +369,49 @@ local RoundConfig = {
 		Exit = "EXIT",
 		Extraction = "EXTRACTION",
 		Distance = "%d studs",
-		Outcomes = {
-			Escaped = "SURVIVOR ESCAPED",
-			SurvivorDied = "SURVIVOR DIED",
-			HunterDied = "HUNTER BANISHED",
-			OutOfTime = "OUT OF TIME",
-			SurvivorLeft = "SURVIVOR LEFT",
-			HunterLeft = "HUNTER LEFT",
-			Stopped = "ROUND STOPPED",
-		} :: { [string]: string },
-		SaviorsWin = "THE SURVIVOR AND THE SAVIORS WIN",
-		HunterWins = "THE HUNTER WINS",
-		NobodyWins = "NOBODY WINS",
+		-- Names of the exits, for the results.
+		Sides = {
+			North = "north gate",
+			South = "south gate",
+			East = "east gate",
+			West = "west gate",
+			Unknown = "gate",
+		},
+		Results = {
+			-- The stamped word.
+			Words = {
+				Escaped = "ESCAPED",
+				SurvivorDied = "TAKEN",
+				HunterDied = "BANISHED",
+				OutOfTime = "LOST",
+				SurvivorLeft = "FLED",
+				HunterLeft = "FLED",
+				Stopped = "STOPPED",
+			} :: { [string]: string },
+			-- What happened, under it. %s is the gate, or the time on the clock.
+			Lines = {
+				Escaped = "The Survivor escaped through the %s.",
+				EscapedExtraction = "The Survivor got out at the extraction point.",
+				SurvivorDied = "The Hunter took the Survivor at %s.",
+				SurvivorDiedPrep = "The Survivor died before the hunt began.",
+				SurvivorDiedOvertime = "The Hunter took the Survivor in overtime.",
+				HunterDied = "The Hunter was banished at %s.",
+				HunterDiedPrep = "The Hunter was gone before the hunt began.",
+				HunterDiedOvertime = "The Hunter was banished in overtime.",
+				OutOfTime = "The Survivor never reached the extraction point.",
+				SurvivorLeft = "The Survivor left the game.",
+				HunterLeft = "The Hunter left the game.",
+				Stopped = "The round was stopped.",
+			} :: { [string]: string },
+			Human = "Human", -- the Survivor, who has no entity
+			-- The one stat on each card: a field of ResultRow and its name.
+			Stats = {
+				Survivor = { Key = "Levers", One = "LEVER PULLED", Many = "LEVERS PULLED" },
+				Protector = { Key = "Damage", One = "DAMAGE DEALT", Many = "DAMAGE DEALT" },
+				Hunter = { Key = "Damage", One = "DAMAGE DEALT", Many = "DAMAGE DEALT" },
+			} :: { [string]: { Key: string, One: string, Many: string } },
+			Continue = "CONTINUE (%d)",
+		},
 		-- Messages the server sends by name.
 		Notices = {
 			PrepSurvivor = "You are the SURVIVOR. Pull %d levers and get out.",

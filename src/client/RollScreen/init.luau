@@ -4,7 +4,7 @@
 --   RollScreen.play(results)  shows it; doesn't wait. If one is already
 --                             showing, that one is removed first.
 --   RollScreen.stop()         removes it right away.
--- Order: the Survivor alone, then all Protectors together (locking in from
+-- Order: the Survivor alone, on a wheel with everyone in the lobby, then all Protectors together (locking in from
 -- left to right), then the Hunter as a silhouette that is revealed.
 
 local Players = game:GetService("Players")
@@ -13,7 +13,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("RollConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local Grit = require(script.Parent.Grit)
 local Rough = require(script.Parent.Hud.Rough)
+local Widgets = require(script.Parent.Shop.Widgets)
 local Card = require(script.Card)
 local Faces = require(script.Faces)
 local Session = require(script.Session)
@@ -22,8 +24,6 @@ local Sounds = require(script.Sounds)
 local Accents = UiConfig.Accents
 local Layout = Config.Layout
 local Timing = Config.Timing
-
-local BLACK = Color3.new(0, 0, 0)
 
 local RollScreen = {}
 
@@ -60,70 +60,6 @@ local function makeFader(roots: { Instance }): (amount: number) -> ()
 	end
 end
 
-local function viewport(): Vector2
-	local camera = workspace.CurrentCamera
-	return if camera then camera.ViewportSize else UiConfig.Scale.ReferenceSize
-end
-
--- Black, the smoke texture and a vignette, over the whole screen.
-local function makeBackground(gui: ScreenGui)
-	local settings = Config.Background
-	local black = Rough.new("Frame", {
-		Name = "Background",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = BLACK,
-		BackgroundTransparency = 1 - settings.Opacity,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-		ZIndex = 1,
-	}, gui)
-
-	if UiConfig.GrungeTextureId ~= "" then
-		local view = viewport()
-		local side = math.max(view.X, view.Y) * settings.SmokeScale
-		Rough.new("ImageLabel", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(random:NextNumber(0.4, 0.6), random:NextNumber(0.4, 0.6)),
-			Size = UDim2.fromOffset(side, side),
-			Rotation = random:NextNumber(0, 360),
-			BackgroundTransparency = 1,
-			Image = UiConfig.GrungeTextureId,
-			ImageTransparency = 1 - settings.SmokeOpacity,
-			ZIndex = 1,
-		}, black)
-	end
-
-	if settings.VignetteImage ~= "" then
-		Rough.new("ImageLabel", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Image = settings.VignetteImage,
-			ImageTransparency = 1 - settings.VignetteOpacity,
-			ZIndex = 2,
-		}, black)
-		return
-	end
-	local size = math.clamp(settings.VignetteSize, 0.01, 0.49)
-	for _, rotation in { 0, 90 } do
-		local edges = Rough.new("Frame", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundColor3 = BLACK,
-			BackgroundTransparency = 1 - settings.VignetteOpacity,
-			BorderSizePixel = 0,
-			ZIndex = 2,
-		}, black)
-		Rough.new("UIGradient", {
-			Rotation = rotation,
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0),
-				NumberSequenceKeypoint.new(size, 1),
-				NumberSequenceKeypoint.new(1 - size, 1),
-				NumberSequenceKeypoint.new(1, 0),
-			}),
-		}, edges)
-	end
-end
-
 local function makeGui(name: string, insets: Enum.ScreenInsets, order: number): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = name
@@ -148,6 +84,7 @@ local function makeContent(session: Session.Session, size: Vector2): (ScreenGui,
 		local space = gui.AbsoluteSize
 		if space.X > 0 and space.Y > 0 then
 			scale.Scale = math.min(space.X / size.X, space.Y / size.Y)
+			Widgets.setScale(gui, scale.Scale)
 		end
 	end
 	fit()
@@ -163,7 +100,7 @@ local function makeEntries(
 	results: Config.Results,
 	faces: { Faces.Face },
 	pick: Config.Pick,
-	pile: "Protectors" | "Hunters" | nil,
+	pile: "Protectors" | "Hunters",
 	count: number,
 	silhouette: boolean
 ): { Card.Entry }
@@ -177,11 +114,29 @@ local function makeEntries(
 			repeat
 				index = random:NextInteger(1, #lobby)
 			until #lobby < 3 or (index ~= last and (i ~= count or index ~= pick.Member))
-			local choices: { string } = if pile then (lobby[index] :: any)[pile] else {}
+			local choices: { string } = (lobby[index] :: any)[pile]
 			entity = if #choices > 0 then choices[random:NextInteger(1, #choices)] else nil
 		end
 		last = index
 		entries[i] = { name = lobby[index].Name, face = faces[index], entity = entity, silhouette = silhouette }
+	end
+	return entries
+end
+
+-- The Survivor's wheel: everyone in the lobby by turns in one random order, that
+-- comes out at the pick. One more after it for the overshoot.
+local function makeWheel(results: Config.Results, faces: { Faces.Face }, pick: Config.Pick, count: number): { Card.Entry }
+	local lobby = results.Lobby
+	local order: { number } = {}
+	for i = 1, #lobby do
+		order[i] = i
+	end
+	random:Shuffle(order)
+	local start = table.find(order, pick.Member) or 1
+	local entries: { Card.Entry } = {}
+	for i = 1, count + 2 do
+		local member = order[(start - 1 + i - (count + 1)) % #order + 1]
+		entries[i] = { name = lobby[member].Name, face = faces[member], entity = nil, silhouette = false }
 	end
 	return entries
 end
@@ -193,8 +148,9 @@ local function perform(session: Session.Session, results: Config.Results)
 	local faces, facesReady = Faces.load(results.Lobby)
 
 	-- Layout: three rows, each a label with its cards below.
-	makeBackground(gui)
-	local rowHeight = Layout.LabelHeight + Card.Size.Y + Layout.RowGap
+	Grit.background(gui, Config.Background, false)
+	local headHeight = Layout.LabelHeight + Layout.LabelGap
+	local rowHeight = headHeight + Card.Size.Y + Layout.RowGap
 	local widest = math.max(#results.Protectors, 1)
 	local cardsGui, content = makeContent(
 		session,
@@ -204,28 +160,36 @@ local function perform(session: Session.Session, results: Config.Results)
 		)
 	)
 
-	local function makeRow(row: number, label: string, cards: number, accent: Color3): { Card.Card }
+	local function makeRow(row: number, label: string, cards: number, accent: Color3, border: string): { Card.Card }
 		local y = Layout.TopMargin + rowHeight * (row - 1)
-		local text = Rough.text(content, label, Layout.LabelTextSize)
-		text.Position = UDim2.fromOffset(0, y)
-		text.Size = UDim2.new(1, 0, 0, Layout.LabelHeight)
+		local strip = Rough.holder(
+			content,
+			UDim2.fromOffset(Layout.LabelWidth, Layout.LabelHeight),
+			UDim2.new(0.5, 0, 0, y),
+			Vector2.new(0.5, 0)
+		)
+		strip.Name = "Heading"
+		Widgets.textureFrom(strip, Config.Heading.Brush, "Brush", Config.Heading.Color, Widgets.Z.Brush)
+		local text = Widgets.text(strip, label, Layout.LabelTextSize, Config.Heading.TextColor)
+		text.FontFace = Font.new(text.FontFace.Family, Enum.FontWeight.Bold)
 
 		local list: { Card.Card } = {}
 		for i = 1, cards do
 			local x = (i - (cards + 1) / 2) * (Card.Size.X + Layout.CardGap)
-			local position = UDim2.new(0.5, x, 0, y + Layout.LabelHeight + Card.Size.Y / 2)
-			list[i] = Card.new(session, sounds, content, position, accent)
+			local position = UDim2.new(0.5, x, 0, y + headHeight + Card.Size.Y / 2)
+			list[i] = Card.new(session, sounds, content, position, accent, border)
 		end
 		return list
 	end
-	local survivor = makeRow(1, Config.Labels.Survivor, 1, Accents.SurvivorAccent)[1]
-	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, Accents.SaviorAccent)
-	local hunter = makeRow(3, Config.Labels.Hunter, 1, Accents.HunterAccent)[1]
+	local big, small = Config.Card.BigBorder, Config.Card.SmallBorder
+	local survivor = makeRow(1, Config.Labels.Survivor, 1, Accents.SurvivorAccent, big)[1]
+	local protectors = makeRow(2, Config.Labels.Protectors, #results.Protectors, Accents.SaviorAccent, small)
+	local hunter = makeRow(3, Config.Labels.Hunter, 1, Accents.HunterAccent, big)[1]
 
 	local function roll(
 		card: Card.Card,
 		pick: Config.Pick,
-		pile: "Protectors" | "Hunters" | nil,
+		pile: "Protectors" | "Hunters",
 		seconds: number,
 		silhouette: boolean
 	)
@@ -247,7 +211,9 @@ local function perform(session: Session.Session, results: Config.Results)
 	end
 
 	-- 1. The Survivor, alone.
-	roll(survivor, results.Survivor, nil, Timing.SurvivorRoll, false)
+	local turns = math.max(1, math.round(Timing.SurvivorRoll * Config.Reel.SurvivorSwapsPerSecond))
+	local wheel = makeWheel(results, faces, results.Survivor, turns)
+	survivor.roll(wheel, turns, Timing.SurvivorRoll, Config.Reel.SurvivorPop)
 	session.wait(Timing.SurvivorRoll + settle + Timing.AfterSurvivor)
 
 	-- 2. All Protectors at once, locking in from left to right.

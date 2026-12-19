@@ -95,7 +95,7 @@ local function findNear(): Model?
 end
 
 -- Every frame.
-function LeverInput.update()
+function LeverInput.update(dt: number)
 	near = findNear()
 	if asked and (LocalState.menuOpen or not near) then
 		letGo()
@@ -109,10 +109,11 @@ function LeverInput.update()
 	if pulling() and near then
 		LeverView.showProgress(
 			string.format(Config.Text.Lever, done + 1, total),
-			(near:GetAttribute("Progress") :: number?) or 0
+			(near:GetAttribute("Progress") :: number?) or 0,
+			dt
 		)
 	else
-		LeverView.showProgress(if check and not pulling() then Config.Text.TestLever else nil, 0)
+		LeverView.showProgress(if check and not pulling() then Config.Text.TestLever else nil, nil, dt)
 	end
 	LeverView.showPrompt(near ~= nil and not pulling())
 

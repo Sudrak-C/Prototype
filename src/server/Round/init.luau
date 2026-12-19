@@ -7,6 +7,7 @@
 --   "Check", "Verdict"         timing checks (Levers)
 --   "Echo" (hunter, seconds)   Echo Sense: outline the Hunter
 --   "Results" (data)           the results screen
+-- and from a client: "Continue", to leave the results for the lobby early.
 -- Parts: Roster (who's who, stats), Spawner (bodies), Map (markers), Levers,
 -- Exits, SurvivorKit and Items (the loadout), MapTest (/maptest).
 -- Without a Workspace.Map no round starts and the place works as it did before.
@@ -39,6 +40,7 @@ local LOBBY_TICK = 0.5 -- seconds between looks at the map and the player count
 
 local phase: Config.Phase = "Lobby"
 local outcome: Config.Outcome? = nil -- set = the round is over
+local story: { line: string, detail: string? }? = nil -- how it ended, for the results screen
 local roundId = 0 -- goes up with every round, so old respawns do nothing
 local map: Map.Found? = nil
 local startNow = false -- /round start
@@ -57,9 +59,26 @@ local function setPhase(new: Config.Phase, endsAt: number?)
 	ReplicatedStorage:SetAttribute("RoundPhase", new)
 end
 
-local function finish(how: Config.Outcome)
+-- The match clock as the players see it: "3:12".
+local function clock(): string
+	local seconds = math.max(0, math.ceil(MatchTimer.remaining()))
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+-- `line` is one of RoundConfig.Text.Results.Lines, `detail` what goes into it.
+local function finish(how: Config.Outcome, line: string?, detail: string?)
 	if not outcome and phase ~= "Lobby" and phase ~= "End" then
 		outcome = how
+		story = { line = line or how, detail = detail }
+	end
+end
+
+-- Someone was killed: says when, in the words of the phase it happened in.
+local function finishDeath(how: Config.Outcome)
+	if phase == "Match" then
+		finish(how, nil, clock())
+	else
+		finish(how, how .. phase)
 	end
 end
 
@@ -142,9 +161,9 @@ local function onDied(player: Player): boolean
 		Roster.stoppedLiving(member)
 		member.deaths += 1
 		if member.role == "Survivor" then
-			finish("SurvivorDied")
+			finishDeath("SurvivorDied")
 		elseif member.role == "Hunter" then
-			finish("HunterDied")
+			finishDeath("HunterDied")
 		elseif not outcome then
 			respawnLater(member)
 		end
@@ -172,8 +191,13 @@ local function checkEscape()
 	local survivor = Roster.find("Survivor")
 	if survivor then
 		local _, root = Roster.body(survivor)
-		if root and Exits.isOut(root.Position) then
-			finish("Escaped")
+		local exit = if root then Exits.usedBy(root.Position) else nil
+		if exit and map then
+			if exit == map.extraction then
+				finish("Escaped", "EscapedExtraction")
+			else
+				finish("Escaped", nil, Exits.label(map, exit))
+			end
 		end
 	end
 end
@@ -305,7 +329,25 @@ local function play(found: Map.Found)
 	finish("OutOfTime")
 end
 
--- The results screen: pays everyone and shows who did what.
+-- Stops a body where it is, for behind the results screen.
+local function freeze(char: Model)
+	char:SetAttribute("Invulnerable", true)
+	Status.setBusy(char, true)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.Anchored = true
+	end
+end
+
+-- Takes someone out of the round and back to the lobby as themselves.
+local function sendToLobby(player: Player)
+	Roster.remove(player)
+	SurvivorKit.clear(player)
+	task.spawn(Spawner.spawn, player, nil, Map.lobbySpawn())
+end
+
+-- The results screen: pays everyone and shows how it ended. Over early once
+-- everybody who played has pressed CONTINUE.
 local function showResults(how: Config.Outcome)
 	local endsAt = now() + Config.EndSeconds
 	setPhase("End", endsAt)
@@ -321,7 +363,7 @@ local function showResults(how: Config.Outcome)
 		Roster.stoppedLiving(member)
 		local char = member.player.Character
 		if char then
-			char:SetAttribute("Invulnerable", true)
+			freeze(char)
 		end
 		member.player:SetAttribute("RespawnAt", nil)
 		local won = winner ~= nil and (winner == "Hunter") == (member.role == "Hunter")
@@ -347,9 +389,15 @@ local function showResults(how: Config.Outcome)
 	table.sort(rows, function(a, b)
 		return if a.Role ~= b.Role then order[a.Role] < order[b.Role] else a.Name < b.Name
 	end)
-	local data: Config.ResultsData = { Outcome = how, EndsAt = endsAt, Rows = rows }
+	local data: Config.ResultsData = {
+		Outcome = how,
+		Line = if story then story.line else how,
+		Detail = if story then story.detail else nil,
+		EndsAt = endsAt,
+		Rows = rows,
+	}
 	remote:FireAllClients("Results", data)
-	while now() < endsAt do
+	while now() < endsAt and (#rows == 0 or #Roster.all() > 0) do
 		task.wait(Config.RoundTick)
 	end
 end
@@ -357,15 +405,12 @@ end
 -- Everyone back to the lobby as themselves, and the map as it was.
 local function cleanUp()
 	releaseHunter = nil
-	local played = Roster.all()
-	Roster.clear()
+	for _, member in Roster.all() do
+		sendToLobby(member.player)
+	end
 	Levers.clear()
 	Exits.reset()
 	map = nil
-	for _, member in played do
-		SurvivorKit.clear(member.player)
-		task.spawn(Spawner.spawn, member.player, nil, Map.lobbySpawn())
-	end
 end
 
 local function run()
@@ -373,6 +418,7 @@ local function run()
 		local found = lobby()
 		roundId += 1
 		outcome = nil
+		story = nil
 		map = found
 		local ok, problem = xpcall(play, debug.traceback, found)
 		if not ok then
@@ -439,6 +485,12 @@ end
 
 function Round.init()
 	remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundEvent") :: RemoteEvent
+
+	remote.OnServerEvent:Connect(function(player, kind)
+		if kind == "Continue" and phase == "End" and Roster.of(player) then
+			sendToLobby(player)
+		end
+	end)
 
 	Levers.canPull = function()
 		return (phase == "Match" or phase == "Overtime") and outcome == nil

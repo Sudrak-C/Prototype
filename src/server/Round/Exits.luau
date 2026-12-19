@@ -60,14 +60,40 @@ function Exits.openExtraction(map: Map.Found)
 	ReplicatedStorage:SetAttribute("ExtractionPosition", map.extraction.Position)
 end
 
--- Whether someone standing here got out.
-function Exits.isOut(position: Vector3): boolean
-	for _, zone in open do
+-- The gate or extraction point someone standing here got out by, if any.
+function Exits.usedBy(position: Vector3): Instance?
+	for object, zone in open do
 		if Map.isInside(zone, position) then
-			return true
+			return object
 		end
 	end
-	return false
+	return nil
+end
+
+-- What to call a gate on the results screen: its attribute Label, or the side of
+-- the map it's on (north = -Z).
+function Exits.label(map: Map.Found, object: Instance): string
+	local label = object:GetAttribute("Label")
+	if typeof(label) == "string" and label ~= "" then
+		return label
+	end
+	local words = Config.Text.Sides
+	local zone = open[object]
+	if not zone then
+		return words.Unknown
+	end
+	local middle = Vector3.zero
+	for _, spot in map.leverSpots do
+		middle += spot.Position
+	end
+	for _, gate in map.gates do
+		middle += gate.zone.Position
+	end
+	local from = zone.Position - middle / (#map.leverSpots + #map.gates)
+	if math.abs(from.X) > math.abs(from.Z) then
+		return if from.X > 0 then words.East else words.West
+	end
+	return if from.Z > 0 then words.South else words.North
 end
 
 return Exits

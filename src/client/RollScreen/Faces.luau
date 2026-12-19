@@ -42,8 +42,14 @@ end
 function Faces.load(lobby: { Config.Member }): ({ Face }, () -> boolean)
 	local faces: { Face } = {}
 	local left = #lobby
+	local fakes = 0
 	for i, member in lobby do
-		local face = { image = "", color = if member.Fake then Config.FakeFace.Color else Color3.new(1, 1, 1) }
+		local color = Color3.new(1, 1, 1)
+		if member.Fake then
+			color = Config.FakeFace.Colors[fakes % #Config.FakeFace.Colors + 1]
+			fakes += 1
+		end
+		local face = { image = "", color = color }
 		faces[i] = face
 		task.spawn(function()
 			face.image = find(member)

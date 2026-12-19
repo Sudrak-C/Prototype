@@ -1,7 +1,7 @@
 --!strict
--- One card: a square HUD panel filled by a picture, with a name plate across
--- the bottom, and a slot-machine reel running through both. The reel scrolls
--- through a list of entries and lands on the one it is told to.
+-- One card: a square with a sketched border, filled by a picture on smoke, with
+-- a name plate across the bottom, and a slot-machine reel running through both.
+-- The reel scrolls through a list of entries and lands on the one it is told to.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("RollConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
+local Widgets = require(script.Parent.Parent.Shop.Widgets)
 local Corruption = require(script.Parent.Corruption)
 local Faces = require(script.Parent.Faces)
 local Session = require(script.Parent.Session)
@@ -20,6 +21,7 @@ local Layout = Config.Layout
 local Plate = Config.Plate
 local Reel = Config.Reel
 local Landing = Config.Landing
+local Look = Config.Card
 
 -- What one stop of the reel shows.
 export type Entry = {
@@ -45,7 +47,8 @@ export type Card = {
 	frame: Frame,
 	-- Scrolls through entries[1 .. count] and stops on entries[count + 1].
 	-- There must be one more after that, for the overshoot. Doesn't wait.
-	roll: (entries: { Entry }, count: number, seconds: number) -> (),
+	-- `pop` is how much it grows on landing (default: Landing.Pop).
+	roll: (entries: { Entry }, count: number, seconds: number, pop: number?) -> (),
 	-- Shows the landed entry without its silhouette.
 	reveal: () -> (),
 	flash: (hold: number) -> (),
@@ -56,6 +59,7 @@ local Card = {}
 local CARD_SIZE = Vector2.new(Layout.SquareSize, Layout.SquareSize)
 
 local WHITE = Color3.new(1, 1, 1)
+local LINE_DIM = 0.75 -- transparency of the accent line before it has landed
 local BLACK = Color3.new(0, 0, 0)
 
 local random = Random.new()
@@ -77,15 +81,15 @@ local function makeSlot(session: Session.Session, window: Frame, plate: Frame, a
 
 	if UiConfig.GrungeTextureId ~= "" then
 		-- A large random crop. Not rotated, because rotated images aren't clipped.
-		local side = Layout.SquareSize * UiConfig.Grunge.Scale
+		local side = Layout.SquareSize * Look.SmokeScale
 		Rough.new("ImageLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(random:NextNumber(0.2, 0.8), random:NextNumber(0.2, 0.8)),
+			Position = UDim2.fromScale(random:NextNumber(0.35, 0.65), random:NextNumber(0.35, 0.65)),
 			Size = UDim2.fromOffset(side, side),
 			BackgroundTransparency = 1,
 			Image = UiConfig.GrungeTextureId,
-			ImageColor3 = UiConfig.Grunge.Color,
-			ImageTransparency = 1 - UiConfig.Grunge.Opacity,
+			ImageColor3 = Look.SmokeColor,
+			ImageTransparency = 1 - Look.SmokeOpacity,
 			ZIndex = 1,
 		}, picture)
 	end
@@ -190,18 +194,25 @@ local function makeSlot(session: Session.Session, window: Frame, plate: Frame, a
 	return slot
 end
 
--- `accent` colours the entity's name, and the outline once it has landed (or been
--- revealed).
+-- `accent` colours the entity's name and the thin line over the plate. `border` is
+-- one of ShopUiConfig.Textures.
 function Card.new(
 	session: Session.Session,
 	sounds: Sounds.Sounds,
 	parent: Instance,
 	position: UDim2,
-	accent: Color3
+	accent: Color3,
+	border: string
 ): Card
-	local frame, panel = Rough.panel(parent, CARD_SIZE, { grunge = true, outline = C.OutlineDim })
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.Position = position
+	local frame = Rough.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y),
+		BackgroundColor3 = C.Panel,
+		BorderSizePixel = 0,
+	}, parent)
+	local edge = Widgets.texture(frame, border, Look.BorderDim, Rough.Z.Outline)
+	local thickness = edge.SliceScale
 	local scale = Rough.new("UIScale", {}, frame)
 
 	-- Cuts off everything outside the border; the plate does the same inside it.
@@ -217,6 +228,16 @@ function Card.new(
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 2, -- over the pictures
+	}, window)
+
+	local line = Rough.new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1 - Layout.PlateHeight),
+		Size = UDim2.new(1, 0, 0, Look.LineHeight),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = LINE_DIM,
+		BorderSizePixel = 0,
+		ZIndex = 3,
 	}, window)
 
 	local slots: { Slot } = {
@@ -239,14 +260,15 @@ function Card.new(
 	end
 
 	function card.flash(hold)
-		Rough.setOutline(panel, WHITE, Landing.FlashThickness)
 		session.animate(hold + Landing.FlashFade, function(t)
 			local fade = math.clamp((t * (hold + Landing.FlashFade) - hold) / Landing.FlashFade, 0, 1)
-			Rough.setOutline(panel, WHITE:Lerp(accent, fade), 1 + (Landing.FlashThickness - 1) * (1 - fade))
+			edge.ImageColor3 = WHITE:Lerp(Look.Border, fade)
+			edge.SliceScale = thickness * (1 + (Landing.FlashThickness - 1) * (1 - fade))
+			line.BackgroundTransparency = 0
 		end)
 	end
 
-	function card.roll(entries, count, seconds)
+	function card.roll(entries, count, seconds, popSize)
 		local lastStop = 0
 
 		-- `position` counts stops: 2.5 is halfway from the 3rd to the 4th entry.
@@ -277,7 +299,7 @@ function Card.new(
 				end
 			end
 			sounds.play("Thunk")
-			pop(Landing.Pop)
+			pop(popSize or Landing.Pop)
 			card.flash(Landing.FlashHold)
 		end
 

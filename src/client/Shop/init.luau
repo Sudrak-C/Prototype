@@ -31,6 +31,9 @@ local window: Window.Window? = nil
 local connections: { RBXScriptConnection } = {} -- only while it's open
 local openButton: ScreenGui
 
+-- The button is gone in these phases of a round (the key still works).
+local NO_BUTTON = { Roll = true, Prep = true, Match = true, Overtime = true }
+
 function Shop.isOpen(): boolean
 	return window ~= nil
 end
@@ -83,6 +86,12 @@ local function makeOpenButton()
 	-- Sized like the HUD. The scale is on a holder: the button has its own for
 	-- the press.
 	local holder = Rough.holder(openButton, UDim2.fromOffset(settings.Size.X, settings.Size.Y), settings.Position)
+	-- Not the gui's Enabled: that's MenuChrome's, for while a menu is open.
+	local function showForPhase()
+		holder.Visible = not NO_BUTTON[ReplicatedStorage:GetAttribute("RoundPhase") :: any]
+	end
+	showForPhase()
+	ReplicatedStorage:GetAttributeChangedSignal("RoundPhase"):Connect(showForPhase)
 	local button = Widgets.button(
 		holder,
 		UDim2.new(),

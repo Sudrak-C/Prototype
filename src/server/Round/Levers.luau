@@ -36,12 +36,14 @@ type Pull = {
 	lever: Lever?, -- nil = only a test check (/skillcheck)
 	char: Model,
 	check: RoundConfig.Check?,
+	nextCheckAt: number, -- no check before this server time
 	unlock: () -> (),
 }
 
 local Levers = {}
 
 local TAG = "RoundLever"
+local ALMOST = 0.99 -- as far as a lever gets while a check is up
 local LOCK_SECONDS = 600 -- the longest one pull can hold the Survivor in place
 
 -- Set by the round.
@@ -268,6 +270,7 @@ local function resolve(player: Player, pull: Pull, verdict: RoundConfig.Verdict)
 		return
 	end
 	pull.check = nil
+	pull.nextCheckAt = now() + Config.CheckGap
 	remote:FireClient(player, "Verdict", check.Id, verdict)
 	local lever = pull.lever
 	if not lever then
@@ -275,6 +278,8 @@ local function resolve(player: Player, pull: Pull, verdict: RoundConfig.Verdict)
 		print(`[Round] {player.Name}'s test check: {verdict}`)
 	elseif verdict == "Perfect" then
 		setProgress(lever, lever.progress + Config.PerfectBonus)
+	elseif verdict == "Good" then
+		setProgress(lever, lever.progress + Config.GoodBonus)
 	elseif verdict == "Miss" then
 		setProgress(lever, lever.progress - Config.MissPenalty)
 		Pings.send("Loud", lever.position)
@@ -338,7 +343,13 @@ local function pullLever(player: Player, model: any)
 	for _, lever in levers do
 		if lever.model == model and canHold(char, lever) then
 			-- Held in place, so Space doesn't jump and letting go is the way out.
-			pulls[player] = { lever = lever, char = char, check = nil, unlock = Movement.lock(char, LOCK_SECONDS) }
+			pulls[player] = {
+				lever = lever,
+				char = char,
+				check = nil,
+				nextCheckAt = 0,
+				unlock = Movement.lock(char, LOCK_SECONDS),
+			}
 			lever.model:SetAttribute("Pulled", true)
 			player:SetAttribute("PullingLever", lever.model.Name)
 			return
@@ -364,9 +375,29 @@ function Levers.test(player: Player)
 	if not char or pulls[player] then
 		return
 	end
-	local pull: Pull = { lever = nil, char = char, check = nil, unlock = Movement.lock(char, LOCK_SECONDS) }
+	local pull: Pull =
+		{ lever = nil, char = char, check = nil, nextCheckAt = 0, unlock = Movement.lock(char, LOCK_SECONDS) }
 	pulls[player] = pull
 	startCheck(player, pull)
+end
+
+-- The lever moves on, also during a check; but it can't be done before that
+-- check is over.
+local function advance(player: Player, pull: Pull, lever: Lever, dt: number)
+	local progress = lever.progress + dt / Config.PullSeconds
+	if pull.check then
+		setProgress(lever, math.min(progress, ALMOST))
+		return
+	end
+	setProgress(lever, progress)
+	local nextAt = lever.checksAt[1]
+	if lever.progress >= 1 then
+		Levers.stop(player)
+		finish(lever, player)
+	elseif nextAt and lever.progress >= nextAt and now() >= pull.nextCheckAt then
+		table.remove(lever.checksAt, 1)
+		startCheck(player, pull)
+	end
 end
 
 local function step(dt: number)
@@ -374,20 +405,13 @@ local function step(dt: number)
 		local lever, check = pull.lever, pull.check
 		if lever and (player.Character ~= pull.char or not canHold(pull.char, lever)) then
 			Levers.stop(player)
-		elseif check then
-			if now() > check.StartsAt + check.Seconds + Config.LatencyTolerance then
-				resolve(player, pull, "Miss") -- never pressed
-			end
-		elseif lever then
-			setProgress(lever, lever.progress + dt / Config.PullSeconds)
-			local nextAt = lever.checksAt[1]
-			if nextAt and lever.progress >= nextAt then
-				table.remove(lever.checksAt, 1)
-				startCheck(player, pull)
-			elseif lever.progress >= 1 then
-				Levers.stop(player)
-				finish(lever, player)
-			end
+			continue
+		end
+		if check and now() > check.StartsAt + check.Seconds + Config.LatencyTolerance then
+			resolve(player, pull, "Miss") -- never pressed
+		end
+		if lever then
+			advance(player, pull, lever, dt)
 		end
 	end
 end
