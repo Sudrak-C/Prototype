@@ -8,8 +8,7 @@
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
-		Smear = "rbxassetid://87528346166460", -- black dry-brush: solid on the left, frays to the right
-		Grunge = "rbxassetid://107319694680539", -- dark see-through grime, heavier at all four edges: over the scene; "" = none
+		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavier at its edges: behind the left UI and the weapons
 		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
 		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
 		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in
@@ -101,13 +100,9 @@ local ArmoryUiConfig = {
 		WorldVignetteOpacity = 0.4,
 		WorldVignetteLayers = 1,
 
-		-- The grunge over the whole screen: in front of the scene and the
-		-- character, behind the smears and the UI. Not tinted.
-		GrungeTransparency = 0.1, -- 1 = gone
-
 		-- The ink smears: behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
-		SmearColor = Color3.fromRGB(0, 0, 0),
+		SmearColor = Color3.fromRGB(255, 255, 255), -- white = the texture as it is, not tinted
 		SmearTransparency = 0.04,
 		LeftSmearWidth = 0.6, -- share of the screen's width
 		RightSmearWidth = 0.3,
