@@ -5,8 +5,8 @@
 --   Store         the player's money, entities and roll list
 --   EntityList, Preview, InfoPanel, RollListView   the parts of the window
 --   Backdrop, Tint, Motion, Widgets   shared with the armory
--- While it's open the camera lock is paused, attacks are off, and the HUD, chat
--- and player list are hidden (MenuChrome).
+-- While it's open the camera lock is paused, attacks are off, and the HUD, the
+-- button, chat and player list are hidden (MenuChrome).
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -46,7 +46,6 @@ function Shop.close()
 	end
 	table.clear(connections)
 	old.destroy()
-	openButton.Enabled = true
 	MenuChrome.leave(NAME)
 end
 
@@ -59,7 +58,6 @@ function Shop.open()
 		Sounds.play("Click")
 		Shop.close()
 	end)
-	openButton.Enabled = false
 	MenuChrome.enter(NAME, Shop.close)
 
 	-- Escape belongs to Roblox: it always opens Roblox's own menu too, and may

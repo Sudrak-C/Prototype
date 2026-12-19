@@ -3,6 +3,16 @@
 -- for a blank icon).
 
 local UiConfig = {
+	-- The guis besides the HUD itself that are hidden while a full-screen menu
+	-- (the shop, the survivor loadout) is open, by name in PlayerGui. Put back on
+	-- close, unless they were off already. (MenuChrome; SpeedReadout sees to itself.)
+	HiddenInMenus = {
+		"ShopButton", -- SHOP [B]
+		"CameraLock", -- the crosshair and the touch lock button
+		"Vignette", -- dark screen edges of abilities
+		"SoundWave", -- Siren Head's screen effects
+	},
+
 	-- Panel edge style: "blocky" (stepped jagged chips + rough segment
 	-- outlines) or "smooth" (torn 9-slice frame image, or, with no image,
 	-- clean flat panels with slightly rounded corners and a thin outline).

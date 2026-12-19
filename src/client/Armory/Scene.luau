@@ -47,9 +47,9 @@ end
 -- Grime in from one edge of the screen. The texture is heavy at all its edges,
 -- so only its half on that side is shown: the image is twice as wide as the
 -- frame that clips it. (Not ImageRectSize: that needs the texture's size in
--- pixels.) Its inner SmearFade fades out completely. open() slides that
+-- pixels.) Its inner `fading` (a share of its width) fades out completely. open() slides that
 -- gradient in from the edge (Offset), as if painted in.
-local function smear(parent: Instance, width: number, right: boolean): UIGradient
+local function smear(parent: Instance, width: number, fading: number, right: boolean): UIGradient
 	local clip = Rough.new("Frame", {
 		Name = if right then "RightSmear" else "LeftSmear",
 		AnchorPoint = Vector2.new(if right then 1 else 0, 0.5),
@@ -57,7 +57,7 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 		Size = UDim2.fromScale(width, S.SmearHeight),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		ZIndex = 3,
+		ZIndex = 4,
 	}, parent)
 	local image = Rough.new("ImageLabel", {
 		Name = "Grime",
@@ -70,7 +70,7 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 		ScaleType = Enum.ScaleType.Stretch,
 	}, clip)
 	-- Over the whole image, whose middle is the frame's inner side.
-	local fade = math.clamp(S.SmearFade, 0.01, 0.99) / 2
+	local fade = math.clamp(fading, 0.01, 0.99) / 2
 	return Rough.new("UIGradient", {
 		Transparency = if right
 			then NumberSequence.new({
@@ -86,6 +86,30 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 				NumberSequenceKeypoint.new(1, 1),
 			}),
 	}, image)
+end
+
+-- Black in from one edge of the screen, under the smear there: even for
+-- ShadeHold of its width, then fading out.
+local function shade(parent: Instance, width: number, right: boolean)
+	local dark = Rough.new("Frame", {
+		Name = if right then "RightShade" else "LeftShade",
+		AnchorPoint = Vector2.new(if right then 1 else 0, 0),
+		Position = UDim2.fromScale(if right then 1 else 0, 0),
+		Size = UDim2.fromScale(width, 1),
+		BackgroundColor3 = S.ShadeColor,
+		BackgroundTransparency = S.ShadeTransparency,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, parent)
+	local hold = math.clamp(S.ShadeHold, 0.01, 0.99)
+	Rough.new("UIGradient", {
+		Rotation = if right then 180 else 0,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(hold, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, dark)
 end
 
 -- With `world` (a real LoadoutScene behind it) there's no base and no fog, only
@@ -164,9 +188,11 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 		end
 	end
 
-	-- The smears, over the vignette and behind the UI.
-	local left = smear(back, S.LeftSmearWidth, false)
-	local right = smear(back, S.RightSmearWidth, true)
+	-- The smears on their shades, over the vignette and behind the UI.
+	shade(back, S.LeftSmearWidth, false)
+	shade(back, S.RightSmearWidth, true)
+	local left = smear(back, S.LeftSmearWidth, S.LeftSmearFade, false)
+	local right = smear(back, S.RightSmearWidth, S.RightSmearFade, true)
 
 	return {
 		open = function()

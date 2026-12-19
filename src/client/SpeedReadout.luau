@@ -38,7 +38,7 @@ function SpeedReadout.init()
 	local distance, elapsed = 0, 0
 
 	RunService.Heartbeat:Connect(function(dt)
-		gui.Enabled = player:GetAttribute("SpeedReadout") == true
+		gui.Enabled = player:GetAttribute("SpeedReadout") == true and not LocalState.menuOpen
 		local _, humanoid, root = LocalState.character()
 		if not gui.Enabled or not (humanoid and root) then
 			lastRoot = nil

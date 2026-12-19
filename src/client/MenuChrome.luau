@@ -1,9 +1,14 @@
 --!strict
 -- What every full-screen menu (the shop, the armory) changes around itself:
 -- while any is open the camera lock is paused, attacks are off (LocalState),
--- and the HUD, chat and player list are hidden. Only one menu at a time.
+-- and the HUD, every other gui in UiConfig.HiddenInMenus (the SHOP button...),
+-- chat and player list are hidden. Only one menu at a time.
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+
+local UiConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UiConfig"))
 
 local CameraLock = require(script.Parent.CameraLock)
 local Hud = require(script.Parent.Hud)
@@ -15,6 +20,8 @@ local MenuChrome = {}
 local COVERING = { Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList }
 local hidden: { Enum.CoreGuiType } = {} -- the ones a menu turned off
 
+local hiddenGuis: { ScreenGui } = {} -- the game's own that a menu turned off
+
 local open: { [string]: () -> () } = {} -- name -> how to close it
 
 local function hideCovering()
@@ -24,6 +31,14 @@ local function hideCovering()
 			table.insert(hidden, kind)
 		end
 	end
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	for _, name in UiConfig.HiddenInMenus do
+		local gui = playerGui:FindFirstChild(name)
+		if gui and gui:IsA("ScreenGui") and gui.Enabled then
+			gui.Enabled = false
+			table.insert(hiddenGuis, gui)
+		end
+	end
 end
 
 local function showCovering()
@@ -31,6 +46,10 @@ local function showCovering()
 		StarterGui:SetCoreGuiEnabled(kind, true)
 	end
 	table.clear(hidden)
+	for _, gui in hiddenGuis do
+		gui.Enabled = true
+	end
+	table.clear(hiddenGuis)
 end
 
 function MenuChrome.anyOpen(): boolean

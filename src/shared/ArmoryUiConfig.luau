@@ -103,12 +103,21 @@ local ArmoryUiConfig = {
 		-- The smears (Textures.Smear): behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
 		SmearColor = Color3.fromRGB(255, 255, 255), -- white = the texture as it is, not tinted
-		SmearTransparency = 0.35, -- lower = darker, easier to read on
-		-- Shares of the screen's width. Nothing between them, where the
-		-- character is: keep the left at most 0.4 and the right at most 0.24.
-		LeftSmearWidth = 0.4,
-		RightSmearWidth = 0.24,
-		SmearFade = 0.4, -- share of each one's width, on its inner side, over which it fades out
+		SmearTransparency = 0.1, -- lower = darker, easier to read on
+		-- Widths are shares of the screen's, fades shares of each one's width on
+		-- its inner side. At full strength behind the whole left column (its lines
+		-- end at 0.49) and the weapons (from 0.82), and gone before the character,
+		-- who is at about 0.54 to 0.7. So the left one has little room to fade.
+		LeftSmearWidth = 0.54,
+		LeftSmearFade = 0.09,
+		RightSmearWidth = 0.23,
+		RightSmearFade = 0.2,
+
+		-- Black under each smear, as wide as it, so the text reads in front of any
+		-- scene: ShadeTransparency from the screen's edge, then fading out.
+		ShadeColor = Color3.fromRGB(0, 0, 0),
+		ShadeTransparency = 0.35, -- 1 = none
+		ShadeHold = 0.6, -- share of its width before it starts to fade
 		SmearHeight = 1.12, -- share of the screen's height, past the edges
 
 		-- The cold light from above onto the avatar, as shares of its area. Thin
