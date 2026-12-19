@@ -1,7 +1,7 @@
 --!strict
 -- How the survivor armory looks and moves. Items, prices and stats are in
 -- ArmoryConfig. Black, white and grey only: no accent colour, no glow, flat
--- colours and hard outlines. The UI sits straight on ink smears over a foggy
+-- colours and hard outlines. The UI sits straight on grimy smears over a foggy
 -- scene, with no boxed panels. It shares the shop's button motion and sounds
 -- (ShopUiConfig).
 
@@ -100,7 +100,7 @@ local ArmoryUiConfig = {
 		WorldVignetteOpacity = 0.4,
 		WorldVignetteLayers = 1,
 
-		-- The ink smears: behind the left UI from the left edge, and mirrored
+		-- The smears (Textures.Smear): behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
 		SmearColor = Color3.fromRGB(255, 255, 255), -- white = the texture as it is, not tinted
 		SmearTransparency = 0.04,

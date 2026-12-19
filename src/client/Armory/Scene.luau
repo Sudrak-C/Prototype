@@ -1,7 +1,7 @@
 --!strict
 -- The dark, foggy place the armory is in, on the whole screen behind its UI:
 -- a near-black base, smoke drifting slowly in layers, a heavy vignette, and
--- the two black ink smears the UI sits on (from the left edge, and mirrored
+-- the two grimy smears the UI sits on (from the left edge, and mirrored
 -- from the right edge behind the weapons). Keeps clicks from reaching the game.
 -- light() adds what's around the avatar: a faint cold cone of light from
 -- above, a dark patch under its feet and low fog in front of them.
@@ -150,7 +150,7 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 		end
 	end
 
-	-- The smears, over the vignette so their black is solid.
+	-- The smears, over the vignette and behind the UI.
 	local left = smear(back, S.LeftSmearWidth, false)
 	local right = smear(back, S.RightSmearWidth, true)
 
