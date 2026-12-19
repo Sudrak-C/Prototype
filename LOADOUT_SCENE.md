@@ -62,7 +62,9 @@ guide:
 
 The darkening over the scene can be changed with `WorldVignetteSize`,
 `WorldVignetteOpacity` and `WorldVignetteLayers` under `Scene` in
-`src/shared/ArmoryUiConfig.luau`. The ink smears stay as they are.
+`src/shared/ArmoryUiConfig.luau`. A dark grunge texture also
+lies over the whole scene: raise `GrungeTransparency` there (1 = gone) if it hides
+too much of the room.
 
 ## What happens
 

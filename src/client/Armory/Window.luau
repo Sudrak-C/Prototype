@@ -4,8 +4,8 @@
 -- top row (ARMOUR, three PERK rings), the grid of one category and the ITEMS
 -- slots with < RETURN; WEAPONS down the right on its own smear; the player's
 -- avatar in the fog in the middle. When Workspace has a LoadoutScene the
--- character is shown there instead, and only the smears and the vignette are
--- left of the background (WorldStage).
+-- character is shown there instead (WorldStage), without the fog. Grunge lies
+-- over the scene and the character either way, behind the smears and the UI.
 --   One click on a slot picks it to fill, shows its category in the grid and,
 --   if it's filled, offers REMOVE.
 --   Clicking an owned tile puts it in the picked slot (or the first free one
@@ -52,8 +52,11 @@ export type Window = {
 local Window = {}
 
 -- Over the shop's layers (50, 51), under the roll screen (100).
+-- Back to front: the scene, the character, the grunge and smears, the UI.
 local BACKGROUND_ORDER = 52
-local WINDOW_ORDER = 53
+local STAGE_ORDER = 53
+local COVER_ORDER = 54
+local WINDOW_ORDER = 55
 
 -- The order the slots drop in.
 local DROP_ORDER: { Config.SlotType } = { "Armour", "Perk", "Consumable", "Weapon" }
@@ -100,7 +103,7 @@ end
 function Window.new(onClose: () -> ()): Window
 	-- In a real LoadoutScene when Workspace has one, else in the viewport.
 	local world = WorldStage.find()
-	local scene = Scene.new("ArmoryBackground", BACKGROUND_ORDER, world ~= nil)
+	local scene = Scene.new("ArmoryBackground", BACKGROUND_ORDER, COVER_ORDER, world ~= nil)
 	local alive = true
 
 	-- Everything in front of the scene, laid out at 1/scale of the screen.
@@ -130,9 +133,18 @@ function Window.new(onClose: () -> ()): Window
 	money.TextXAlignment = Enum.TextXAlignment.Right
 
 	-- The character: in the real scene, or the avatar in the viewport's fog
-	-- under its light. Dragging across this area turns it either way.
-	local stage = Rough.holder(body, UDim2.new())
-	stage.ZIndex = 1
+	-- under its light. Dragging across this area turns it either way. In a gui
+	-- of its own, behind the grunge and the smears, scaled like the UI's.
+	local stageGui = Instance.new("ScreenGui")
+	stageGui.Name = "LoadoutStage"
+	stageGui.ScreenInsets = gui.ScreenInsets
+	stageGui.ResetOnSpawn = false
+	stageGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	stageGui.DisplayOrder = STAGE_ORDER
+	stageGui.Parent = gui.Parent
+	local stageCanvas = Rough.holder(stageGui, UDim2.fromScale(1, 1))
+	local stageScale = Rough.new("UIScale", {}, stageCanvas)
+	local stage = Rough.holder(stageCanvas, UDim2.new())
 	local preview: Preview.Preview? = nil
 	local worldStage: WorldStage.WorldStage? = nil
 	if world then
@@ -599,7 +611,10 @@ function Window.new(onClose: () -> ()): Window
 		tileNotes.right = notesRight
 		tileNotes.top = frame.body.y + layout.dividers[1].y + 1
 		slotNotes.right = notesRight
-		put(stage, layout.stage)
+		stageScale.Scale = frame.scale
+		stageCanvas.Size = canvas.Size
+		local s = layout.stage
+		put(stage, { x = frame.body.x + s.x, y = frame.body.y + s.y, w = s.w, h = s.h })
 		put(message, layout.message)
 		local r = layout.back
 		back.Position = UDim2.fromOffset(r.x + r.w / 2, r.y + r.h / 2)
@@ -698,6 +713,7 @@ function Window.new(onClose: () -> ()): Window
 				worldStage.destroy()
 			end
 			gui:Destroy()
+			stageGui:Destroy()
 			scene.destroy()
 		end,
 	}

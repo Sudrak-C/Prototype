@@ -1,11 +1,13 @@
 --!strict
 -- The dark, foggy place the armory is in, on the whole screen behind its UI:
--- a near-black base, smoke drifting slowly in layers, a heavy vignette, and
--- the two black ink smears the UI sits on (from the left edge, and mirrored
--- from the right edge behind the weapons). Keeps clicks from reaching the game.
+-- a near-black base, smoke drifting slowly in layers and a heavy vignette.
+-- Keeps clicks from reaching the game. Then, on a layer of its own in front of
+-- the character: see-through grunge over the whole screen, and on it the two
+-- black ink smears the UI sits on (from the left edge, and mirrored from the
+-- right edge behind the weapons).
 -- light() adds what's around the avatar: a faint cold cone of light from
 -- above, a dark patch under its feet and low fog in front of them.
--- In front of a real scene (WorldStage) only the vignette and the smears are kept.
+-- In front of a real scene (WorldStage) there's no base and no fog.
 -- No glow anywhere: flat colours faded with gradients. Settings in
 -- ArmoryUiConfig.Scene.
 
@@ -60,7 +62,7 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 		ImageColor3 = S.SmearColor,
 		ImageTransparency = S.SmearTransparency,
 		ScaleType = Enum.ScaleType.Stretch,
-		ZIndex = 3,
+		ZIndex = 2,
 	}, parent)
 	-- Shown left of 0.5 (+ Offset), hidden right of 0.55.
 	return Rough.new("UIGradient", {
@@ -74,9 +76,8 @@ local function smear(parent: Instance, width: number, right: boolean): UIGradien
 	}, image)
 end
 
--- With `world` (a real LoadoutScene behind it) there's no base and no fog, only
--- the vignette and the smears, so the world shows through.
-function Scene.new(name: string, order: number, world: boolean): Scene
+-- A gui over the whole screen, the top bar's area included.
+local function screen(name: string, order: number): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = name
 	gui.ScreenInsets = Enum.ScreenInsets.None
@@ -84,6 +85,14 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = order
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui
+end
+
+-- The background is at DisplayOrder `order`, the grunge and the smears at
+-- `coverOrder`; the character goes between them. With `world` (a real
+-- LoadoutScene behind it) there's no base and no fog, so the world shows through.
+function Scene.new(name: string, order: number, coverOrder: number, world: boolean): Scene
+	local gui = screen(name, order)
 
 	local back = Rough.new("TextButton", {
 		Size = UDim2.fromScale(1, 1),
@@ -150,13 +159,29 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 		end
 	end
 
-	-- The smears, over the vignette so their black is solid.
-	local left = smear(back, S.LeftSmearWidth, false)
-	local right = smear(back, S.RightSmearWidth, true)
+	-- In front of the character. Nothing here takes clicks, so dragging it
+	-- still works.
+	local coverGui = screen("LoadoutCover", coverOrder)
+	local cover = Rough.holder(coverGui, UDim2.fromScale(1, 1))
+	if Ui.Textures.Grunge ~= "" then
+		Rough.new("ImageLabel", {
+			Name = "Grunge",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Image = Ui.Textures.Grunge,
+			ImageTransparency = S.GrungeTransparency,
+			ScaleType = Enum.ScaleType.Stretch,
+			ZIndex = 1,
+		}, cover)
+	end
+	-- The smears over the grunge, so their black is solid behind the UI.
+	local left = smear(cover, S.LeftSmearWidth, false)
+	local right = smear(cover, S.RightSmearWidth, true)
 
 	return {
 		open = function()
 			Motion.fadeIn(back, M.SceneFadeTime)
+			Motion.fadeIn(cover, M.SceneFadeTime)
 			for i, gradient in { left, right } do
 				gradient.Offset = Vector2.new(-0.55, 0) -- all hidden
 				Motion.tween(
@@ -174,6 +199,7 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 				drift:Cancel()
 			end
 			gui:Destroy()
+			coverGui:Destroy()
 		end,
 	}
 end
