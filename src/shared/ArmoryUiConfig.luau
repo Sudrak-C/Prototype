@@ -8,7 +8,7 @@
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
-		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavier at its edges: behind the left UI and the weapons
+		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavy at all four edges: its left half behind the left UI, its right half behind the weapons
 		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
 		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
 		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in
@@ -103,9 +103,12 @@ local ArmoryUiConfig = {
 		-- The smears (Textures.Smear): behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
 		SmearColor = Color3.fromRGB(255, 255, 255), -- white = the texture as it is, not tinted
-		SmearTransparency = 0.04,
-		LeftSmearWidth = 0.6, -- share of the screen's width
-		RightSmearWidth = 0.3,
+		SmearTransparency = 0.35, -- lower = darker, easier to read on
+		-- Shares of the screen's width. Nothing between them, where the
+		-- character is: keep the left at most 0.4 and the right at most 0.24.
+		LeftSmearWidth = 0.4,
+		RightSmearWidth = 0.24,
+		SmearFade = 0.4, -- share of each one's width, on its inner side, over which it fades out
 		SmearHeight = 1.12, -- share of the screen's height, past the edges
 
 		-- The cold light from above onto the avatar, as shares of its area. Thin

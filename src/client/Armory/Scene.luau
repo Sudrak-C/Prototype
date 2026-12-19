@@ -1,8 +1,8 @@
 --!strict
 -- The dark, foggy place the armory is in, on the whole screen behind its UI:
 -- a near-black base, smoke drifting slowly in layers, a heavy vignette, and
--- the two grimy smears the UI sits on (from the left edge, and mirrored
--- from the right edge behind the weapons). Keeps clicks from reaching the game.
+-- the grime the UI sits on (in from the left edge, and from the right edge
+-- behind the weapons; none in the middle). Keeps clicks from reaching the game.
 -- light() adds what's around the avatar: a faint cold cone of light from
 -- above, a dark patch under its feet and low fog in front of them.
 -- In front of a real scene (WorldStage) only the vignette and the smears are kept.
@@ -44,33 +44,47 @@ local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	})
 end
 
--- A smear in from one edge of the screen. Its gradient hides it until open()
--- slides the gradient across (Offset), so it seems painted in from the edge.
--- The right one is turned round, so its solid side is on the right; the
--- gradient turns with it.
+-- Grime in from one edge of the screen. The texture is heavy at all its edges,
+-- so only its half on that side is shown: the image is twice as wide as the
+-- frame that clips it. (Not ImageRectSize: that needs the texture's size in
+-- pixels.) Its inner SmearFade fades out completely. open() slides that
+-- gradient in from the edge (Offset), as if painted in.
 local function smear(parent: Instance, width: number, right: boolean): UIGradient
-	local image = Rough.new("ImageLabel", {
+	local clip = Rough.new("Frame", {
 		Name = if right then "RightSmear" else "LeftSmear",
 		AnchorPoint = Vector2.new(if right then 1 else 0, 0.5),
 		Position = UDim2.fromScale(if right then 1 else 0, 0.5),
 		Size = UDim2.fromScale(width, S.SmearHeight),
-		Rotation = if right then 180 else 0,
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 3,
+	}, parent)
+	local image = Rough.new("ImageLabel", {
+		Name = "Grime",
+		Position = UDim2.fromScale(if right then -1 else 0, 0),
+		Size = UDim2.fromScale(2, 1),
 		BackgroundTransparency = 1,
 		Image = Ui.Textures.Smear,
 		ImageColor3 = S.SmearColor,
 		ImageTransparency = S.SmearTransparency,
 		ScaleType = Enum.ScaleType.Stretch,
-		ZIndex = 3,
-	}, parent)
-	-- Shown left of 0.5 (+ Offset), hidden right of 0.55.
+	}, clip)
+	-- Over the whole image, whose middle is the frame's inner side.
+	local fade = math.clamp(S.SmearFade, 0.01, 0.99) / 2
 	return Rough.new("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0),
-			NumberSequenceKeypoint.new(0.5, 0),
-			NumberSequenceKeypoint.new(0.55, 1),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Offset = Vector2.new(0.5, 0), -- all shown
+		Transparency = if right
+			then NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.5 + fade, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			else NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.5 - fade, 0),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
 	}, image)
 end
 
@@ -158,13 +172,13 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 		open = function()
 			Motion.fadeIn(back, M.SceneFadeTime)
 			for i, gradient in { left, right } do
-				gradient.Offset = Vector2.new(-0.55, 0) -- all hidden
+				gradient.Offset = Vector2.new(if i == 1 then -0.5 else 0.5, 0) -- all hidden, off its own edge
 				Motion.tween(
 					gradient,
 					M.SmearWipeTime,
 					M.SmearWipeStyle,
 					Enum.EasingDirection.Out,
-					{ Offset = Vector2.new(0.5, 0) },
+					{ Offset = Vector2.zero },
 					(i - 1) * M.RightSmearDelay
 				)
 			end

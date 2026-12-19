@@ -4,7 +4,7 @@ The survivor loadout menu (`/survivor`) can show the player's character in a rea
 place in the map instead of its black viewport. When the menu opens and Workspace
 has a model named `LoadoutScene`, the camera flies into the scene. A copy of the
 player's character stands there idling, and the menu's background turns
-see-through: only the ink smears and the dark screen edges stay. Without the model,
+see-through: only the grime at the sides and the dark screen edges stay. Without the model,
 the menu works as before.
 
 ## Try it first
@@ -43,7 +43,7 @@ never touches a `LoadoutScene` you built yourself.
 
 ## How bright
 
-The menu covers about half the screen with dark ink smears and darkens the
+The menu lays see-through grime over the sides of the screen and darkens the
 screen's edges a little, so the room has to be brighter than it looks in
 Studio to read well behind the menu. The placeholder from `/scene` is a good
 guide:
@@ -62,7 +62,7 @@ guide:
 
 The darkening over the scene can be changed with `WorldVignetteSize`,
 `WorldVignetteOpacity` and `WorldVignetteLayers` under `Scene` in
-`src/shared/ArmoryUiConfig.luau`. The ink smears stay as they are.
+`src/shared/ArmoryUiConfig.luau`. The grime is `SmearTransparency` there.
 
 ## What happens
 
