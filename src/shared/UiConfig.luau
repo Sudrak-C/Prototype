@@ -107,7 +107,7 @@ local UiConfig = {
 	TouchLift = 130, -- on touch-only devices, corner widgets move up this much (clear of thumbstick/jump)
 
 	Timer = {
-		Caption = "until extraction",
+		Caption = "time left",
 	},
 
 	-- Timer + Overload sit at the very top. If the timer would overlap

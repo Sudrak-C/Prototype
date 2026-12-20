@@ -1,6 +1,7 @@
 --!strict
--- Marks on the Hunter's screen (RoundConfig.Pings): "Loud" at the exact place,
--- "Small" somewhere around it.
+-- What gives things away to the Hunter, and to nobody else: marks on their screen
+-- (RoundConfig.Pings; "Loud" at the exact place, "Small" somewhere around it,
+-- "Gate" on every gate) and the outline around the Survivor.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,7 +12,8 @@ local Pings = {}
 
 local random = Random.new()
 
-function Pings.send(kind: "Loud" | "Small", position: Vector3)
+-- `seconds` if it's not the kind's own time.
+function Pings.send(kind: "Loud" | "Small" | "Gate", position: Vector3, seconds: number?)
 	local hunter = Roster.find("Hunter")
 	if not hunter then
 		return
@@ -21,7 +23,16 @@ function Pings.send(kind: "Loud" | "Small", position: Vector3)
 	local angle = random:NextNumber(0, 2 * math.pi)
 	local shown = position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
 	local remote = ReplicatedStorage.Remotes:WaitForChild("RoundEvent") :: RemoteEvent
-	remote:FireClient(hunter.player, "Ping", kind, shown)
+	remote:FireClient(hunter.player, "Ping", kind, shown, seconds)
+end
+
+function Pings.outlineSurvivor()
+	local hunter, survivor = Roster.find("Hunter"), Roster.find("Survivor")
+	local char = if survivor then (Roster.body(survivor)) else nil
+	if hunter and char then
+		local remote = ReplicatedStorage.Remotes:WaitForChild("RoundEvent") :: RemoteEvent
+		remote:FireClient(hunter.player, "Outline", char)
+	end
 end
 
 return Pings

@@ -12,7 +12,8 @@
 --                     that's the match timer)
 --     RoundWaiting    in the Lobby: "Players", "Map" or "Held" while nothing counts down
 --     LeversDone, LeversTotal
---     ExitPosition, ExtractionPosition   once they're open
+--     ExitPosition    the open gate, only once all levers are done (the one that
+--                     opens when the time runs out stays a secret)
 --   Player attributes
 --     RoundRole       "Survivor" | "Protector" | "Hunter"; nil = not in this round
 --     RespawnAt       server time a dead Savior comes back
@@ -51,6 +52,8 @@ export type ResultRow = {
 -- Line is one of Text.Results.Lines, Detail what goes into it.
 export type ResultsData = { Outcome: Outcome, Line: string, Detail: string?, EndsAt: number, Rows: { ResultRow } }
 
+export type Ping = { Seconds: number, Radius: number, Size: number, Thickness: number, Transparency: number }
+
 local RoundConfig = {
 	Commands = {
 		Round = "/round", -- /round start | /round end
@@ -67,7 +70,7 @@ local RoundConfig = {
 	-- Seconds. The roll takes as long as its screen (RollConfig.Timing).
 	LobbySeconds = 30, -- once there are enough players
 	PrepSeconds = 20, -- the Hunter is held at its spawn
-	OvertimeSeconds = 90, -- to reach the extraction point after 0:00
+	OvertimeSeconds = 90, -- to get out after 0:00
 	EndSeconds = 10, -- the results screen
 	RoundTick = 0.1, -- how often the round checks its win conditions
 
@@ -106,12 +109,11 @@ local RoundConfig = {
 		ExitGates = "ExitGates",
 		Zone = "Zone", -- the Part in each gate that counts as escaping
 		Door = "Door", -- optional, in a gate: gone while it's open
-		Extraction = "Extraction",
 		Lobby = "Lobby",
 		LobbySpawn = "LobbySpawn",
 		LeverModel = "Lever", -- a Model in ReplicatedStorage; missing = a simple one
 		LeverHandle = "Handle", -- optional, in the lever: turns as it's pulled
-		ZoneHeight = 10, -- studs above a zone or the extraction point that still count
+		ZoneHeight = 10, -- studs above a zone that still count
 	},
 
 	Levers = {
@@ -146,11 +148,23 @@ local RoundConfig = {
 		MissPenalty = 0.25,
 	},
 
-	-- What the Hunter sees on their screen.
+	-- What the Hunter sees on their screen: flat rings of a fixed size.
+	--   Radius         studs the ring may be off the real place; 0 = exact, with a dot
+	--   Size           pixels across; Thickness of its line
+	--   Transparency   at its clearest; it fades out from there
 	Pings = {
-		Loud = { Seconds = 4, Radius = 0 }, -- a miss, a decoy: the exact place
-		Small = { Seconds = 5, Radius = 28 }, -- a finished lever: somewhere in this circle
-	} :: { [string]: { Seconds: number, Radius: number } },
+		-- A miss, a decoy.
+		Loud = { Seconds = 4, Radius = 0, Size = 48, Thickness = 2, Transparency = 0.3 },
+		-- A finished lever.
+		Small = { Seconds = 5, Radius = 28, Size = 28, Thickness = 1.5, Transparency = 0.6 },
+		-- Every gate, when one has opened in secret. Seconds isn't used: they stay for all
+		-- of overtime.
+		Gate = { Seconds = 0, Radius = 0, Size = 34, Thickness = 2, Transparency = 0.4 },
+	} :: { [string]: Ping },
+
+	-- The red outline the Hunter sees on the Survivor, through walls, after a missed
+	-- check or a finished lever: on at once, then fading out after HoldSeconds.
+	SurvivorOutline = { Seconds = 2.5, HoldSeconds = 0.7 },
 
 	-- /maptest. Studs; positions are from the middle of the arena's floor.
 	MapTest = {
@@ -184,8 +198,6 @@ local RoundConfig = {
 			{ Position = Vector3.new(0, 0, 73), Turn = 0 },
 			{ Position = Vector3.new(-98, 0, 35), Turn = -90 },
 		},
-		ExtractionSize = Vector3.new(14, 0.4, 14),
-		Extraction = Vector3.new(-86, 0, 62),
 	},
 
 	-- How it looks. Pixels are on a screen of UiConfig.Scale.ReferenceSize.
@@ -194,7 +206,7 @@ local RoundConfig = {
 		-- shop's (ShopUiConfig.Textures and PanelSmoke).
 		Textures = {
 			Note = "rbxassetid://96951636226233", -- a torn note
-			Ring = "rbxassetid://119023801379966", -- the markers
+			Ring = "rbxassetid://119023801379966", -- the exit's marker
 			Splat = "rbxassetid://71525643917226", -- behind the stamped word
 		},
 
@@ -213,7 +225,7 @@ local RoundConfig = {
 			Needle = Color3.fromRGB(255, 255, 255),
 			Ping = Color3.fromRGB(205, 24, 30), -- the Hunter's marks
 			Marker = Color3.fromRGB(236, 234, 228), -- the exit
-			Echo = Color3.fromRGB(205, 24, 30), -- the Hunter's outline (Echo Sense)
+			Outline = Color3.fromRGB(205, 24, 30), -- around the Hunter (Echo Sense) and the Survivor
 			-- Only for thin lines.
 			Roles = {
 				Survivor = Color3.fromRGB(232, 226, 208),
@@ -255,13 +267,12 @@ local RoundConfig = {
 		Count = { X = 132, Y = 16, TextSize = 24, BoxSize = 13, BoxGap = 5 },
 
 		-- Messages in the upper middle.
-		Notice = { Y = 0.2, Width = 620, Height = 64, TextSize = 30, Seconds = 3.5, FadeTime = 0.25 },
+		Notice = { Y = 0.19, Width = 434, Height = 45, Padding = 8, TextSize = 21, Seconds = 2.2, FadeTime = 0.25 },
 		-- The big countdowns: the held Hunter, a dead Savior.
 		Countdown = { Y = 0.36, Width = 420, Height = 150, NumberTextSize = 76, TextSize = 22 },
 
 		Marker = {
 			Size = 46,
-			PingSize = 58,
 			Edge = 0.07, -- share of the screen a mark keeps from its edges
 			TextSize = 18,
 			PointerSize = 10, -- the diamond that points off the screen
@@ -353,7 +364,7 @@ local RoundConfig = {
 			WaitingHeld = "waiting for the host",
 			Roll = "choosing roles",
 			Prep = "PREP",
-			Match = "until extraction",
+			Match = "time left",
 			Overtime = "OVERTIME",
 			End = "back to the lobby",
 		},
@@ -367,7 +378,7 @@ local RoundConfig = {
 		Respawn = "YOU COME BACK IN",
 		Waiting = "A round is running. You're in the next one.",
 		Exit = "EXIT",
-		Extraction = "EXTRACTION",
+		Gate = "GATE", -- the Hunter's marks on all gates
 		Distance = "%d studs",
 		-- Names of the exits, for the results.
 		Sides = {
@@ -375,7 +386,6 @@ local RoundConfig = {
 			South = "south gate",
 			East = "east gate",
 			West = "west gate",
-			Unknown = "gate",
 		},
 		Results = {
 			-- The stamped word.
@@ -391,14 +401,13 @@ local RoundConfig = {
 			-- What happened, under it. %s is the gate, or the time on the clock.
 			Lines = {
 				Escaped = "The Survivor escaped through the %s.",
-				EscapedExtraction = "The Survivor got out at the extraction point.",
 				SurvivorDied = "The Hunter took the Survivor at %s.",
 				SurvivorDiedPrep = "The Survivor died before the hunt began.",
 				SurvivorDiedOvertime = "The Hunter took the Survivor in overtime.",
 				HunterDied = "The Hunter was banished at %s.",
 				HunterDiedPrep = "The Hunter was gone before the hunt began.",
 				HunterDiedOvertime = "The Hunter was banished in overtime.",
-				OutOfTime = "The Survivor never reached the extraction point.",
+				OutOfTime = "The Survivor never found the way out.",
 				SurvivorLeft = "The Survivor left the game.",
 				HunterLeft = "The Hunter left the game.",
 				Stopped = "The round was stopped.",
@@ -420,7 +429,10 @@ local RoundConfig = {
 			Match = "The Hunter is loose.",
 			LeverDone = "Lever %d of %d is done.",
 			ExitOpen = "All levers are done. An exit is open.",
-			Overtime = "Time is up. The extraction point is open.",
+			-- 0:00 without all levers done, and with.
+			Overtime = "An exit has opened somewhere.",
+			OvertimeHunter = "An exit has opened. Guard the gates.",
+			OvertimeExitOpen = "Time is up. The exit is still open.",
 			NotHurt = "You aren't hurt.",
 			AlreadyHealing = "You're already healing.",
 		} :: { [string]: string },

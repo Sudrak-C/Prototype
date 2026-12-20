@@ -3,7 +3,8 @@
 -- and over. Everything is decided here on the server; clients follow the
 -- attributes listed in shared/RoundConfig and the remote RoundEvent:
 --   "Notice" (name, ...)       a message, RoundConfig.Text.Notices
---   "Ping" (kind, position)    a mark for the Hunter (Pings)
+--   "Ping" (kind, position, seconds?)   a mark for the Hunter (Pings)
+--   "Outline" (survivor)       outline the Survivor, for the Hunter (Pings)
 --   "Check", "Verdict"         timing checks (Levers)
 --   "Echo" (hunter, seconds)   Echo Sense: outline the Hunter
 --   "Results" (data)           the results screen
@@ -29,6 +30,7 @@ local Exits = require(script.Exits)
 local Levers = require(script.Levers)
 local Map = require(script.Map)
 local MapTest = require(script.MapTest)
+local Pings = require(script.Pings)
 local Roster = require(script.Roster)
 local Spawner = require(script.Spawner)
 local SurvivorKit = require(script.SurvivorKit)
@@ -193,11 +195,7 @@ local function checkEscape()
 		local _, root = Roster.body(survivor)
 		local exit = if root then Exits.usedBy(root.Position) else nil
 		if exit and map then
-			if exit == map.extraction then
-				finish("Escaped", "EscapedExtraction")
-			else
-				finish("Escaped", nil, Exits.label(map, exit))
-			end
+			finish("Escaped", nil, Exits.label(map, exit))
 		end
 	end
 end
@@ -218,7 +216,8 @@ local function onLeverDone(_player: Player?, done: number, total: number)
 	end
 
 	if done >= total and map then
-		Exits.openGate(map)
+		Exits.open(map) -- in overtime one is open already: that one is shown
+		Exits.reveal()
 		remote:FireAllClients("Notice", "ExitOpen")
 	end
 end
@@ -261,6 +260,20 @@ local function lobby(): Map.Found
 		ReplicatedStorage:SetAttribute("RoundWaiting", waiting)
 		ReplicatedStorage:SetAttribute("RoundEndsAt", startsAt)
 		task.wait(LOBBY_TICK)
+	end
+end
+
+-- Time's up without all levers done: a gate opens, but nobody is told which. The
+-- Hunter gets marks on all of them, to guard.
+local function openInSecret(found: Map.Found)
+	Exits.open(found)
+	for _, gate in found.gates do
+		Pings.send("Gate", gate.zone.Position, Config.OvertimeSeconds)
+	end
+	for _, player in Players:GetPlayers() do
+		local member = Roster.of(player)
+		local hunting = member ~= nil and member.role == "Hunter"
+		remote:FireClient(player, "Notice", if hunting then "OvertimeHunter" else "Overtime")
 	end
 end
 
@@ -320,8 +333,11 @@ local function play(found: Map.Found)
 
 	local overtimeEnds = now() + Config.OvertimeSeconds
 	setPhase("Overtime", overtimeEnds)
-	Exits.openExtraction(found)
-	remote:FireAllClients("Notice", "Overtime")
+	if Exits.isRevealed() then
+		remote:FireAllClients("Notice", "OvertimeExitOpen")
+	else
+		openInSecret(found)
+	end
 	while not outcome and now() < overtimeEnds do
 		checkEscape()
 		task.wait(Config.RoundTick)

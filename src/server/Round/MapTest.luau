@@ -132,7 +132,6 @@ local function build()
 	for i, settings in T.Gates do
 		gate(gates, i, settings.Position, settings.Turn)
 	end
-	pad(map, Names.Extraction, T.ExtractionSize, T.Extraction)
 	map.Parent = workspace
 end
 

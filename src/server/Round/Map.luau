@@ -13,7 +13,6 @@ export type Found = {
 	hunterSpawns: { BasePart },
 	leverSpots: { BasePart },
 	gates: { Gate },
-	extraction: BasePart,
 }
 
 local Map = {}
@@ -75,13 +74,7 @@ function Map.find(): (Found?, string?)
 	if #gates == 0 then
 		return nil, `Workspace.{Names.Name}.{Names.ExitGates} has no Model with a Part "{Names.Zone}"`
 	end
-	local extraction = partsOf(root, Names.Extraction)[1]
-	if not extraction then
-		return nil, `no Part Workspace.{Names.Name}.{Names.Extraction}`
-	end
-	local complete: Found = found :: any
-	complete.extraction = extraction
-	return complete, nil
+	return found, nil
 end
 
 function Map.lobbySpawn(): BasePart?

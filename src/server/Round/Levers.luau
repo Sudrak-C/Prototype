@@ -180,6 +180,7 @@ local function finish(lever: Lever, player: Player?)
 		member.levers += 1
 	end
 	Pings.send("Small", lever.position)
+	Pings.outlineSurvivor()
 	if Levers.onDone then
 		Levers.onDone(player, done, #levers)
 	end
@@ -283,6 +284,7 @@ local function resolve(player: Player, pull: Pull, verdict: RoundConfig.Verdict)
 	elseif verdict == "Miss" then
 		setProgress(lever, lever.progress - Config.MissPenalty)
 		Pings.send("Loud", lever.position)
+		Pings.outlineSurvivor()
 	end
 end
 

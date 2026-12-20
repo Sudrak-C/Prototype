@@ -62,11 +62,11 @@ function Notice.init(canvas: Frame)
 	)
 	Widgets.texture(strip, "Brush", C.Border, Widgets.Z.Brush)
 	label = Widgets.text(strip, "", L.TextSize, C.Ink)
-	label.Position = UDim2.fromOffset(30, 0)
-	label.Size = UDim2.new(1, -60, 1, 0)
+	label.Position = UDim2.fromOffset(18, 0)
+	label.Size = UDim2.new(1, -36, 1, 0)
 	label.TextScaled = true
 	Rough.new("UITextSizeConstraint", { MaxTextSize = L.TextSize, MinTextSize = 12 }, label)
-	Rough.new("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12) }, label)
+	Rough.new("UIPadding", { PaddingTop = UDim.new(0, L.Padding), PaddingBottom = UDim.new(0, L.Padding) }, label)
 end
 
 return Notice

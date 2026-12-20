@@ -5,6 +5,7 @@
 --   Count       LEVERS x/5             Notice      messages
 --   Countdown   held, respawn          Markers     the exit, pings
 --   LeverInput, LeverView              Results     the last screen
+--   Outline     around the Hunter or the Survivor, through walls
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +23,7 @@ local LeverInput = require(script.LeverInput)
 local LeverView = require(script.LeverView)
 local Markers = require(script.Markers)
 local Notice = require(script.Notice)
+local Outline = require(script.Outline)
 local Results = require(script.Results)
 local State = require(script.State)
 
@@ -29,27 +31,18 @@ local Round = {}
 
 local moving: Model? = nil -- the body SurvivorMovement was started for
 
--- Echo Sense: a flat outline around the Hunter, through walls.
-local function echo(hunter: any, seconds: number)
-	if typeof(hunter) ~= "Instance" or not hunter:IsA("Model") then
-		return -- not streamed in
-	end
-	local outline = Instance.new("Highlight")
-	outline.Name = "EchoSense"
-	outline.FillTransparency = 1
-	outline.OutlineColor = Config.Ui.Colors.Echo
-	outline.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	outline.Adornee = hunter
-	outline.Parent = hunter
-	task.delay(seconds, outline.Destroy, outline)
-end
-
 local HANDLERS: { [string]: (...any) -> () } = {
 	Notice = Notice.show,
 	Ping = Markers.ping,
 	Check = LeverInput.onCheck,
 	Verdict = LeverInput.onVerdict,
-	Echo = echo,
+	Echo = function(hunter, seconds)
+		Outline.show("EchoSense", hunter, seconds, seconds)
+	end,
+	Outline = function(survivor)
+		local settings = Config.SurvivorOutline
+		Outline.show("SurvivorOutline", survivor, settings.Seconds, settings.HoldSeconds)
+	end,
 	Results = Results.show,
 }
 
@@ -77,6 +70,9 @@ local function onPhase()
 		MenuChrome.closeOthers("") -- nobody misses the roll in the shop
 	elseif phase == "Lobby" then
 		Results.hide()
+	end
+	if not State.isPlaying() then
+		Outline.clear()
 	end
 	if phase ~= "Roll" then
 		RollScreen.stop() -- /round end during the roll

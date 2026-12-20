@@ -32,7 +32,8 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
 | To test | Do this |
 |---|---|
 | The exit without pulling | `/levers` during the match |
-| Overtime and extraction | `/timer 5` during the match, then walk to EXTRACTION |
+| Overtime | `/timer 5` during the match: one gate opens, but you aren't told which. Walk into the one without a door |
+| Overtime as the Hunter | `/role hunter`, `/round start`, then `/timer 5`: all 3 gates are marked |
 | Losing to the clock | `/timer 5`, then wait 90 s |
 | A timing check | `/skillcheck`, at any time |
 | The Survivor dying | reset your character (Esc, Reset) |
@@ -57,11 +58,10 @@ Map                     Model or Folder
 ├── SaviorSpawns        Folder with Parts, best 5 or more
 ├── HunterSpawn         Folder with 1 or more Parts
 ├── LeverSpots          Folder with 8 Parts (5 get a lever each round)
-├── ExitGates           Folder
-│   ├── Gate1           Model with a Part "Zone", and optionally a "Door"
-│   ├── Gate2
-│   └── Gate3
-└── Extraction          Part
+└── ExitGates           Folder
+    ├── Gate1           Model with a Part "Zone", and optionally a "Door"
+    ├── Gate2
+    └── Gate3
 Lobby                   Model or Folder
 └── LobbySpawn          Part, or a Folder with one
 ```
@@ -84,8 +84,6 @@ it is (`[Round] the map isn't ready: ...`) and the lobby waits.
   The results screen says which gate the Survivor took: "the east gate", by the
   side of the map it's on (north is -Z). For another name, give the gate's Model a
   text attribute **`Label`**, like `old chapel door`.
-- **Extraction**: the part the Survivor has to stand on in overtime, again up to
-  10 studs above it. It gets `Open = true` too.
 - **Markers you don't want to see** (spots, zones, spawns): Transparency 1,
   CanCollide off, CanQuery off, CanTouch off.
 - **StreamingEnabled**: set the `Map` model's ModelStreamingMode to Persistent, or
@@ -103,6 +101,19 @@ part-built one, and no code changes.
   own pivot as the lever is pulled, so put that pivot at the hinge.
 - The parts are anchored for you.
 
+## How a round opens its exit
+
+- **All 5 levers done**: one random gate opens. Everyone gets a message, and the
+  Survivor and the Saviors see a marker on it.
+- **0:00 without all levers done**: one random gate opens anyway, and overtime
+  starts. The Survivor and the Saviors only hear that an exit has opened
+  somewhere. The Hunter sees a mark on every gate until the end. If the Survivor
+  still finishes the levers, the open gate is shown as above.
+- The Survivor not out when overtime ends: the Hunter wins.
+
+There is no extraction point anymore. A part named `Extraction` left in the map
+does nothing.
+
 ## Change the numbers
 
 In `src/shared/RoundConfig.luau`:
@@ -116,7 +127,7 @@ In `src/shared/RoundConfig.luau`:
 | Money | `Rewards` |
 | Who wins what | `Winners` |
 | Pulling and the timing checks | `Levers` |
-| What the Hunter sees | `Pings` |
+| What the Hunter sees | `Pings`, `SurvivorOutline` |
 | The names above | `Map` |
 | The test map | `MapTest` |
 | Looks and texts | `Ui`, `Text` |
