@@ -3,7 +3,7 @@
 -- Survivor does at a lever. Everything but the results is part of the HUD, so
 -- it's hidden with it while a menu is open.
 --   Count       LEVERS x/5             Notice      messages
---   Countdown   held, respawn          Markers     the exit, pings
+--   Countdown   held, respawn          Markers     the exit, the heli, pings
 --   LeverInput, LeverView              Results     the last screen
 --   Outline     around the Hunter or the Survivor, through walls
 

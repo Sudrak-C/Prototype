@@ -84,6 +84,11 @@ it is (`[Round] the map isn't ready: ...`) and the lobby waits.
   The results screen says which gate the Survivor took: "the east gate", by the
   side of the map it's on (north is -Z). For another name, give the gate's Model a
   text attribute **`Label`**, like `old chapel door`.
+- **A heli** (optional, not part of the round yet): give its Model the tag
+  **`Heli`** (Tags in the Properties window, or `model:AddTag("Heli")`). While a
+  round runs, the Survivor and the Saviors see a HELI marker that follows it. Set
+  its PrimaryPart, so its pivot moves along, and its ModelStreamingMode to
+  Persistent. Nothing else happens: it isn't a way out.
 - **Markers you don't want to see** (spots, zones, spawns): Transparency 1,
   CanCollide off, CanQuery off, CanTouch off.
 - **StreamingEnabled**: set the `Map` model's ModelStreamingMode to Persistent, or

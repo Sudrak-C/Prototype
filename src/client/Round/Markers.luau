@@ -1,7 +1,10 @@
 --!strict
--- Flat marks over places in the world: the open exit for the Survivor and the
--- Saviors, and pings for the Hunter. One that's off the screen waits at the edge,
--- with a diamond pointing the way.
+-- Flat marks over places in the world: the open exit and the heli for the Survivor
+-- and the Saviors, pings and the gates for the Hunter. They're all the same thing
+-- (makeMark, place) with another Look: one that's off the screen waits at the
+-- edge, with a diamond pointing the way.
+
+local CollectionService = game:GetService("CollectionService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -13,14 +16,21 @@ local State = require(script.Parent.State)
 local C = Config.Ui.Colors
 local L = Config.Ui.Marker
 
+type Look = {
+	image: string,
+	color: Color3, -- of the image, the dot, the diamond and the text
+	size: number,
+	dot: boolean, -- in its middle
+	title: string, -- over the distance; "" = no text
+}
+
 type Mark = {
 	frame: Frame,
 	shapes: { { object: any, property: string } }, -- what fades, with what fades it
 	pointer: Frame,
 	label: TextLabel,
 	position: Vector3,
-	title: string, -- above the distance; "" = no text
-	size: number,
+	look: Look,
 }
 
 type Ping = {
@@ -34,6 +44,7 @@ local Markers = {}
 
 local canvas: Frame
 local exit: Mark? = nil
+local heli: Mark? = nil
 local pings: { Ping } = {}
 
 -- Where a point is on the screen, in shares of it, kept `margin` from the edges.
@@ -64,42 +75,33 @@ function Markers.project(
 	return 0.5 + x / 2, 0.5 + y / 2, off, depth
 end
 
--- `line` nil = the stamped ring, else a plain ring that thick. `dot` = in its middle.
-local function makeMark(position: Vector3, title: string, color: Color3, size: number, line: number?, dot: boolean): Mark
-	local frame = Rough.holder(canvas, UDim2.fromOffset(size, size), nil, Vector2.new(0.5, 0.5))
+local function makeMark(position: Vector3, look: Look): Mark
+	local frame = Rough.holder(canvas, UDim2.fromOffset(look.size, look.size), nil, Vector2.new(0.5, 0.5))
 	frame.Name = "RoundMark"
-	local shapes = {}
-	if line then
-		local ring = Rough.holder(frame, UDim2.fromScale(1, 1))
-		ring.Name = "Ring"
-		Rough.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
-		local stroke = Rough.new("UIStroke", { Color = color, Thickness = line }, ring)
-		table.insert(shapes, { object = stroke, property = "Transparency" })
-	else
-		Rough.new("ImageLabel", {
-			Name = "Ring",
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Image = Config.Ui.Textures.Ring,
-			ImageColor3 = color,
-		}, frame)
-	end
+	local image = Rough.new("ImageLabel", {
+		Name = "Image",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = look.image,
+		ImageColor3 = look.color,
+	}, frame)
+	local shapes = { { object = image, property = "ImageTransparency" } }
 	local function diamond(side: number): Frame
 		local new = Rough.new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(side, side),
 			Rotation = 45,
-			BackgroundColor3 = color,
+			BackgroundColor3 = look.color,
 			BorderSizePixel = 0,
 		}, frame)
 		table.insert(shapes, { object = new, property = "BackgroundTransparency" })
 		return new
 	end
-	if dot then
-		diamond(size * 0.2)
+	if look.dot then
+		diamond(look.size * 0.2)
 	end
-	local label = Rough.text(frame, "", L.TextSize, color)
+	local label = Rough.text(frame, "", L.TextSize, look.color)
 	label.AnchorPoint = Vector2.new(0.5, 0)
 	label.Position = UDim2.new(0.5, 0, 1, 0)
 	label.Size = UDim2.fromOffset(180, L.TextSize * 2 + 4)
@@ -111,8 +113,7 @@ local function makeMark(position: Vector3, title: string, color: Color3, size: n
 		pointer = diamond(L.PointerSize),
 		label = label,
 		position = position,
-		title = title,
-		size = size,
+		look = look,
 	}
 end
 
@@ -125,24 +126,53 @@ local function place(mark: Mark, camera: Camera)
 	mark.pointer.Visible = off
 	if off then
 		local angle = math.atan2((y - 0.5) / aspect, x - 0.5)
-		local out = mark.size / 2 + L.PointerSize
+		local out = mark.look.size / 2 + L.PointerSize
 		mark.pointer.Position = UDim2.new(0.5, math.cos(angle) * out, 0.5, math.sin(angle) * out)
 	end
 	local distance = (camera.Focus.Position - mark.position).Magnitude
-	if mark.title ~= "" then
-		mark.label.Text = `{mark.title}\n{string.format(Config.Text.Distance, math.round(distance))}`
+	if mark.look.title ~= "" then
+		mark.label.Text = `{mark.look.title}\n{string.format(Config.Text.Distance, math.round(distance))}`
 	end
 end
 
-local function showExit()
-	local position = ReplicatedStorage:GetAttribute("ExitPosition")
-	local wanted = typeof(position) == "Vector3" and State.isPlaying() and State.isSaviorSide()
-	if wanted and not exit then
-		exit = makeMark(position :: Vector3, Config.Text.Exit, C.Marker, L.Size, nil, true)
-	elseif exit and not wanted then
-		exit.frame:Destroy()
-		exit = nil
+local EXIT: Look = {
+	image = Config.Ui.Textures.Ring,
+	color = C.Marker,
+	size = L.ExitSize,
+	dot = true,
+	title = Config.Text.Exit,
+}
+local HELI: Look = {
+	image = Config.Ui.Textures.Heli,
+	color = Color3.new(1, 1, 1), -- as it is
+	size = L.HeliSize,
+	dot = false,
+	title = Config.Text.Heli,
+}
+
+-- Where the heli is now, if there is one.
+local function heliPosition(): Vector3?
+	for _, object in CollectionService:GetTagged(Config.Map.HeliTag) do
+		if object:IsA("PVInstance") and object:IsDescendantOf(workspace) then
+			return object:GetPivot().Position
+		end
 	end
+	return nil
+end
+
+-- A mark for the Survivor and the Saviors, for as long as there's a `position`.
+-- Returns the mark, made, moved or removed.
+local function follow(mark: Mark?, position: Vector3?, look: Look, camera: Camera): Mark?
+	if not (position and State.isPlaying() and State.isSaviorSide()) then
+		if mark then
+			mark.frame:Destroy()
+		end
+		return nil
+	end
+	local new = mark or makeMark(position, look)
+	new.position = position
+	place(new, camera)
+	return new
 end
 
 -- `seconds` if the server gives it another time than its own.
@@ -154,14 +184,13 @@ function Markers.ping(kind: string, position: Vector3, seconds: number?)
 	local gate = kind == "Gate"
 	local lasts = seconds or settings.Seconds
 	table.insert(pings, {
-		mark = makeMark(
-			position,
-			if gate then Config.Text.Gate else "",
-			C.Ping,
-			settings.Size,
-			settings.Thickness,
-			settings.Radius <= 0
-		),
+		mark = makeMark(position, {
+			image = Config.Ui.Textures.Ring,
+			color = C.Ping,
+			size = settings.Size,
+			dot = settings.Radius <= 0,
+			title = if gate then Config.Text.Gate else "",
+		}),
 		endsAt = LocalState.now() + lasts,
 		fadeSeconds = if gate then 0 else lasts * L.FadeShare,
 		transparency = settings.Transparency,
@@ -174,10 +203,8 @@ function Markers.update()
 	if not camera then
 		return
 	end
-	showExit()
-	if exit then
-		place(exit, camera)
-	end
+	exit = follow(exit, ReplicatedStorage:GetAttribute("ExitPosition") :: Vector3?, EXIT, camera)
+	heli = follow(heli, heliPosition(), HELI, camera)
 	for i = #pings, 1, -1 do
 		local ping = pings[i]
 		local left = ping.endsAt - LocalState.now()

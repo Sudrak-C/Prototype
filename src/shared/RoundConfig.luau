@@ -52,7 +52,7 @@ export type ResultRow = {
 -- Line is one of Text.Results.Lines, Detail what goes into it.
 export type ResultsData = { Outcome: Outcome, Line: string, Detail: string?, EndsAt: number, Rows: { ResultRow } }
 
-export type Ping = { Seconds: number, Radius: number, Size: number, Thickness: number, Transparency: number }
+export type Ping = { Seconds: number, Radius: number, Size: number, Transparency: number }
 
 local RoundConfig = {
 	Commands = {
@@ -113,6 +113,8 @@ local RoundConfig = {
 		LobbySpawn = "LobbySpawn",
 		LeverModel = "Lever", -- a Model in ReplicatedStorage; missing = a simple one
 		LeverHandle = "Handle", -- optional, in the lever: turns as it's pulled
+		HeliTag = "Heli", -- CollectionService tag of a Model or Part anywhere in
+		-- Workspace: the Survivor and the Saviors get a marker that follows it
 		ZoneHeight = 10, -- studs above a zone that still count
 	},
 
@@ -148,22 +150,23 @@ local RoundConfig = {
 		MissPenalty = 0.25,
 	},
 
-	-- What the Hunter sees on their screen: flat rings of a fixed size.
+	-- What the Hunter sees on their screen: red stamped rings of a fixed size.
 	--   Radius         studs the ring may be off the real place; 0 = exact, with a dot
-	--   Size           pixels across; Thickness of its line
+	--   Size           pixels across
 	--   Transparency   at its clearest; it fades out from there
 	Pings = {
 		-- A miss, a decoy.
-		Loud = { Seconds = 4, Radius = 0, Size = 48, Thickness = 2, Transparency = 0.3 },
+		Loud = { Seconds = 4, Radius = 0, Size = 56, Transparency = 0.25 },
 		-- A finished lever.
-		Small = { Seconds = 5, Radius = 28, Size = 28, Thickness = 1.5, Transparency = 0.6 },
+		Small = { Seconds = 5, Radius = 28, Size = 36, Transparency = 0.6 },
 		-- Every gate, when one has opened in secret. Seconds isn't used: they stay for all
 		-- of overtime.
-		Gate = { Seconds = 0, Radius = 0, Size = 34, Thickness = 2, Transparency = 0.4 },
+		Gate = { Seconds = 0, Radius = 0, Size = 46, Transparency = 0.25 },
 	} :: { [string]: Ping },
 
-	-- The red outline the Hunter sees on the Survivor, through walls, after a missed
-	-- check or a finished lever: on at once, then fading out after HoldSeconds.
+	-- The red outline on the Survivor, through walls, after a missed check or a
+	-- finished lever: on at once, then fading out after HoldSeconds. Only the Hunter
+	-- and the Survivor see it.
 	SurvivorOutline = { Seconds = 2.5, HoldSeconds = 0.7 },
 
 	-- /maptest. Studs; positions are from the middle of the arena's floor.
@@ -206,7 +209,8 @@ local RoundConfig = {
 		-- shop's (ShopUiConfig.Textures and PanelSmoke).
 		Textures = {
 			Note = "rbxassetid://96951636226233", -- a torn note
-			Ring = "rbxassetid://119023801379966", -- the exit's marker
+			Ring = "rbxassetid://119023801379966", -- the markers
+			Heli = "rbxassetid://139087177137321", -- the heli's marker
 			Splat = "rbxassetid://71525643917226", -- behind the stamped word
 		},
 
@@ -271,8 +275,10 @@ local RoundConfig = {
 		-- The big countdowns: the held Hunter, a dead Savior.
 		Countdown = { Y = 0.36, Width = 420, Height = 150, NumberTextSize = 76, TextSize = 22 },
 
+		-- The marks over places (client/Round/Markers). The Hunter's are in Pings.
 		Marker = {
-			Size = 46,
+			ExitSize = 46,
+			HeliSize = 56,
 			Edge = 0.07, -- share of the screen a mark keeps from its edges
 			TextSize = 18,
 			PointerSize = 10, -- the diamond that points off the screen
@@ -378,6 +384,7 @@ local RoundConfig = {
 		Respawn = "YOU COME BACK IN",
 		Waiting = "A round is running. You're in the next one.",
 		Exit = "EXIT",
+		Heli = "HELI",
 		Gate = "GATE", -- the Hunter's marks on all gates
 		Distance = "%d studs",
 		-- Names of the exits, for the results.

@@ -1,6 +1,6 @@
 --!strict
 -- Flat outlines around someone, seen through walls: the Hunter for a Survivor
--- with Echo Sense, the Survivor for the Hunter. At most one of each kind.
+-- with Echo Sense, the Survivor for the Hunter and themself. At most one of each kind.
 
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("RoundConfig"))
 local Motion = require(script.Parent.Parent.Shop.Motion)

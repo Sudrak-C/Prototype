@@ -1,7 +1,7 @@
 --!strict
--- What gives things away to the Hunter, and to nobody else: marks on their screen
+-- What gives things away to the Hunter: marks on their screen only
 -- (RoundConfig.Pings; "Loud" at the exact place, "Small" somewhere around it,
--- "Gate" on every gate) and the outline around the Survivor.
+-- "Gate" on every gate) and the outline around the Survivor, who sees it too.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -27,10 +27,15 @@ function Pings.send(kind: "Loud" | "Small" | "Gate", position: Vector3, seconds:
 end
 
 function Pings.outlineSurvivor()
-	local hunter, survivor = Roster.find("Hunter"), Roster.find("Survivor")
+	local survivor = Roster.find("Survivor")
 	local char = if survivor then (Roster.body(survivor)) else nil
-	if hunter and char then
-		local remote = ReplicatedStorage.Remotes:WaitForChild("RoundEvent") :: RemoteEvent
+	if not (survivor and char) then
+		return
+	end
+	local remote = ReplicatedStorage.Remotes:WaitForChild("RoundEvent") :: RemoteEvent
+	remote:FireClient(survivor.player, "Outline", char)
+	local hunter = Roster.find("Hunter")
+	if hunter then
 		remote:FireClient(hunter.player, "Outline", char)
 	end
 end

@@ -4,7 +4,7 @@
 -- attributes listed in shared/RoundConfig and the remote RoundEvent:
 --   "Notice" (name, ...)       a message, RoundConfig.Text.Notices
 --   "Ping" (kind, position, seconds?)   a mark for the Hunter (Pings)
---   "Outline" (survivor)       outline the Survivor, for the Hunter (Pings)
+--   "Outline" (survivor)       outline the Survivor, for the Hunter and themself (Pings)
 --   "Check", "Verdict"         timing checks (Levers)
 --   "Echo" (hunter, seconds)   Echo Sense: outline the Hunter
 --   "Results" (data)           the results screen
