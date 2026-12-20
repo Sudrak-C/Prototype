@@ -214,12 +214,6 @@ local function start(char: Model)
 		return
 	end
 
-	local camera = workspace.CurrentCamera
-	if camera then
-		camera.CameraSubject = humanoid
-		camera.CameraType = Enum.CameraType.Custom
-	end
-
 	local def = Registry.get(Players.LocalPlayer:GetAttribute("Character"))
 	local set = def.Rig and AnimationConfig[def.Rig.Animations]
 	if not set then

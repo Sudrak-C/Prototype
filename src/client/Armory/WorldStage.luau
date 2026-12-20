@@ -7,8 +7,8 @@
 -- opening the menu at once don't stand on each other; the real character
 -- stays where it is and is never moved. Without a character (yet), the
 -- server's copy of the avatar is used (Store.avatar).
--- The camera goes back to where it was, then to the camera type it had
--- (Custom), so the camera lock carries on as before.
+-- The camera goes back to where it was, then to Roblox's own type (Custom), so
+-- the camera lock carries on as before.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -51,7 +51,7 @@ local REMOVED = {
 
 -- Where the camera was before the menu took it. Kept until it's back there,
 -- so opening the menu again during the flight back doesn't lose it.
-type Saved = { cframe: CFrame, cameraType: Enum.CameraType, fieldOfView: number }
+type Saved = { cframe: CFrame, fieldOfView: number }
 local saved: Saved? = nil
 local flight: Tween? = nil
 
@@ -157,6 +157,11 @@ local function copyOf(template: Model): Model?
 	return if ok and copy then copy else nil
 end
 
+-- Whether the camera is in the scene, or on its way there or back.
+function WorldStage.isOpen(): boolean
+	return saved ~= nil
+end
+
 -- `area` is where dragging turns the character (the middle of the menu).
 function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
 	local camera = Workspace.CurrentCamera
@@ -164,7 +169,7 @@ function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
 
 	-- The camera: from wherever it is to the scene's camera part.
 	if not saved then
-		saved = { cframe = camera.CFrame, cameraType = camera.CameraType, fieldOfView = camera.FieldOfView }
+		saved = { cframe = camera.CFrame, fieldOfView = camera.FieldOfView }
 	end
 	local from = saved :: Saved
 	local fieldOfView = parts.camera:GetAttribute("FieldOfView")
@@ -327,9 +332,9 @@ function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
 				copy:Destroy()
 				copy = nil
 			end
-			-- Back to where it was, then its own camera type again.
+			-- Back to where it was, then Roblox's again.
 			fly(camera, { CFrame = from.cframe, FieldOfView = from.fieldOfView }, function()
-				camera.CameraType = from.cameraType
+				camera.CameraType = Enum.CameraType.Custom
 				saved = nil
 			end)
 		end,

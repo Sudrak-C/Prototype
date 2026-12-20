@@ -13,6 +13,7 @@ local RoundConfig = require(Shared:WaitForChild("RoundConfig"))
 local HudRoot = require(script.Parent.Parent.Hud.HudRoot)
 local LocalState = require(script.Parent.Parent.LocalState)
 local MenuChrome = require(script.Parent.Parent.MenuChrome)
+local PlayerCamera = require(script.Parent.Parent.PlayerCamera)
 local State = require(script.Parent.State)
 
 local Config = RoundConfig.Heli
@@ -123,6 +124,7 @@ local function followWith(camera: Camera, model: Model, body: BasePart, rest: CF
 	local current: Ride = ride or { from = camera.CFrame, startedAt = os.clock(), at = goal }
 	if not ride then
 		ride = current
+		PlayerCamera.take()
 		MenuChrome.closeOthers("")
 	end
 	current.at = current.at:Lerp(goal, 1 - math.exp(-dt * settings.Follow))
@@ -165,9 +167,7 @@ function HeliView.update(dt: number)
 	end
 	if ride and not riding then
 		ride = nil
-		if camera then
-			camera.CameraType = Enum.CameraType.Custom
-		end
+		PlayerCamera.restore()
 	end
 	black.BackgroundTransparency = 1 - dark
 end

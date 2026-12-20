@@ -3,6 +3,9 @@
 -- uses this, with or without a custom rig.
 
 local CameraConfig = {
+	-- Studs from the body, after the heli's camera gives it back (client/PlayerCamera).
+	DefaultZoom = 12.5,
+
 	Lock = {
 		Keys = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- toggle
 		-- While locked the camera looks over the character's shoulder, so the dot
