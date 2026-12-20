@@ -12,8 +12,7 @@ local Pings = {}
 
 local random = Random.new()
 
--- `seconds` if it's not the kind's own time.
-function Pings.send(kind: "Loud" | "Small" | "Gate", position: Vector3, seconds: number?)
+function Pings.send(kind: "Loud" | "Small" | "Gate", position: Vector3)
 	local hunter = Roster.find("Hunter")
 	if not hunter then
 		return
@@ -23,7 +22,7 @@ function Pings.send(kind: "Loud" | "Small" | "Gate", position: Vector3, seconds:
 	local angle = random:NextNumber(0, 2 * math.pi)
 	local shown = position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
 	local remote = ReplicatedStorage.Remotes:WaitForChild("RoundEvent") :: RemoteEvent
-	remote:FireClient(hunter.player, "Ping", kind, shown, seconds)
+	remote:FireClient(hunter.player, "Ping", kind, shown)
 end
 
 function Pings.outlineSurvivor()

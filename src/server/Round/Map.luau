@@ -13,6 +13,7 @@ export type Found = {
 	hunterSpawns: { BasePart },
 	leverSpots: { BasePart },
 	gates: { Gate },
+	extractions: { BasePart },
 }
 
 local Map = {}
@@ -58,6 +59,7 @@ function Map.find(): (Found?, string?)
 		hunterSpawns = partsOf(root, Names.HunterSpawn),
 		leverSpots = partsOf(root, Names.LeverSpots),
 		gates = gates,
+		extractions = partsOf(root, Names.Extraction),
 	}
 	for key, name in
 		{
@@ -65,6 +67,7 @@ function Map.find(): (Found?, string?)
 			saviorSpawns = Names.SaviorSpawns,
 			hunterSpawns = Names.HunterSpawn,
 			leverSpots = Names.LeverSpots,
+			extractions = Names.Extraction,
 		}
 	do
 		if #(found :: any)[key] == 0 then

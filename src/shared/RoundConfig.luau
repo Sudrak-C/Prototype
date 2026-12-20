@@ -8,16 +8,17 @@
 -- Replicated state, for anything that wants to follow the round:
 --   ReplicatedStorage attributes
 --     RoundPhase      "Lobby" | "Roll" | "Prep" | "Match" | "Overtime" | "End"
---     RoundEndsAt     server time the phase ends, if it has a fixed end (not Match:
---                     that's the match timer)
+--     RoundEndsAt     server time the phase ends, if it has a fixed end (not Match and
+--                     Overtime: that's the match timer)
 --     RoundWaiting    in the Lobby: "Players", "Map" or "Held" while nothing counts down
 --     LeversDone, LeversTotal
---     ExitPosition    the open gate, only once all levers are done (the one that
---                     opens when the time runs out stays a secret)
 --   Player attributes
 --     RoundRole       "Survivor" | "Protector" | "Hunter"; nil = not in this round
 --     RespawnAt       server time a dead Savior comes back
 --     PullingLever    the name of the lever being pulled
+--     BoardingHeli    true while the Survivor is getting on the heli
+--     InHeli          true once they're in it
+-- Which gate is open isn't here: nobody is told (RoundService.revealGateTo).
 
 export type Phase = "Lobby" | "Roll" | "Prep" | "Match" | "Overtime" | "End"
 export type Role = "Survivor" | "Protector" | "Hunter" -- "Protector" is a Savior
@@ -61,6 +62,7 @@ local RoundConfig = {
 		MapTest = "/maptest",
 		SkillCheck = "/skillcheck",
 		Levers = "/levers",
+		Heli = "/heli",
 	},
 
 	-- Players needed to start on its own.
@@ -70,7 +72,6 @@ local RoundConfig = {
 	-- Seconds. The roll takes as long as its screen (RollConfig.Timing).
 	LobbySeconds = 30, -- once there are enough players
 	PrepSeconds = 20, -- the Hunter is held at its spawn
-	OvertimeSeconds = 90, -- to get out after 0:00
 	EndSeconds = 10, -- the results screen
 	RoundTick = 0.1, -- how often the round checks its win conditions
 
@@ -109,12 +110,16 @@ local RoundConfig = {
 		ExitGates = "ExitGates",
 		Zone = "Zone", -- the Part in each gate that counts as escaping
 		Door = "Door", -- optional, in a gate: gone while it's open
+		Extraction = "Extraction", -- where the heli can land
 		Lobby = "Lobby",
 		LobbySpawn = "LobbySpawn",
 		LeverModel = "Lever", -- a Model in ReplicatedStorage; missing = a simple one
 		LeverHandle = "Handle", -- optional, in the lever: turns as it's pulled
-		HeliTag = "Heli", -- CollectionService tag of a Model or Part anywhere in
-		-- Workspace: the Survivor and the Saviors get a marker that follows it
+		HeliModel = "Helicopter", -- a Model in ReplicatedStorage; missing = a simple one
+		HeliRotor = "Rotor", -- optional, in the heli: spins around its own pivot
+		HeliSeat = "Seat", -- optional, in the heli: a Part where the Survivor's waist goes
+		HeliTag = "Heli", -- CollectionService tag the round gives its heli: the Survivor
+		-- and the Saviors get a marker that follows it
 		ZoneHeight = 10, -- studs above a zone that still count
 	},
 
@@ -150,6 +155,34 @@ local RoundConfig = {
 		MissPenalty = 0.25,
 	},
 
+	-- The way out once the time has run out.
+	Heli = {
+		WaitSeconds = 90, -- from 0:00 until it leaves without the Survivor
+		BoardSeconds = 3, -- of holding; letting go or a hit starts over
+		Range = 7, -- studs from the side of its PrimaryPart
+		RangeTolerance = 3, -- more, on the server, for lag
+		LiftOffDelay = 3, -- seconds from boarding to lifting off; at most 5
+
+		-- The flight, in studs, seconds and degrees.
+		ClimbSpeed = 17,
+		FlySpeed = 48,
+		FlyDelay = 1.8, -- straight up until then
+		RampSeconds = 1.2, -- how slowly it gets up to speed
+		Tilt = 14, -- nose down
+		RotorTurn = 1100, -- per second
+		FlightSeconds = 6, -- with the Survivor: from lift-off to the results...
+		FadeSeconds = 1.6, -- ...the last of them fading to black
+		EmptySeconds = 4, -- without: from lift-off to the results
+
+		-- What the Survivor in it sees.
+		Camera = {
+			Offset = Vector3.new(16, 9, 26), -- from the heli: right, up, behind
+			EaseSeconds = 1.2, -- over from their own view
+			Follow = 1.6, -- lower = it falls behind more
+			WallGap = 1, -- studs it keeps in front of a wall
+		},
+	},
+
 	-- What the Hunter sees on their screen: red stamped rings of a fixed size.
 	--   Radius         studs the ring may be off the real place; 0 = exact, with a dot
 	--   Size           pixels across
@@ -159,9 +192,8 @@ local RoundConfig = {
 		Loud = { Seconds = 4, Radius = 0, Size = 56, Transparency = 0.25 },
 		-- A finished lever.
 		Small = { Seconds = 5, Radius = 28, Size = 36, Transparency = 0.6 },
-		-- Every gate, when one has opened in secret. Seconds isn't used: they stay for all
-		-- of overtime.
-		Gate = { Seconds = 0, Radius = 0, Size = 46, Transparency = 0.25 },
+		-- Every gate, once one of them has opened. math.huge = until the round ends.
+		Gate = { Seconds = math.huge, Radius = 0, Size = 46, Transparency = 0.25 },
 	} :: { [string]: Ping },
 
 	-- The red outline on the Survivor, through walls, after a missed check or a
@@ -201,6 +233,8 @@ local RoundConfig = {
 			{ Position = Vector3.new(0, 0, 73), Turn = 0 },
 			{ Position = Vector3.new(-98, 0, 35), Turn = -90 },
 		},
+		ExtractionSize = Vector3.new(18, 0.4, 18),
+		Extractions = { Vector3.new(15, 0, -35), Vector3.new(-45, 0, 30) },
 	},
 
 	-- How it looks. Pixels are on a screen of UiConfig.Scale.ReferenceSize.
@@ -371,12 +405,13 @@ local RoundConfig = {
 			Roll = "choosing roles",
 			Prep = "PREP",
 			Match = "time left",
-			Overtime = "OVERTIME",
+			Overtime = "HELI LEAVES",
 			End = "back to the lobby",
 		},
 		Levers = "LEVERS %d/%d",
 		Lever = "LEVER %d/%d",
 		TestLever = "TIMING TEST",
+		Boarding = "BOARDING",
 		Prompt = "HOLD E",
 		PressKeys = { Keyboard = "SPACE", Gamepad = "A", Touch = "TAP" },
 		Verdicts = { Perfect = "PERFECT", Good = "GOOD", Miss = "MISSED" } :: { [string]: string },
@@ -408,13 +443,14 @@ local RoundConfig = {
 			-- What happened, under it. %s is the gate, or the time on the clock.
 			Lines = {
 				Escaped = "The Survivor escaped through the %s.",
+				EscapedHeli = "The Survivor got out on the helicopter.",
 				SurvivorDied = "The Hunter took the Survivor at %s.",
 				SurvivorDiedPrep = "The Survivor died before the hunt began.",
-				SurvivorDiedOvertime = "The Hunter took the Survivor in overtime.",
+				SurvivorDiedOvertime = "The Hunter took the Survivor before the helicopter left.",
 				HunterDied = "The Hunter was banished at %s.",
 				HunterDiedPrep = "The Hunter was gone before the hunt began.",
-				HunterDiedOvertime = "The Hunter was banished in overtime.",
-				OutOfTime = "The Survivor never found the way out.",
+				HunterDiedOvertime = "The Hunter was banished before the helicopter left.",
+				OutOfTime = "The helicopter left without the Survivor.",
 				SurvivorLeft = "The Survivor left the game.",
 				HunterLeft = "The Hunter left the game.",
 				Stopped = "The round was stopped.",
@@ -435,11 +471,15 @@ local RoundConfig = {
 			PrepHunter = "You are the HUNTER. Kill the Survivor.",
 			Match = "The Hunter is loose.",
 			LeverDone = "Lever %d of %d is done.",
-			ExitOpen = "All levers are done. An exit is open.",
-			-- 0:00 without all levers done, and with.
-			Overtime = "An exit has opened somewhere.",
-			OvertimeHunter = "An exit has opened. Guard the gates.",
-			OvertimeExitOpen = "Time is up. The exit is still open.",
+			-- All levers done: a gate opens, and nobody is told which.
+			Exit = "An exit has opened somewhere.",
+			ExitHunter = "An exit has opened. Guard the gates.",
+			-- 0:00, per role; then it has the Survivor, or it left without them.
+			HeliSurvivor = "A helicopter is waiting. Get on it.",
+			HeliProtector = "A helicopter is waiting for the Survivor.",
+			HeliHunter = "A helicopter has come for the Survivor.",
+			HeliBoarded = "The Survivor is on board.",
+			HeliLeft = "The helicopter is gone.",
 			NotHurt = "You aren't hurt.",
 			AlreadyHealing = "You're already healing.",
 		} :: { [string]: string },

@@ -132,6 +132,10 @@ local function build()
 	for i, settings in T.Gates do
 		gate(gates, i, settings.Position, settings.Turn)
 	end
+	local extraction = folder(map, Names.Extraction)
+	for i, at in T.Extractions do
+		pad(extraction, "Point" .. i, T.ExtractionSize, at)
+	end
 	map.Parent = workspace
 end
 

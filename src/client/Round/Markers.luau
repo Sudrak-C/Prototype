@@ -1,11 +1,11 @@
 --!strict
--- Flat marks over places in the world: the open exit and the heli for the Survivor
--- and the Saviors, pings and the gates for the Hunter. They're all the same thing
--- (makeMark, place) with another Look: one that's off the screen waits at the
--- edge, with a diamond pointing the way.
+-- Flat marks over places in the world: the heli for the Survivor and the Saviors,
+-- the open exit for whoever it's revealed to (RoundService.revealGateTo), pings and
+-- the gates for the Hunter. They're all the same thing (makeMark, place) with
+-- another Look: one that's off the screen waits at the edge, with a diamond
+-- pointing the way.
 
 local CollectionService = game:GetService("CollectionService")
-
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoundConfig"))
@@ -44,6 +44,7 @@ local Markers = {}
 
 local canvas: Frame
 local exit: Mark? = nil
+local revealed: { position: Vector3, endsAt: number }? = nil -- the exit
 local heli: Mark? = nil
 local pings: { Ping } = {}
 
@@ -150,20 +151,36 @@ local HELI: Look = {
 	title = Config.Text.Heli,
 }
 
--- Where the heli is now, if there is one.
+-- Where the heli is now, if there is one this player may know of.
 local function heliPosition(): Vector3?
+	if not State.isSaviorSide() then
+		return nil
+	end
 	for _, object in CollectionService:GetTagged(Config.Map.HeliTag) do
 		if object:IsA("PVInstance") and object:IsDescendantOf(workspace) then
-			return object:GetPivot().Position
+			local body = if object:IsA("Model") then object.PrimaryPart else nil
+			return if body then body.Position else object:GetPivot().Position
 		end
 	end
 	return nil
 end
 
--- A mark for the Survivor and the Saviors, for as long as there's a `position`.
+local function exitPosition(): Vector3?
+	if revealed and (not State.isPlaying() or LocalState.now() >= revealed.endsAt) then
+		revealed = nil
+	end
+	return if revealed then revealed.position else nil
+end
+
+-- The open gate, for `seconds` or until the round ends.
+function Markers.showExit(position: Vector3, seconds: number?)
+	revealed = { position = position, endsAt = LocalState.now() + (seconds or math.huge) }
+end
+
+-- A mark for as long as there's a `position`, while the round runs.
 -- Returns the mark, made, moved or removed.
 local function follow(mark: Mark?, position: Vector3?, look: Look, camera: Camera): Mark?
-	if not (position and State.isPlaying() and State.isSaviorSide()) then
+	if not (position and State.isPlaying()) then
 		if mark then
 			mark.frame:Destroy()
 		end
@@ -175,24 +192,22 @@ local function follow(mark: Mark?, position: Vector3?, look: Look, camera: Camer
 	return new
 end
 
--- `seconds` if the server gives it another time than its own.
-function Markers.ping(kind: string, position: Vector3, seconds: number?)
+function Markers.ping(kind: string, position: Vector3)
 	local settings = Config.Pings[kind]
 	if not settings then
 		return
 	end
-	local gate = kind == "Gate"
-	local lasts = seconds or settings.Seconds
+	local lasts = settings.Seconds
 	table.insert(pings, {
 		mark = makeMark(position, {
 			image = Config.Ui.Textures.Ring,
 			color = C.Ping,
 			size = settings.Size,
 			dot = settings.Radius <= 0,
-			title = if gate then Config.Text.Gate else "",
+			title = if kind == "Gate" then Config.Text.Gate else "",
 		}),
 		endsAt = LocalState.now() + lasts,
-		fadeSeconds = if gate then 0 else lasts * L.FadeShare,
+		fadeSeconds = if lasts == math.huge then 0 else lasts * L.FadeShare,
 		transparency = settings.Transparency,
 	})
 end
@@ -203,7 +218,7 @@ function Markers.update()
 	if not camera then
 		return
 	end
-	exit = follow(exit, ReplicatedStorage:GetAttribute("ExitPosition") :: Vector3?, EXIT, camera)
+	exit = follow(exit, exitPosition(), EXIT, camera)
 	heli = follow(heli, heliPosition(), HELI, camera)
 	for i = #pings, 1, -1 do
 		local ping = pings[i]

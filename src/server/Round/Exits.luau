@@ -1,7 +1,7 @@
 --!strict
--- The way out: one random gate, opened for all to see once all levers are done,
--- or in secret when the time runs out. It gets the attribute Open = true; parts
--- (or models) named "Door" in it disappear while it's open.
+-- The gates: once all levers are done a random one opens, and nobody is told
+-- which (but see RoundService.revealGateTo). It gets the attribute Open = true;
+-- parts (or models) named "Door" in it disappear while it's open.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -26,7 +26,6 @@ function Exits.reset()
 		door.part.CanCollide = door.canCollide
 	end
 	table.clear(doors)
-	ReplicatedStorage:SetAttribute("ExitPosition", nil)
 end
 
 local function openDoor(object: Instance)
@@ -56,15 +55,9 @@ function Exits.open(map: Map.Found)
 	end
 end
 
--- Shows the open gate to the Survivor and the Saviors (client/Round/Markers).
-function Exits.reveal()
-	if open then
-		ReplicatedStorage:SetAttribute("ExitPosition", open.zone.Position)
-	end
-end
-
-function Exits.isRevealed(): boolean
-	return ReplicatedStorage:GetAttribute("ExitPosition") ~= nil
+-- Where the open gate is, if there is one.
+function Exits.position(): Vector3?
+	return if open then open.zone.Position else nil
 end
 
 -- The open gate, if someone standing here got out by it.

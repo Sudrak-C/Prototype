@@ -1,7 +1,8 @@
 --!strict
 -- Top centre: large MM:SS countdown, rough line, caption. Shows the match timer
--- (TimerRunning / TimerEndsAt / TimerRemaining on ReplicatedStorage), or how long
--- the round's current phase still takes (RoundPhase / RoundEndsAt).
+-- (TimerRunning / TimerEndsAt / TimerRemaining on ReplicatedStorage; in Overtime it
+-- counts down to the heli leaving), or how long the round's current phase still
+-- takes (RoundPhase / RoundEndsAt).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -38,6 +39,8 @@ local function current(): (number, string)
 	local caption = UiConfig.Timer.Caption
 	if phase == "Match" then
 		caption = CAPTIONS.Match
+	elseif phase == "Overtime" then
+		caption = CAPTIONS.Overtime
 	elseif phase == "Lobby" then
 		local waiting = ReplicatedStorage:GetAttribute("RoundWaiting")
 		if waiting == "Players" then

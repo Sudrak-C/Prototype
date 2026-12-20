@@ -1,7 +1,8 @@
 --!strict
 -- The Survivor at a lever: hold E (X on a gamepad, or the prompt on a phone) to
--- pull it, press Space (A, or tap) when the needle is in the green. Only tells the server;
--- progress and results come back (server/Round/Levers).
+-- pull it, press Space (A, or tap) when the needle is in the green. Getting on the
+-- heli is the same, without the green. Only tells the server; progress and results
+-- come back (server/Round/Levers, Heli).
 
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
@@ -11,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoundConfig"))
 local LocalState = require(script.Parent.Parent.LocalState)
+local HeliView = require(script.Parent.HeliView)
 local LeverView = require(script.Parent.LeverView)
 local State = require(script.Parent.State)
 
@@ -24,9 +26,10 @@ local player = Players.LocalPlayer
 local remote: RemoteEvent
 
 local keyDown = false -- E is held, and hasn't been used up by a pull that ended
-local asked = false -- the server was told to pull
+local asked = false -- the server was told to pull or board
 local touch: InputObject? = nil -- the finger holding the prompt
-local near: Model? = nil
+local near: Model? = nil -- a lever, or the heli
+local nearHeli = false -- it's the heli
 local check: Config.Check? = nil
 local pressed = false -- this check was answered
 local bound = false
@@ -34,6 +37,10 @@ local sinceVerdict = 0
 
 local function pulling(): boolean
 	return player:GetAttribute("PullingLever") ~= nil
+end
+
+local function boarding(): boolean
+	return player:GetAttribute("BoardingHeli") == true
 end
 
 local function press()
@@ -71,15 +78,20 @@ local function letGo()
 	end
 end
 
--- The closest unfinished lever in reach, if it can be pulled now.
-local function findNear(): Model?
+-- The heli if it's in reach, or else the closest unfinished lever; only what can be
+-- used now. Also whether it's the heli.
+local function findNear(): (Model?, boolean)
 	local phase = State.phase()
 	if State.role() ~= "Survivor" or (phase ~= "Match" and phase ~= "Overtime") or LocalState.menuOpen then
-		return nil
+		return nil, false
 	end
 	local _, _, root = LocalState.character()
-	if not root then
-		return nil
+	if not root or player:GetAttribute("InHeli") == true then
+		return nil, false
+	end
+	local heli = if phase == "Overtime" and not pulling() then HeliView.near(root.Position) else nil
+	if heli then
+		return heli, true
 	end
 	local best: Model? = nil
 	local nearest = Config.Levers.Range
@@ -91,22 +103,29 @@ local function findNear(): Model?
 			end
 		end
 	end
-	return best
+	return best, false
 end
 
 -- Every frame.
 function LeverInput.update(dt: number)
-	near = findNear()
+	near, nearHeli = findNear()
 	if asked and (LocalState.menuOpen or not near) then
 		letGo()
 	elseif keyDown and near and not asked then
 		asked = true
-		remote:FireServer("Pull", near)
+		if nearHeli then
+			remote:FireServer("Board")
+		else
+			remote:FireServer("Pull", near)
+		end
 	end
 
 	local done = (ReplicatedStorage:GetAttribute("LeversDone") :: number?) or 0
 	local total = (ReplicatedStorage:GetAttribute("LeversTotal") :: number?) or Config.Levers.Count
-	if pulling() and near then
+	local busy = pulling() or boarding()
+	if boarding() and near then
+		LeverView.showProgress(Config.Text.Boarding, (near:GetAttribute("Progress") :: number?) or 0, dt)
+	elseif pulling() and near then
 		LeverView.showProgress(
 			string.format(Config.Text.Lever, done + 1, total),
 			(near:GetAttribute("Progress") :: number?) or 0,
@@ -115,13 +134,13 @@ function LeverInput.update(dt: number)
 	else
 		LeverView.showProgress(if check and not pulling() then Config.Text.TestLever else nil, nil, dt)
 	end
-	LeverView.showPrompt(near ~= nil and not pulling())
+	LeverView.showPrompt(near ~= nil and not busy)
 
 	local current = check
 	if current and not pressed then
 		LeverView.setNeedle((LocalState.now() - current.StartsAt) / current.Seconds)
 	end
-	bindPress(pulling() or (current ~= nil and not pressed))
+	bindPress(busy or (current ~= nil and not pressed))
 end
 
 function LeverInput.onCheck(new: Config.Check)
@@ -170,8 +189,8 @@ function LeverInput.init()
 	UserInputService.WindowFocusReleased:Connect(letGo)
 
 	-- The server ended it (a hit, done, too far): E has to be pressed again.
-	player:GetAttributeChangedSignal("PullingLever"):Connect(function()
-		if not pulling() then
+	local function onChanged()
+		if not pulling() and not boarding() then
 			asked = false
 			keyDown = false
 			if check and not pressed then
@@ -179,7 +198,9 @@ function LeverInput.init()
 				LeverView.hideCheck()
 			end
 		end
-	end)
+	end
+	player:GetAttributeChangedSignal("PullingLever"):Connect(onChanged)
+	player:GetAttributeChangedSignal("BoardingHeli"):Connect(onChanged)
 end
 
 return LeverInput

@@ -3,14 +3,15 @@
 -- and over. Everything is decided here on the server; clients follow the
 -- attributes listed in shared/RoundConfig and the remote RoundEvent:
 --   "Notice" (name, ...)       a message, RoundConfig.Text.Notices
---   "Ping" (kind, position, seconds?)   a mark for the Hunter (Pings)
+--   "Ping" (kind, position)    a mark for the Hunter (Pings)
+--   "Exit" (position, seconds?)   the open gate, for one player (RoundService)
 --   "Outline" (survivor)       outline the Survivor, for the Hunter and themself (Pings)
 --   "Check", "Verdict"         timing checks (Levers)
 --   "Echo" (hunter, seconds)   Echo Sense: outline the Hunter
 --   "Results" (data)           the results screen
 -- and from a client: "Continue", to leave the results for the lobby early.
 -- Parts: Roster (who's who, stats), Spawner (bodies), Map (markers), Levers,
--- Exits, SurvivorKit and Items (the loadout), MapTest (/maptest).
+-- Exits (the gates), Heli, SurvivorKit and Items (the loadout), MapTest (/maptest).
 -- Without a Workspace.Map no round starts and the place works as it did before.
 
 local Players = game:GetService("Players")
@@ -27,6 +28,7 @@ local MatchTimer = require(script.Parent.MatchTimer)
 local RollService = require(script.Parent.RollService)
 local ShopService = require(script.Parent.ShopService)
 local Exits = require(script.Exits)
+local Heli = require(script.Heli)
 local Levers = require(script.Levers)
 local Map = require(script.Map)
 local MapTest = require(script.MapTest)
@@ -42,6 +44,7 @@ local LOBBY_TICK = 0.5 -- seconds between looks at the map and the player count
 
 local phase: Config.Phase = "Lobby"
 local outcome: Config.Outcome? = nil -- set = the round is over
+local settled: Config.Outcome? = nil -- how it will end, while the heli still flies off
 local story: { line: string, detail: string? }? = nil -- how it ended, for the results screen
 local roundId = 0 -- goes up with every round, so old respawns do nothing
 local map: Map.Found? = nil
@@ -69,10 +72,13 @@ end
 
 -- `line` is one of RoundConfig.Text.Results.Lines, `detail` what goes into it.
 local function finish(how: Config.Outcome, line: string?, detail: string?)
-	if not outcome and phase ~= "Lobby" and phase ~= "End" then
-		outcome = how
-		story = { line = line or how, detail = detail }
+	if outcome or phase == "Lobby" or phase == "End" then
+		return
+	elseif settled and how ~= settled and how ~= "Stopped" then
+		return -- too late to change it
 	end
+	outcome = how
+	story = { line = line or how, detail = detail }
 end
 
 -- Someone was killed: says when, in the words of the phase it happened in.
@@ -200,9 +206,17 @@ local function checkEscape()
 	end
 end
 
+-- A message for everyone in the round; the Hunter may get another one.
+local function notifyAll(name: string, hunterName: string?)
+	for _, member in Roster.all() do
+		local hunting = member.role == "Hunter"
+		remote:FireClient(member.player, "Notice", if hunting and hunterName then hunterName else name)
+	end
+end
+
 local function onLeverDone(_player: Player?, done: number, total: number)
 	for _, member in Roster.all() do
-		if member.role ~= "Hunter" then
+		if member.role ~= "Hunter" and done < total then
 			remote:FireClient(member.player, "Notice", "LeverDone", done, total)
 		end
 	end
@@ -215,10 +229,13 @@ local function onLeverDone(_player: Player?, done: number, total: number)
 		remote:FireClient(survivor.player, "Echo", hunterChar, echo)
 	end
 
+	-- A gate opens, but nobody is told which. The Hunter gets marks on all of them.
 	if done >= total and map then
-		Exits.open(map) -- in overtime one is open already: that one is shown
-		Exits.reveal()
-		remote:FireAllClients("Notice", "ExitOpen")
+		Exits.open(map)
+		for _, gate in map.gates do
+			Pings.send("Gate", gate.zone.Position)
+		end
+		notifyAll("Exit", "ExitHunter")
 	end
 end
 
@@ -263,17 +280,43 @@ local function lobby(): Map.Found
 	end
 end
 
--- Time's up without all levers done: a gate opens, but nobody is told which. The
--- Hunter gets marks on all of them, to guard.
-local function openInSecret(found: Map.Found)
-	Exits.open(found)
-	for _, gate in found.gates do
-		Pings.send("Gate", gate.zone.Position, Config.OvertimeSeconds)
+-- The heli leaves, and how the round ends is settled: nothing that still happens
+-- on the ground changes it.
+local function flyAway(boarded: boolean)
+	settled = if boarded then "Escaped" else "OutOfTime"
+	if boarded then
+		MatchTimer.set(Config.Heli.LiftOffDelay)
+		notifyAll("HeliBoarded")
+		if not waitUntil(now() + Config.Heli.LiftOffDelay) then
+			return
+		end
+	else
+		notifyAll("HeliLeft")
 	end
-	for _, player in Players:GetPlayers() do
-		local member = Roster.of(player)
-		local hunting = member ~= nil and member.role == "Hunter"
-		remote:FireClient(player, "Notice", if hunting then "OvertimeHunter" else "Overtime")
+	Heli.liftOff()
+	waitUntil(now() + (if boarded then Config.Heli.FlightSeconds else Config.Heli.EmptySeconds))
+	if boarded then
+		finish("Escaped", "EscapedHeli")
+	else
+		finish("OutOfTime")
+	end
+end
+
+-- Time's up: a heli waits somewhere for the Survivor. An open gate stays a way out.
+local function overtime(found: Map.Found)
+	Heli.arrive(found.root, found.extractions)
+	MatchTimer.set(Config.Heli.WaitSeconds)
+	MatchTimer.start() -- if /timer reset had stopped it
+	setPhase("Overtime")
+	for _, member in Roster.all() do
+		remote:FireClient(member.player, "Notice", "Heli" .. member.role)
+	end
+	while not outcome and not Heli.isBoarded() and MatchTimer.remaining() > 0 do
+		checkEscape()
+		task.wait(Config.RoundTick)
+	end
+	if not outcome then
+		flyAway(Heli.isBoarded())
 	end
 end
 
@@ -327,22 +370,9 @@ local function play(found: Map.Found)
 		checkEscape()
 		task.wait(Config.RoundTick)
 	end
-	if outcome then
-		return
+	if not outcome then
+		overtime(found)
 	end
-
-	local overtimeEnds = now() + Config.OvertimeSeconds
-	setPhase("Overtime", overtimeEnds)
-	if Exits.isRevealed() then
-		remote:FireAllClients("Notice", "OvertimeExitOpen")
-	else
-		openInSecret(found)
-	end
-	while not outcome and now() < overtimeEnds do
-		checkEscape()
-		task.wait(Config.RoundTick)
-	end
-	finish("OutOfTime")
 end
 
 -- Stops a body where it is, for behind the results screen.
@@ -359,6 +389,7 @@ end
 local function sendToLobby(player: Player)
 	Roster.remove(player)
 	SurvivorKit.clear(player)
+	Heli.forget(player)
 	task.spawn(Spawner.spawn, player, nil, Map.lobbySpawn())
 end
 
@@ -426,6 +457,7 @@ local function cleanUp()
 	end
 	Levers.clear()
 	Exits.reset()
+	Heli.clear()
 	map = nil
 end
 
@@ -434,6 +466,7 @@ local function run()
 		local found = lobby()
 		roundId += 1
 		outcome = nil
+		settled = nil
 		story = nil
 		map = found
 		local ok, problem = xpcall(play, debug.traceback, found)
@@ -497,6 +530,13 @@ local function registerCommands()
 			print(`[Round] {names.Levers} works during the match (now: {phase})`)
 		end
 	end)
+	Commands.register(names.Heli, function()
+		if phase == "Match" then
+			MatchTimer.set(0) -- which is when it comes
+		else
+			print(`[Round] {names.Heli} works during the match, before the heli is there (now: {phase})`)
+		end
+	end)
 end
 
 function Round.init()
@@ -512,6 +552,12 @@ function Round.init()
 		return (phase == "Match" or phase == "Overtime") and outcome == nil
 	end
 	Levers.onDone = onLeverDone
+	Heli.canBoard = function()
+		return phase == "Overtime" and outcome == nil and settled == nil
+	end
+	Heli.onBoarded = function()
+		settled = "Escaped"
+	end
 	Spawner.onDied = onDied
 	Damage.onHit(function(info, _target, dealt)
 		local player = if info.attacker then Players:GetPlayerFromCharacter(info.attacker) else nil
@@ -523,6 +569,7 @@ function Round.init()
 	Players.PlayerRemoving:Connect(onLeft)
 
 	Levers.init()
+	Heli.init()
 	SurvivorKit.init()
 	Spawner.init()
 	registerCommands()

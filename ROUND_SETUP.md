@@ -6,7 +6,8 @@ is in `src/shared/RoundConfig.luau`. What armour, perks and consumables do is in
 
 A round goes **Lobby** (30 s once there are enough players) → **Roll**
 (about 20 s) → **Prep** (20 s, the Hunter is held) → **Match** (6:00) →
-**Overtime** (90 s, only if the time runs out) → **End** (results, 10 s) → Lobby.
+**Overtime** (only if the time runs out: a helicopter waits 90 s) → **End**
+(results, 10 s) → Lobby.
 
 Without a `Workspace.Map` no round starts, and the place works as it did before.
 
@@ -25,16 +26,20 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
 5. Match: the levers are along the north wall. Hold **E**: the bar fills
    in about 12 s. When a green zone shows on it, press **Space** while the needle
    is in the green.
-6. After the fifth lever one gate opens. Follow the EXIT marker and walk in. The
-   results screen shows for 10 s, or until you press CONTINUE, and you're back in
-   the lobby.
+6. After the fifth lever one of the three gates opens, but you aren't told which.
+   Find the one without a door and walk in. The results screen shows for 10 s, or
+   until you press CONTINUE, and you're back in the lobby.
+7. Or wait for 0:00 and follow the HELI marker. Hold **E** next to the helicopter
+   for 3 s, and it flies off with you.
 
 | To test | Do this |
 |---|---|
-| The exit without pulling | `/levers` during the match |
-| Overtime | `/timer 5` during the match: one gate opens, but you aren't told which. Walk into the one without a door |
-| Overtime as the Hunter | `/role hunter`, `/round start`, then `/timer 5`: all 3 gates are marked |
-| Losing to the clock | `/timer 5`, then wait 90 s |
+| The open gate without pulling | `/levers` during the match, then find the gate without a door |
+| The helicopter | `/heli` during the match (or `/timer 5`), then hold E next to it for 3 s |
+| Boarding being reset | Let go of E before the 3 s are over |
+| Losing to the clock | `/heli`, then `/timer 5`: it leaves without you after 5 s |
+| Both ways out at once | `/levers`, then `/heli` |
+| The same as the Hunter | `/role hunter`, `/round start`, then `/levers`: all 3 gates are marked, until the round ends. `/heli`: a message, but no marker |
 | A timing check | `/skillcheck`, at any time |
 | The Survivor dying | reset your character (Esc, Reset) |
 | The Hunter | `/role hunter`, `/round start`; `/levers` shows you the lever pings |
@@ -58,10 +63,11 @@ Map                     Model or Folder
 ├── SaviorSpawns        Folder with Parts, best 5 or more
 ├── HunterSpawn         Folder with 1 or more Parts
 ├── LeverSpots          Folder with 8 Parts (5 get a lever each round)
-└── ExitGates           Folder
-    ├── Gate1           Model with a Part "Zone", and optionally a "Door"
-    ├── Gate2
-    └── Gate3
+├── ExitGates           Folder
+│   ├── Gate1           Model with a Part "Zone", and optionally a "Door"
+│   ├── Gate2
+│   └── Gate3
+└── Extraction          Folder with 1 or more Parts (the helicopter lands on one)
 Lobby                   Model or Folder
 └── LobbySpawn          Part, or a Folder with one
 ```
@@ -84,11 +90,10 @@ it is (`[Round] the map isn't ready: ...`) and the lobby waits.
   The results screen says which gate the Survivor took: "the east gate", by the
   side of the map it's on (north is -Z). For another name, give the gate's Model a
   text attribute **`Label`**, like `old chapel door`.
-- **A heli** (optional, not part of the round yet): give its Model the tag
-  **`Heli`** (Tags in the Properties window, or `model:AddTag("Heli")`). While a
-  round runs, the Survivor and the Saviors see a HELI marker that follows it. Set
-  its PrimaryPart, so its pivot moves along, and its ModelStreamingMode to
-  Persistent. Nothing else happens: it isn't a way out.
+- **Extraction**: the helicopter lands **on top of** one of these parts, picked at
+  random, with its nose the same way as the part's **front face**. Leave room: the
+  simple helicopter is 22 studs wide and about 24 long. It rises about 15 studs
+  before it flies forward, so there should be open sky above and ahead.
 - **Markers you don't want to see** (spots, zones, spawns): Transparency 1,
   CanCollide off, CanQuery off, CanTouch off.
 - **StreamingEnabled**: set the `Map` model's ModelStreamingMode to Persistent, or
@@ -106,18 +111,40 @@ part-built one, and no code changes.
   own pivot as the lever is pulled, so put that pivot at the hinge.
 - The parts are anchored for you.
 
-## How a round opens its exit
+## Your own helicopter
 
-- **All 5 levers done**: one random gate opens. Everyone gets a message, and the
-  Survivor and the Saviors see a marker on it.
-- **0:00 without all levers done**: one random gate opens anyway, and overtime
-  starts. The Survivor and the Saviors only hear that an exit has opened
-  somewhere. The Hunter sees a mark on every gate until the end. If the Survivor
-  still finishes the levers, the open gate is shown as above.
-- The Survivor not out when overtime ends: the Hunter wins.
+Put a **Model named `Helicopter` in ReplicatedStorage**. It's used instead of the
+part-built one, and no code changes.
 
-There is no extraction point anymore. A part named `Extraction` left in the map
-does nothing.
+- Set its **PrimaryPart** to the cabin or hull. Boarding works within 7 studs of
+  that part, and the marker sits on it. Without one, the biggest part is used.
+- Its **pivot** must be upright with its front toward the nose (Model tab, Edit
+  Pivot). How high the pivot is doesn't matter: the lowest part ends up on the
+  ground.
+- Optional: a Part named **`Seat`** inside it, invisible and not solid. The Survivor
+  is put there, standing, with their waist at its middle. Without it they're put in the
+  middle of the PrimaryPart.
+- Optional: parts or Models named **`Rotor`**. Each spins around the up axis of its
+  own pivot.
+- The round anchors the parts and adds the tag `Heli`. Don't put that tag on
+  anything else in the map, or it gets a HELI marker too.
+
+## How a round ends
+
+- **All 5 levers done**: one random gate opens. The Survivor and the Saviors only
+  hear that an exit has opened somewhere. The Hunter sees a mark on **every** gate
+  until the round ends. The Survivor walking into the open gate's Zone wins it for
+  the Survivor and the Saviors.
+- **0:00**: a helicopter appears on a random extraction point, also if the levers
+  are done; then both ways out work. The Survivor and the Saviors see a HELI marker.
+  The Hunter gets a message, but no marker. The timer shows HELI LEAVES, from 1:30.
+- **Boarding**: only the Survivor can, by holding E next to it for 3 s. Letting go or
+  a hit starts over. Once in, nothing can hurt them. It lifts off 3 s later, the
+  screen fades to black, and the Survivor and the Saviors win.
+- **Nobody boards in time**: it leaves empty and the Hunter wins.
+- The Survivor dying before that: the Hunter wins. The Hunter dying: the Survivor
+  and the Saviors win. After the helicopter has the Survivor, or has left, neither
+  changes the result.
 
 ## Change the numbers
 
@@ -126,7 +153,8 @@ In `src/shared/RoundConfig.luau`:
 | What | Field |
 |---|---|
 | Players needed (live / Studio) | `MinPlayers`, `StudioMinPlayers` |
-| Lengths of the phases | `LobbySeconds`, `PrepSeconds`, `OvertimeSeconds`, `EndSeconds` |
+| Lengths of the phases | `LobbySeconds`, `PrepSeconds`, `EndSeconds` |
+| The helicopter: waiting, boarding, flight, camera | `Heli` |
 | Length of the match | `MatchConfig.Timer.StartSeconds` |
 | Saviors' respawn waits | `RespawnSeconds` (the last one repeats) |
 | Money | `Rewards` |
@@ -140,11 +168,15 @@ In `src/shared/RoundConfig.luau`:
 ## For code that follows the round
 
 The state is in attributes, listed at the top of `RoundConfig.luau` (`RoundPhase`,
-`RoundEndsAt`, `LeversDone`, `ExitPosition`, the player's `RoundRole` and more).
+`RoundEndsAt`, `LeversDone`, the player's `RoundRole` and more).
 
+- `server/RoundService.luau` is for other server code. `RoundService.revealGateTo(player,
+  duration)` shows the open gate to that player only, with the EXIT marker: for
+  `duration` seconds, or until the round ends if you leave it out. It returns false if no
+  gate is open. Nothing uses it yet; it's for a perk.
 - `server/Round/init.luau` runs the round. The rest of that folder is its parts:
   who plays (`Roster`), bodies (`Spawner`), markers (`Map`), `Levers`, `Exits`,
-  `Pings`, and the Survivor's loadout (`SurvivorKit`, `Items`).
+  `Heli`, `Pings`, and the Survivor's loadout (`SurvivorKit`, `Items`).
 - `client/Round` shows it.
 - `client/SurvivorMovement.luau` is empty on purpose: the Survivor's own movement
   goes there. Its comments say when each function is called.

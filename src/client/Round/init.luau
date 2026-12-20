@@ -1,10 +1,11 @@
 --!strict
 -- Shows the round (server/Round) on this player's screen, and passes on what the
--- Survivor does at a lever. Everything but the results is part of the HUD, so
--- it's hidden with it while a menu is open.
+-- Survivor does at a lever or the heli. Everything but the results and the fade is
+-- part of the HUD, so it's hidden with it while a menu is open.
 --   Count       LEVERS x/5             Notice      messages
 --   Countdown   held, respawn          Markers     the exit, the heli, pings
 --   LeverInput, LeverView              Results     the last screen
+--   HeliView    the heli and its flight
 --   Outline     around the Hunter or the Survivor, through walls
 
 local Players = game:GetService("Players")
@@ -19,6 +20,7 @@ local RollScreen = require(script.Parent.RollScreen)
 local SurvivorMovement = require(script.Parent.SurvivorMovement)
 local Count = require(script.Count)
 local Countdown = require(script.Countdown)
+local HeliView = require(script.HeliView)
 local LeverInput = require(script.LeverInput)
 local LeverView = require(script.LeverView)
 local Markers = require(script.Markers)
@@ -34,6 +36,7 @@ local moving: Model? = nil -- the body SurvivorMovement was started for
 local HANDLERS: { [string]: (...any) -> () } = {
 	Notice = Notice.show,
 	Ping = Markers.ping,
+	Exit = Markers.showExit,
 	Check = LeverInput.onCheck,
 	Verdict = LeverInput.onVerdict,
 	Echo = function(hunter, seconds)
@@ -87,6 +90,7 @@ function Round.init()
 	Markers.init(canvas)
 	LeverView.init(canvas)
 	LeverInput.init()
+	HeliView.init()
 	Results.init()
 
 	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RoundEvent") :: RemoteEvent
@@ -107,6 +111,7 @@ function Round.init()
 	RunService.RenderStepped:Connect(function(dt)
 		LeverInput.update(dt)
 		Countdown.update()
+		HeliView.update(dt)
 		Markers.update()
 	end)
 	RunService.PreSimulation:Connect(updateMovement)

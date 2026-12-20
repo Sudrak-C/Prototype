@@ -192,6 +192,7 @@ local function catch(attacker: Model, root: BasePart, session: Session, aim: Typ
 	local target = Hitbox.closestInShape(attacker, frame, spec.Hitbox, spec.Cone, range, function(model)
 		return spec.TargetRoles[model:GetAttribute("Role") :: any] == true
 			and model:GetAttribute("Held") ~= true
+			and model:GetAttribute("Invulnerable") ~= true
 			and not Overload.isImmune(model)
 	end)
 	if not target then
