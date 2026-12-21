@@ -23,7 +23,7 @@ local L = Ui.Layout
 local M = Ui.Motion
 
 export type Handlers = {
-	click: (item: Config.Item) -> (),
+	click: (item: Config.Item, frame: GuiObject) -> (),
 	hover: (item: Config.Item, frame: GuiObject) -> (), -- the mouse went over a tile
 	leave: (item: Config.Item) -> (), -- and left it
 }
@@ -183,13 +183,14 @@ function Grid.new(parent: Instance, handlers: Handlers): Grid
 		local ring = Layout.isRing(slotType)
 		local nameWidth = Layout.grid(Vector2.new(area.w, area.h), slotType).nameWidth
 		for _, item in itemsOf(slotType) do
-			local slot = Slot.new(scroller, {
+			local slot: Slot.Slot
+			slot = Slot.new(scroller, {
 				shape = if ring then "Ring" else "Box",
 				caption = false,
 				plusSize = L.SlotPlusTextSize,
 				nameBelow = nameWidth,
 			}, function()
-				handlers.click(item)
+				handlers.click(item, slot.frame)
 			end)
 			local frame = slot.frame
 			frame.Name = item.Id

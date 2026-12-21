@@ -163,13 +163,8 @@ local ArmoryUiConfig = {
 		Rotation = 1.5, -- at most this many degrees off straight, either way
 		TitleTextSize = 29,
 		BodyTextSize = 21,
-		StatusTextSize = 19,
+		HintTextSize = 17, -- the small hint line at the bottom
 		LineGap = 6,
-		ButtonHeight = 46, -- BUY $X / EQUIP, across the note
-		ButtonTextSize = 23,
-		ButtonGap = 6, -- above the button
-		HideDelay = 0.2, -- seconds it waits after the mouse leaves a tile, to get to the note
-		SwitchDelay = 0.12, -- seconds before another tile under the mouse takes the note over (unless the mouse is on the note)
 		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
@@ -343,13 +338,12 @@ local ArmoryUiConfig = {
 		Plus = "+",
 		Return = "< RETURN",
 		Remove = "REMOVE",
-		-- The note: its last line, then its button.
-		Equipped = "EQUIPPED",
-		Owned = "OWNED",
-		NotOwned = "%s", -- %s = the price
-		CantAfford = "%s — not enough money",
-		Buy = "BUY %s",
-		Equip = "EQUIP",
+		-- The hint at the bottom of a tile's note: what clicking the tile does.
+		HintBuy = "%s — click to buy", -- %s = the price
+		HintCantAfford = "%s — not enough money",
+		HintEquip = "Owned — click to equip",
+		HintRemove = "Equipped — click to remove",
+		Equipped = "EQUIPPED", -- on the note of a filled loadout slot
 		ConfirmBuy = "Buy %s for %s?", -- the name, the price
 		Yes = "YES",
 		No = "NO",

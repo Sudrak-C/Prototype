@@ -8,16 +8,19 @@
 -- left of the background (WorldStage).
 --   One click on a slot picks it to fill, shows its category in the grid and,
 --   if it's filled, offers REMOVE.
---   Clicking an owned tile puts it in the picked slot (or the first free one
---   of its type); clicking one not owned asks first (Confirm).
---   Hovering a tile shows its note (Note), with BUY or EQUIP on it; BUY asks
---   first too.
+--   Clicking a tile does it all: one not owned asks to buy it first (Confirm),
+--   an owned one goes in the picked slot (or the first free one of its type),
+--   an equipped one comes out again.
+--   Hovering a tile shows its note (Note): information only, with a hint of
+--   what a click does; it goes as soon as the mouse leaves. On touch screens
+--   the first tap shows the note and the second tap does the click.
 -- Where everything goes comes from Layout, worked out again whenever the
 -- screen changes size. Made when the armory opens and destroyed when it closes.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
@@ -191,42 +194,22 @@ function Window.new(onClose: () -> ()): Window
 	back.Name = "Return"
 	backLabel.TextXAlignment = Enum.TextXAlignment.Left -- on its own line, at the left column's edge
 
-	-- The note over a grid tile. It sits right next to the tile, so it can lie
-	-- over the next tiles: moving onto it (for its button) crosses them. So a
-	-- tile under the mouse only takes the note over after a moment, and only if
-	-- the mouse isn't on the note by then.
+	-- The note over a grid tile: information only, shown while the mouse is on
+	-- the tile and gone as soon as it leaves. Clicks go through it.
 	local hovered: Config.Item? = nil -- the tile whose note is up
-	local pointed: { item: Config.Item, frame: GuiObject }? = nil -- the tile under the mouse
-	local overNote = false
-	local hideId = 0
-	local switchId = 0
-	local hideNote: (item: Config.Item) -> ()
-	local switchSoon: () -> ()
 	local note = Note.new(canvas, function()
 		return scale.Scale
 	end, function()
 		return canvasSize
-	end, function(over)
-		overNote = over
-		if over then
-			return
-		end
-		local under, item = pointed, hovered
-		if under and under.item ~= item then
-			switchSoon()
-		elseif item and not under then
-			hideNote(item)
-		end
 	end)
 	local confirm = Confirm.new(canvas)
 	-- Where notes may go (fit() sets them): tiles' notes not over the WEAPONS
-	-- column or the loadout's top row; slots' notes let clicks through.
+	-- column or the loadout's top row.
 	local tileNotes: Note.Limits = {}
-	local slotNotes: Note.Limits = { solid = false }
-	local weaponNotes: Note.Limits = { solid = false }
+	local slotNotes: Note.Limits = {}
+	local weaponNotes: Note.Limits = {}
 	local function closeNote()
 		hovered = nil
-		overNote = false
 		note.hide()
 	end
 
@@ -268,7 +251,7 @@ function Window.new(onClose: () -> ()): Window
 	-- The weapons' note: they aren't ready.
 	local comingSoonId = 0
 	local function comingSoon(frame: GuiObject, stay: boolean)
-		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "", nil, weaponNotes)
+		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "", weaponNotes)
 		hovered = nil
 		if stay then
 			comingSoonId += 1
@@ -311,7 +294,7 @@ function Window.new(onClose: () -> ()): Window
 				local item = Store.equipped(slot.Id)
 				if item then
 					hovered = nil
-					note.show(frame, item.Name, item.Description, Ui.Text.Equipped, nil, slotNotes)
+					note.show(frame, item.Name, item.Description, Ui.Text.Equipped, slotNotes)
 				end
 			end)
 			frame.MouseLeave:Connect(function()
@@ -322,29 +305,7 @@ function Window.new(onClose: () -> ()): Window
 		end
 	end
 
-	-- The note over a tile closes a moment after the mouse leaves the tile,
-	-- unless the mouse got to the note (for its button) by then.
-	hideNote = function(item)
-		hideId += 1
-		local id = hideId
-		task.delay(Ui.Note.HideDelay, function()
-			local under = pointed
-			if alive and id == hideId and not overNote and hovered == item and not (under and under.item == item) then
-				closeNote()
-			end
-		end)
-	end
 	local showNote: (item: Config.Item, frame: GuiObject) -> ()
-	switchSoon = function()
-		switchId += 1
-		local id = switchId
-		task.delay(Ui.Note.SwitchDelay, function()
-			local under = pointed
-			if alive and id == switchId and under and not overNote and under.item ~= hovered then
-				showNote(under.item, under.frame)
-			end
-		end)
-	end
 
 
 	local function paintSlots()
@@ -447,71 +408,82 @@ function Window.new(onClose: () -> ()): Window
 		equip(target, item)
 	end
 
-	-- A tile clicked: puts it in, or asks to buy it.
-	local function onTile(item: Config.Item)
+	-- An equipped item out of its slot.
+	local function takeOut(item: Config.Item)
+		local slotId = Store.slotOf(item)
+		if not slotId then
+			return
+		end
+		local ok, problem = Store.equip(slotId, nil)
+		if not alive then
+			return
+		end
+		if ok then
+			paintSlots()
+			turnAvatar()
+		elseif problem then
+			say(problem)
+		end
+	end
+
+	-- Touch screens have no hover: the first tap on a tile shows its note, the
+	-- second tap on the same tile does what the note says.
+	local function isTouch(): boolean
+		return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	end
+
+	-- The note over a tile: its name, its description and what a click does.
+	showNote = function(item, frame)
+		hovered = item
+		local hint: string
+		if Store.slotOf(item) then
+			hint = Ui.Text.HintRemove
+		elseif Store.owns(item) then
+			hint = Ui.Text.HintEquip
+		else
+			local price = Widgets.money(item.Price)
+			hint = string.format(if Store.canAfford(item) then Ui.Text.HintBuy else Ui.Text.HintCantAfford, price)
+		end
+		note.show(frame, item.Name, item.Description, hint, tileNotes)
+	end
+
+	-- A tile clicked: not owned asks to buy it (Confirm), owned puts it in the
+	-- picked slot (or the first free one), equipped takes it out again.
+	local function onTile(item: Config.Item, frame: GuiObject)
+		if isTouch() and not (hovered == item and note.anchor() == frame) then
+			Sounds.play("Click")
+			showNote(item, frame) -- first tap: only the note
+			return
+		end
 		Sounds.play("Click")
 		hideRemove()
 		if item.ComingSoon then
 			say("ComingSoon")
+		elseif Store.slotOf(item) then
+			takeOut(item)
 		elseif Store.owns(item) then
 			use(item)
 		else
 			askBuy(item)
+			return -- the note is closed for the question
+		end
+		-- The hint changed (owned, equipped): show the new one if it's still up.
+		if alive and hovered == item and note.anchor() == frame then
+			showNote(item, frame)
 		end
 	end
-
-	-- The note over a tile: its name, description, whether it's owned or its
-	-- price, and BUY or EQUIP.
-	showNote = function(item, frame)
-		hideId += 1 -- a hide that was waiting is off
-		hovered = item
-		local status: string
-		local action: Note.Action? = nil
-		if Store.slotOf(item) then
-			status = Ui.Text.Equipped
-		elseif Store.owns(item) then
-			status = Ui.Text.Owned
-			action = {
-				text = Ui.Text.Equip,
-				enabled = true,
-				onClick = function()
-					Sounds.play("Click")
-					use(item)
-				end,
-			}
-		else
-			local price = Widgets.money(item.Price)
-			local affordable = Store.canAfford(item)
-			status = string.format(if affordable then Ui.Text.NotOwned else Ui.Text.CantAfford, price)
-			action = {
-				text = string.format(Ui.Text.Buy, price),
-				enabled = affordable,
-				onClick = function()
-					Sounds.play("Click")
-					askBuy(item)
-				end,
-			}
-		end
-		note.show(frame, item.Name, item.Description, status, action, tileNotes)
-	end
-
 
 	grid = Grid.new(body, {
 		click = onTile,
 		hover = function(item, frame)
-			pointed = { item = item, frame = frame }
-			if hovered and hovered ~= item and note.anchor() then
-				switchSoon() -- maybe on the way to the note's button
-			else
+			if not isTouch() then
 				showNote(item, frame)
 			end
 		end,
 		leave = function(item)
-			local under = pointed
-			if under and under.item == item then
-				pointed = nil
+			if not isTouch() and hovered == item then
+				closeNote()
 			end
-			hideNote(item)
 		end,
 	})
 
