@@ -8,7 +8,7 @@
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
-		Smear = "rbxassetid://107319694680539", -- dark see-through grime, heavy at all four edges: its right half behind the left UI, its left half behind the weapons, so the dark edge is on the inner side
+		Smear = "rbxassetid://94217717718082", -- the grime behind the left UI and the weapons: its right half on the left, its left half on the right (Scene.FlipGrime swaps them)
 		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
 		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
 		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in
@@ -102,8 +102,15 @@ local ArmoryUiConfig = {
 
 		-- The smears (Textures.Smear): behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
-		SmearColor = Color3.fromRGB(255, 255, 255), -- white = the texture as it is, not tinted
-		SmearTransparency = 0.1, -- lower = darker, easier to read on
+		-- The image is twice as wide as each smear: the left one shows its right half,
+		-- the right one its left half.
+		GrimeImageColor = Color3.fromRGB(255, 255, 255), -- ImageColor3; white = the texture as it is, not tinted
+		GrimeImageTransparency = 0.1, -- ImageTransparency; lower = darker, easier to read on
+		FlipGrime = false, -- true = mirror the texture left to right, on both sides
+		-- The texture's size in pixels, which mirroring needs. Vector2.zero = read
+		-- it from the texture when the menu opens (works for your own uploads).
+		-- Set it if the flipped grime looks cut off or stretched.
+		GrimeTextureSize = Vector2.zero,
 		-- Widths are shares of the screen's, fades shares of each one's width on
 		-- its inner side. At full strength behind the whole left column (its lines
 		-- end at 0.49) and the weapons (from 0.82), and gone before the character,

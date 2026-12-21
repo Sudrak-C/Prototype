@@ -1,7 +1,7 @@
 --!strict
 -- Shows every hit (server/Combat/HitFeedback says when, over the Effects remote):
 -- the target's flash, the hit sound at the target, a camera kick for the attacker
--- and for the target, hit-stop when a Hunter hits, and damage numbers if they're
+-- and for the target, hit-stop on the victim when a Hunter hits, and damage numbers if they're
 -- on. Parried hits get their own: a flash on the parrier and a strong kick for the
 -- attacker. Everything here only looks; the numbers are in shared/HitFeedbackConfig.
 -- The shake goes through client/CameraShake (on top of CameraLock, never in its
@@ -126,7 +126,7 @@ local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any,
 	end
 	local stop = profile.HitStop
 	if type(stop) == "number" and stop > 0 and attacker and attacker:GetAttribute("Role") == HIT_STOP_ROLE then
-		HitStop.freeze({ attacker, target }, stop)
+		HitStop.freeze({ target }, stop) -- only the victim: the Hunter's own combo never stalls
 	end
 	if Config.DamageNumbers and type(dealt) == "number" and dealt > 0 and showsNumber(attacker, target, mine) then
 		DamageNumbers.show(target, dealt)

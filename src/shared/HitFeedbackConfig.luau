@@ -32,7 +32,8 @@
 --     PlaybackSpeed
 --     PitchVary    0 to 1: random difference in PlaybackSpeed, up or down
 --     MaxDistance  studs it can be heard from
---   HitStop        seconds the attacker's and the target's animations freeze.
+--   HitStop        seconds the TARGET's animations freeze (the attacker never
+--                  freezes, so its own combo and abilities flow on).
 --                  ONLY when the attacker is a Hunter (Role "Hunter"): hits by
 --                  Saviors, the Survivor or the Dummy never freeze anything,
 --                  whatever this says. Only the animations stop, never the

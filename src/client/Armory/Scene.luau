@@ -9,6 +9,7 @@
 -- No glow anywhere: flat colours faded with gradients. Settings in
 -- ArmoryUiConfig.Scene.
 
+local AssetService = game:GetService("AssetService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -32,6 +33,48 @@ local WHITE = Color3.new(1, 1, 1)
 
 local random = Random.new()
 
+-- Texture id -> its size in pixels, or false if it couldn't be read.
+local textureSizes: { [string]: Vector2 | false } = {}
+
+-- The grime texture's size in pixels: GrimeTextureSize, or else read once from
+-- the texture itself. nil if neither works. Yields.
+local function grimeSize(id: string): Vector2?
+	local set = S.GrimeTextureSize
+	if set.X > 0 and set.Y > 0 then
+		return set
+	end
+	if textureSizes[id] == nil then
+		local ok, result = pcall(function()
+			local image = AssetService:CreateEditableImageAsync(Content.fromUri(id))
+			local size = image.Size
+			image:Destroy()
+			return size
+		end)
+		textureSizes[id] = if ok then result else false
+		if not ok then
+			warn(`[Armory] FlipGrime: couldn't read the size of {id} ({result}). Set Scene.GrimeTextureSize.`)
+		end
+	end
+	return textureSizes[id] or nil
+end
+
+-- Mirrors the grime left to right (FlipGrime). Roblox can't flip an image, but
+-- a negative ImageRectSize from the texture's right edge shows it mirrored.
+local function mirror(images: { ImageLabel })
+	task.spawn(function()
+		local size = grimeSize(Ui.Textures.Smear)
+		if not size then
+			return -- stays as it is
+		end
+		for _, image in images do
+			if image.Parent then
+				image.ImageRectOffset = Vector2.new(size.X, 0)
+				image.ImageRectSize = Vector2.new(-size.X, size.Y)
+			end
+		end
+	end)
+end
+
 -- Transparent at both ends, `edge` of the way in from each, `opacity` between.
 local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	local e = math.clamp(edge, 0.01, 0.49)
@@ -44,13 +87,14 @@ local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	})
 end
 
--- Grime in from one edge of the screen. The texture is light in the middle and
--- dark at its edges. Only half of it is shown, the one that puts the light part
--- at the screen's edge, behind the UI, and the dark edge on the inner side: the
--- image is twice as wide as the frame that clips it. (Not ImageRectSize: that
--- needs the texture's size in pixels.) Its inner `fading` (a share of its width) fades out completely. open() slides that
--- gradient in from the edge (Offset), as if painted in.
-local function smear(parent: Instance, width: number, fading: number, right: boolean): UIGradient
+-- Grime in from one edge of the screen (Textures.Smear, untinted by default).
+-- Only half of it is shown: the image is twice as wide as the frame that clips
+-- it, so the left smear shows its right half and the right smear its left half.
+-- (Not ImageRectSize for that: it needs the texture's size in pixels. Only
+-- FlipGrime uses it, see mirror.) Its inner `fading` (a share of its width) fades
+-- out completely. open() slides that gradient in from the edge (Offset), as if
+-- painted in.
+local function smear(parent: Instance, width: number, fading: number, right: boolean): (UIGradient, ImageLabel)
 	local clip = Rough.new("Frame", {
 		Name = if right then "RightSmear" else "LeftSmear",
 		AnchorPoint = Vector2.new(if right then 1 else 0, 0.5),
@@ -66,13 +110,13 @@ local function smear(parent: Instance, width: number, fading: number, right: boo
 		Size = UDim2.fromScale(2, 1),
 		BackgroundTransparency = 1,
 		Image = Ui.Textures.Smear,
-		ImageColor3 = S.SmearColor,
-		ImageTransparency = S.SmearTransparency,
+		ImageColor3 = S.GrimeImageColor,
+		ImageTransparency = S.GrimeImageTransparency,
 		ScaleType = Enum.ScaleType.Stretch,
 	}, clip)
 	-- Over the whole image, whose middle is at the screen's edge.
 	local fade = math.clamp(fading, 0.01, 0.99) / 2
-	return Rough.new("UIGradient", {
+	local gradient = Rough.new("UIGradient", {
 		Transparency = if right
 			then NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
@@ -85,6 +129,7 @@ local function smear(parent: Instance, width: number, fading: number, right: boo
 				NumberSequenceKeypoint.new(1, 1),
 			}),
 	}, image)
+	return gradient, image
 end
 
 -- Black in from one edge of the screen, under the smear there: even for
@@ -190,8 +235,11 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 	-- The smears on their shades, over the vignette and behind the UI.
 	shade(back, S.LeftSmearWidth, false)
 	shade(back, S.RightSmearWidth, true)
-	local left = smear(back, S.LeftSmearWidth, S.LeftSmearFade, false)
-	local right = smear(back, S.RightSmearWidth, S.RightSmearFade, true)
+	local left, leftImage = smear(back, S.LeftSmearWidth, S.LeftSmearFade, false)
+	local right, rightImage = smear(back, S.RightSmearWidth, S.RightSmearFade, true)
+	if S.FlipGrime then
+		mirror({ leftImage, rightImage })
+	end
 
 	return {
 		open = function()

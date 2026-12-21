@@ -125,7 +125,7 @@ local WendigoConfig = {
 		-- Seconds the Smash hits before its HitTime, to cover network delay.
 		SmashHitLead = 0.08,
 		-- How the punches feel (shared/HitFeedbackConfig); the Smash has its own. A
-		-- Hunter's hits also freeze both bodies' animations for the profile's HitStop.
+		-- Hunter's hits also freeze the victim's animations for the profile's HitStop.
 		Feedback = "Default",
 		Hands = {
 			{ -- left

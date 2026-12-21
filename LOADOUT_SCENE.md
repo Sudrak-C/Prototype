@@ -62,7 +62,9 @@ guide:
 
 The darkening over the scene can be changed with `WorldVignetteSize`,
 `WorldVignetteOpacity` and `WorldVignetteLayers` under `Scene` in
-`src/shared/ArmoryUiConfig.luau`. The grime is `SmearTransparency` there.
+`src/shared/ArmoryUiConfig.luau`. The grime is `Textures.Smear`, with
+`GrimeImageTransparency`, `GrimeImageColor` and `FlipGrime` (mirrors it left to
+right) under `Scene`.
 
 ## What happens
 
