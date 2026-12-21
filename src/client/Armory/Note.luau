@@ -21,7 +21,16 @@ export type Limits = { right: number?, top: number? }
 
 export type Note = {
 	-- Next to `anchor`. `status` is the hint line at the bottom ("" = none).
-	show: (anchor: GuiObject, title: string, body: string, status: string, limits: Limits?) -> (),
+	-- `tag` sits right of the title, on its line (the price, or OWNED / EQUIPPED,
+	-- dimmed with `dim`); nil = none.
+	show: (
+		anchor: GuiObject,
+		title: string,
+		body: string,
+		status: string,
+		limits: Limits?,
+		tag: { text: string, dim: boolean }?
+	) -> (),
 	hide: () -> (),
 	anchor: () -> GuiObject?, -- what it's showing next to, if it's showing
 	destroy: () -> (),
@@ -69,7 +78,36 @@ function Note.new(canvas: GuiObject, getScale: () -> number, getBounds: () -> Ve
 		end
 		return label
 	end
+	-- The header: the name on the left, taking what's left of the line, and the
+	-- tag right-aligned beside it.
+	local header = Rough.new("Frame", {
+		Name = "Header",
+		LayoutOrder = 1,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = 21,
+	}, paper)
+	Rough.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, N.TagGap),
+	}, header)
 	local title = line(1, N.TitleTextSize, C.NoteText, true)
+	title.Parent = header
+	title.Size = UDim2.new(0, 0, 0, 0) -- the flex item gives it the width
+	Rough.new("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill }, title)
+	local tag = Widgets.text(header, "", N.TagTextSize, C.NoteText)
+	tag.Name = "Tag"
+	tag.LayoutOrder = 2
+	tag.Size = UDim2.new(0, 0, 0, 0)
+	tag.AutomaticSize = Enum.AutomaticSize.XY
+	tag.TextWrapped = false
+	tag.TextTruncate = Enum.TextTruncate.None
+	tag.TextXAlignment = Enum.TextXAlignment.Right
+	tag.FontFace = Font.new(tag.FontFace.Family, Enum.FontWeight.Bold)
+	tag.ZIndex = 21
 	local body = line(2, N.BodyTextSize, C.NoteBody, false)
 	local status = line(3, N.HintTextSize, C.NoteStatus, false) -- the small hint at the bottom
 
@@ -113,7 +151,12 @@ function Note.new(canvas: GuiObject, getScale: () -> number, getBounds: () -> Ve
 	local sizeChanged = paper:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
 
 	return {
-		show = function(anchor, newTitle, newBody, newStatus, newLimits)
+		show = function(anchor, newTitle, newBody, newStatus, newLimits, newTag)
+			tag.Visible = newTag ~= nil
+			if newTag then
+				tag.Text = newTag.text
+				tag.TextColor3 = if newTag.dim then C.NoteTagDim else C.NoteText
+			end
 			local same = current == anchor
 			current = anchor
 			limits = newLimits

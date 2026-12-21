@@ -432,19 +432,23 @@ function Window.new(onClose: () -> ()): Window
 		return UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	end
 
-	-- The note over a tile: its name, its description and what a click does.
+	-- The note over a tile: its name with the price (or OWNED / EQUIPPED, dimmer)
+	-- beside it, its description and what a click does.
 	showNote = function(item, frame)
 		hovered = item
 		local hint: string
+		local tag: { text: string, dim: boolean }
 		if Store.slotOf(item) then
 			hint = Ui.Text.HintRemove
+			tag = { text = Ui.Text.TagEquipped, dim = true }
 		elseif Store.owns(item) then
 			hint = Ui.Text.HintEquip
+			tag = { text = Ui.Text.TagOwned, dim = true }
 		else
-			local price = Widgets.money(item.Price)
-			hint = string.format(if Store.canAfford(item) then Ui.Text.HintBuy else Ui.Text.HintCantAfford, price)
+			hint = if Store.canAfford(item) then Ui.Text.HintBuy else Ui.Text.HintCantAfford
+			tag = { text = Widgets.money(item.Price), dim = false }
 		end
-		note.show(frame, item.Name, item.Description, hint, tileNotes)
+		note.show(frame, item.Name, item.Description, hint, tileNotes, tag)
 	end
 
 	-- A tile clicked: not owned asks to buy it (Confirm), owned puts it in the

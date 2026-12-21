@@ -61,7 +61,8 @@ local ArmoryUiConfig = {
 		NoteText = Color3.fromRGB(22, 21, 20),
 		NoteBody = Color3.fromRGB(58, 56, 54),
 		NoteStatus = Color3.fromRGB(22, 21, 20),
-		-- The BUY / EQUIP button on the note, and BUY when there isn't enough money.
+		NoteTagDim = Color3.fromRGB(125, 121, 116), -- OWNED / EQUIPPED in the price's spot
+		-- The buttons of the buy confirmation (YES, and YES while it's busy).
 		NoteButton = Color3.fromRGB(20, 19, 18),
 		NoteButtonText = Color3.fromRGB(240, 240, 240),
 		NoteButtonBorder = Color3.fromRGB(20, 19, 18),
@@ -164,6 +165,8 @@ local ArmoryUiConfig = {
 		TitleTextSize = 29,
 		BodyTextSize = 21,
 		HintTextSize = 17, -- the small hint line at the bottom
+		TagTextSize = 27, -- the price (or OWNED / EQUIPPED) right of the name, bold
+		TagGap = 12, -- at least this between the name and it
 		LineGap = 6,
 		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
@@ -339,10 +342,13 @@ local ArmoryUiConfig = {
 		Return = "< RETURN",
 		Remove = "REMOVE",
 		-- The hint at the bottom of a tile's note: what clicking the tile does.
-		HintBuy = "%s — click to buy", -- %s = the price
-		HintCantAfford = "%s — not enough money",
-		HintEquip = "Owned — click to equip",
-		HintRemove = "Equipped — click to remove",
+		HintBuy = "click to buy",
+		HintCantAfford = "not enough money",
+		HintEquip = "Owned, click to equip",
+		HintRemove = "Equipped, click to remove",
+		-- Right of the name in a tile's note, instead of the price, once it's owned.
+		TagOwned = "OWNED",
+		TagEquipped = "EQUIPPED",
 		Equipped = "EQUIPPED", -- on the note of a filled loadout slot
 		ConfirmBuy = "Buy %s for %s?", -- the name, the price
 		Yes = "YES",
