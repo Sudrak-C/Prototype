@@ -180,6 +180,7 @@ local function free(attacker: Model, attackerRoot: BasePart, session: Session, l
 			knockback = spec.Knockback,
 			parryable = false, -- it was already caught
 			source = "Grab",
+			feedback = spec.Feedback,
 		})
 	end
 end
@@ -216,6 +217,7 @@ local function pullIn(attacker: Model, session: Session, victim: Victim, at: num
 		stun = holdTime,
 		parryable = spec.Parryable,
 		source = "Grab",
+		feedback = spec.CatchFeedback,
 	})
 	if parried or not Status.isStunned(model) then
 		return false

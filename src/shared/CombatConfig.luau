@@ -73,6 +73,8 @@ local CombatConfig = {
 		ClickBuffer = 0.3,
 		ReadyTolerance = 0.1, -- seconds early the server still accepts a click
 		ComboResetTime = 1.0, -- if the next click comes later than this after a hit (or after its clip, with `Combo`), restart at hit 1
+		-- How the hits feel (shared/HitFeedbackConfig). A hit with its own Feedback uses that.
+		Feedback = "Default",
 		Range = 6, -- max studs between attacker and target root parts
 		MaxTargets = 1,
 		Parryable = true,
@@ -132,6 +134,7 @@ local CombatConfig = {
 		FaceRange = 15, -- only turns to players this close
 		Attack = {
 			Id = "DummyPunch",
+			Feedback = "Default", -- shared/HitFeedbackConfig
 			Damage = 10,
 			Stun = 0.5,
 			Knockback = 0,

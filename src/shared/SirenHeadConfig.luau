@@ -42,6 +42,7 @@ local SirenHeadConfig = {
 	-- Left click: right and left swings in turn, one at a time.
 	Combo = {
 		SmashHitLead = 0, -- only for area hits, which this combo doesn't have
+		Feedback = "Heavy", -- how the swings feel (shared/HitFeedbackConfig)
 		Hands = {
 			{ -- right
 				Animation = "rbxassetid://77611071805493",
@@ -112,6 +113,7 @@ local SirenHeadConfig = {
 		},
 		Attack = {
 			Id = "SonicBlast",
+			Feedback = false, -- only its own waves and shake (VfxConfig)
 			Damage = 15,
 			Stun = 0.4,
 			Knockback = 80, -- studs/s
@@ -149,6 +151,7 @@ local SirenHeadConfig = {
 		},
 		Attack = {
 			Id = "DeafeningCry",
+			Feedback = false, -- only its own waves and shake (VfxConfig)
 			Damage = 0,
 			Stun = 0,
 			Knockback = 0,

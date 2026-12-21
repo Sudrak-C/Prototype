@@ -36,6 +36,7 @@ local Rake: Types.CharacterDef = {
 	-- PlaybackSpeed 1.5 makes each about 1.1 s.
 	Combo = {
 		SmashHitLead = 0.08,
+		Feedback = "Light", -- every claw hit (shared/HitFeedbackConfig)
 		Hands = {
 			{
 				Animation = ATTACK1,
@@ -94,6 +95,7 @@ local Rake: Types.CharacterDef = {
 			LeapTime = 0.4, -- seconds the forward push lasts
 			Attack = {
 				Id = "Pounce",
+				Feedback = "Light",
 				Damage = 12,
 				Stun = 0.8,
 				Knockback = 0,

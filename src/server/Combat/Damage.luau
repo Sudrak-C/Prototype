@@ -1,7 +1,8 @@
 --!strict
 -- The single entry point for ALL damage and crowd control.
 -- Every attack calls Damage.apply. Order: parry -> damage -> crowd control
--- (unless Overloaded) -> Overload meter -> onHit listeners.
+-- (unless Overloaded) -> Overload meter -> onHit listeners -> hit feedback
+-- (Combat/HitFeedback: every client shows the flash, shake, sound and hit-stop).
 -- Attributes on the target's model: Invulnerable (nothing happens to it) and
 -- DamageReduction (0.25 = 25% less), both set by the round.
 
@@ -9,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.CombatTypes)
 local ParryConfig = require(ReplicatedStorage.Shared.CombatConfig).Parry
+local HitFeedback = require(script.Parent.HitFeedback)
 local Overload = require(script.Parent.Overload)
 local Parry = require(script.Parent.Parry)
 local Status = require(script.Parent.Status)
@@ -22,6 +24,9 @@ export type DamageInfo = {
 	knockback: number?, -- studs/second away from the attacker
 	slow: Types.SlowDef?,
 	parryable: boolean?, -- default true
+	-- How it looks and feels (shared/HitFeedbackConfig): the attack's Feedback
+	-- field. nil = Default, false = nothing.
+	feedback: Types.Feedback?,
 }
 
 local Damage = {}
@@ -85,8 +90,10 @@ function Damage.apply(info: DamageInfo): number
 				stun = ParryConfig.AttackerStun,
 				parryable = false,
 				source = "Parry",
+				feedback = false, -- the parry has its own, below
 			})
 		end
+		HitFeedback.parried(model, info.attacker, info.source)
 		return 0
 	end
 
@@ -109,6 +116,7 @@ function Damage.apply(info: DamageInfo): number
 	for _, listener in listeners do
 		listener(info, model, dealt)
 	end
+	HitFeedback.hit(info.attacker, model, dealt, info.source, info.feedback)
 
 	return dealt
 end

@@ -54,6 +54,9 @@ local WendigoConfig = {
 		Damage = 25, -- at Release, like the next two
 		Knockback = 30, -- studs/s
 		ReleaseStun = 0.4, -- seconds
+		-- How the headbutt feels, and the catch before it (shared/HitFeedbackConfig).
+		Feedback = "Heavy",
+		CatchFeedback = false,
 		Parryable = false,
 		LockMovement = false, -- true = can't walk during the animation
 		TargetRoles = { Protector = true, Survivor = true, Dummy = true },
@@ -121,6 +124,9 @@ local WendigoConfig = {
 	Combo = {
 		-- Seconds the Smash hits before its HitTime, to cover network delay.
 		SmashHitLead = 0.08,
+		-- How the punches feel (shared/HitFeedbackConfig); the Smash has its own. A
+		-- Hunter's hits also freeze both bodies' animations for the profile's HitStop.
+		Feedback = "Default",
 		Hands = {
 			{ -- left
 				Animation = "rbxassetid://80180706525134",
@@ -175,6 +181,7 @@ local WendigoConfig = {
 				Knockback = 30,
 				Parryable = true,
 				Radius = 12, -- studs, from the middle of the body, all the way round
+				Feedback = "Heavy",
 				Aim = {
 					AimAssistAngle = 70,
 					AimAssistRange = 14,

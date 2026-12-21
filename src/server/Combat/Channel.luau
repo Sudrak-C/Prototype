@@ -13,6 +13,7 @@
 -- the caster too:
 --   "Start", id, caster, attack.Id, seconds
 --   "Stop", id
+-- (The same remote also carries "Hit" and "Parried": server/Combat/HitFeedback.)
 -- and the caster's attribute "ChannelLook" says which way it goes.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -124,6 +125,7 @@ function Channel.start(
 				slow = attack.Slow,
 				parryable = attack.Parryable,
 				source = attack.Id,
+				feedback = attack.Feedback,
 			})
 		end
 	end

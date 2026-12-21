@@ -69,6 +69,7 @@ local function punch(dummy: Model)
 			knockback = attack.Knockback,
 			parryable = attack.Parryable,
 			source = attack.Id,
+			feedback = attack.Feedback,
 		})
 	end
 end

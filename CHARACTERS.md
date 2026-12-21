@@ -81,7 +81,7 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - **The Survivor** is always the player's own avatar (the default character). Their health, damage reduction, speed, stamina, perks and consumables come from the equipped loadout: values in `ArmoryConfig`, code in `server/Round/SurvivorKit.luau` and `Items.luau`.
 - **The Survivor's own movement** goes in `client/SurvivorMovement.luau`.
 - **Sides.** The Survivor and the Saviors can't hurt each other while a round runs (`RoundConfig.FriendlyFire`). Outside rounds nothing changed. `TargetRoles` still applies on top.
-- **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried.
+- **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried. Each hit's feedback is described under Hit feedback below.
 - **Tools.** Left click uses the item in your hand instead of punching.
 
 ## Ability fields
@@ -121,6 +121,33 @@ Client = function(ctx) ctx.startHitbox(ctx.ability.Attack) end,
 Server = function(ctx) ctx.openAttack(ctx.ability.Attack) end,
 ```
 
-`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback and Overload all apply automatically.
+`attack` fields: `Id`, `Damage`, `Stun` (seconds), `Knockback` (studs/s), `Slow = { Multiplier, Duration }`, `Parryable` (default true; set false for unparryable), `Range`, `MaxTargets`, `Hitbox = { Size, Offset, Height, ActiveTime }` (`Offset` forwards, `Height` upwards and optional). An optional `Cone = { Radius, Angle, Height }` (add it together with `Aim` for the Wendigo's forgiving hits) hits everyone in a wide slice too, and makes the server test the attack itself with `HitLatencyForgiveness`. The server checks every hit and sends it through `Damage.apply`, so parry, stun, slow, knockback, Overload and hit feedback all apply automatically. An optional `Feedback` picks how it feels (next section).
+
+### Hit feedback (how a hit feels)
+
+Every hit that goes through `Damage.apply` gets feedback automatically, so a new attack needs nothing to feel like a hit. The server only says that a hit happened (attacker, target, damage, attack id and the attack's `Feedback`) over the `Effects` remote. Each client then shows it: a short white flash on the target, a camera kick for the attacker and a slightly stronger one for the target, and a hit sound at the target. All numbers are in `src/shared/HitFeedbackConfig.luau`, which explains every field. The code is `server/Combat/HitFeedback.luau` and `client/HitFeedback/`.
+
+To pick a profile, add a `Feedback` field to the attack table, next to `Damage`:
+
+| `Feedback` | What you get |
+|---|---|
+| left out (`nil`) | `Default`: melee, punchy. |
+| `"Light"` | Smaller flash and shake (the Rake's claws). |
+| `"Heavy"` | Stronger shake and a wider view for a moment (Smash, Headbutt, Siren Head's swings). |
+| `"Gun"` | For weapons: a small shake for the shooter and the target, a sound, no flash, never hit-stop. |
+| `{ Profile = "Heavy", HitStop = 0.12, TargetShake = { Amount = 1 } }` | A profile with some numbers changed. A table inside only changes the fields it names. `Flash = false` (or `AttackerShake`, `TargetShake`, `Sound`) turns that part off. |
+| `false` | No feedback at all. Sonic Blast and Deafening Cry use it, because their waves already have their own. |
+
+Where the field goes:
+- An ability's attack (`openAttack`, `hitArea`, `channel`): in the `attack` table, like `Pounce` in `Rake.luau`.
+- A combo: `Combo.Feedback` for every hit, and a hit's own `Feedback` in `Combo.Hits` to change only that one (the Wendigo's Smash is `"Heavy"`). The shared combo uses `CombatConfig.M1.Feedback`.
+- A grab: `Feedback` for the hit at Release and `CatchFeedback` for the catch (the Wendigo's is `false`).
+
+Rules that always apply:
+- **Hit-stop only comes from Hunters.** When the attacker's `Role` is `"Hunter"`, the attacker's and the target's animations also freeze for the profile's `HitStop` seconds (Default 0.06, Light 0.04, Heavy 0.1, Gun 0). Hits by Saviors, the Survivor or the Dummy never freeze anything. Only the animations stop: movement and the server go on as normal. Many hits at once only make the freeze last longer, never past `HitStop.MaxTotal`, and every track always gets its speed back, also if its clip changes or the body dies.
+- **Parried hits** don't use the attack's profile. They use `HitFeedbackConfig.Parried`: a short flash on the parrier and a strong kick for the attacker who was parried. The parrier gets no damage feedback.
+- **Damage numbers** above the target are off. Turn them on with `DamageNumbers = true`. `DamageNumberViewers` says who sees them, and `DamageNumber` sets how they look.
+- **Shake** goes through `client/CameraShake.luau`, so it never fights the camera lock, and does nothing with Roblox's "Reduce Motion" setting on.
+- **Sounds:** every `SoundId` is `""` for now. Put an `rbxassetid://` in a profile's `Sound` to hear it.
 
 Shared rules, such as M1, parry, Overload and knockback, stay in `src/shared/CombatConfig.luau`.

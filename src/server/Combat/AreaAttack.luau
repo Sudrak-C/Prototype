@@ -44,6 +44,7 @@ function AreaAttack.schedule(attacker: Model, attack: Types.AreaDef, delay: numb
 				slow = attack.Slow,
 				parryable = attack.Parryable,
 				source = attack.Id,
+				feedback = attack.Feedback,
 			})
 		end
 	end)

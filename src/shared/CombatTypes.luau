@@ -39,6 +39,11 @@ export type AimState = { look: Vector3, config: AimDef, target: Model? }
 -- Slows the target to Multiplier of its speed for Duration seconds.
 export type SlowDef = { Multiplier: number, Duration: number }
 
+-- How a hit looks and feels (shared/HitFeedbackConfig, which explains it): a
+-- profile name such as "Heavy", a table that changes some of its numbers
+-- ({ Profile = "Heavy", HitStop = 0.12 }), or false for nothing. nil (or true) = "Default".
+export type Feedback = string | boolean | { [string]: any }
+
 export type AttackDef = {
 	Id: string,
 	Damage: number,
@@ -50,6 +55,7 @@ export type AttackDef = {
 	MaxTargets: number?, -- default 1
 	Hitbox: HitboxDef,
 	Cone: ConeDef?, -- hits this too, and the server tests both itself
+	Feedback: Feedback?,
 }
 
 -- An attack that hits everyone around the attacker (server/Combat/AreaAttack).
@@ -61,6 +67,7 @@ export type AreaDef = {
 	Slow: SlowDef?,
 	Parryable: boolean?, -- default true
 	Radius: number, -- studs
+	Feedback: Feedback?,
 }
 
 -- An ability's wind-up (server/Combat/Cast). Times are fractions of the clip.
@@ -118,6 +125,8 @@ export type GrabDef = ClipDef & {
 	Hitbox: { Size: Vector3, Offset: number, Height: number? },
 	Cone: ConeDef,
 	Hold: HoldDef,
+	Feedback: Feedback?, -- the headbutt at Release
+	CatchFeedback: Feedback?, -- the moment it catches (no damage); nil = Default
 }
 
 -- Played when the character parries. WendigoConfig.Parry explains the fields.
@@ -137,6 +146,7 @@ export type ComboDef = {
 	Hands: { ClipDef & { HitTime: number, Marker: string, Range: number, Hitbox: HitboxDef } },
 	Punch: { MaxTargets: number, Parryable: boolean, Cone: ConeDef }, -- both hands
 	Aim: AimDef?, -- nil = hits always go where the body faces
+	Feedback: Feedback?, -- every hit's, unless the hit has its own
 	Hits: {
 		{
 			Damage: number,
@@ -146,6 +156,7 @@ export type ComboDef = {
 			Parryable: boolean?, -- area hits only
 			Radius: number?, -- hits everyone this close instead
 			Aim: AimDef?, -- instead of the combo's
+			Feedback: Feedback?, -- instead of the combo's
 			Animation: string?, -- with the four fields below
 			PlaybackSpeed: number?,
 			FallbackLength: number?,

@@ -60,6 +60,7 @@ local function land(char: Model, window: Window, target: Model, humanoid: Humano
 		slow = attack.Slow,
 		parryable = attack.Parryable ~= false,
 		source = attack.Id,
+		feedback = attack.Feedback,
 	})
 end
 

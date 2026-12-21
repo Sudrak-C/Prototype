@@ -42,6 +42,11 @@ end
 
 local swingRemote: RemoteEvent
 
+-- A hit's own Feedback, or else its combo's (false counts: it means none).
+local function feedbackOf(own: Types.Feedback?, combo: Types.Feedback?): Types.Feedback?
+	return if own ~= nil then own else combo
+end
+
 -- One hit of a character's own combo, `speed` times as fast as normal. Returns
 -- how long until the next click counts, and how long the clip is.
 local function swing(player: Player, char: Model, humanoid: Humanoid, seq: number, state: ComboState, combo: Types.ComboDef, speed: number, aim: Types.AimState?): (number, number)
@@ -61,6 +66,7 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 	local delay = AnimationTiming.at(clip, source.Marker, source.HitTime)
 	-- Never before this hit has landed.
 	local advance = math.max(length * hit.ComboAdvanceFraction, delay)
+	local feedback = feedbackOf(hit.Feedback, combo.Feedback)
 
 	if hit.Radius then
 		AreaAttack.schedule(char, {
@@ -70,6 +76,7 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 			Knockback = hit.Knockback,
 			Parryable = hit.Parryable,
 			Radius = hit.Radius,
+			Feedback = feedback,
 		}, math.max(0, delay - combo.SmashHitLead))
 		return advance, length
 	end
@@ -85,6 +92,7 @@ local function swing(player: Player, char: Model, humanoid: Humanoid, seq: numbe
 		MaxTargets = punch.MaxTargets,
 		Hitbox = hand.Hitbox,
 		Cone = punch.Cone,
+		Feedback = feedback,
 	}, delay, aim)
 	swingRemote:FireClient(player, seq, delay, handIndex)
 	return advance, length
@@ -168,6 +176,7 @@ local function onRequest(player: Player, seq: any, look: any)
 		Range = Config.Range,
 		MaxTargets = Config.MaxTargets,
 		Hitbox = Config.Hitbox,
+		Feedback = feedbackOf(hit.Feedback, Config.Feedback),
 	})
 end
 
