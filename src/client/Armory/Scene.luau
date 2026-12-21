@@ -52,24 +52,29 @@ local function grimeSize(id: string): Vector2?
 		end)
 		textureSizes[id] = if ok then result else false
 		if not ok then
-			warn(`[Armory] FlipGrime: couldn't read the size of {id} ({result}). Set Scene.GrimeTextureSize.`)
+			warn(`[Armory] Grime mirror: couldn't read the size of {id} ({result}). Set Scene.GrimeTextureSize.`)
 		end
 	end
 	return textureSizes[id] or nil
 end
 
--- Mirrors the grime left to right (FlipGrime). Roblox can't flip an image, but
--- a negative ImageRectSize from the texture's right edge shows it mirrored.
+-- Mirrors grime left to right. Roblox can't flip an image, but a negative
+-- ImageRectSize from the texture's right edge shows it mirrored; that needs its
+-- size in pixels. Without one it's turned upside down instead (Rotation 180),
+-- which also swaps left and right. (open()'s wipe hides it for the moment this
+-- takes.)
 local function mirror(images: { ImageLabel })
 	task.spawn(function()
 		local size = grimeSize(Ui.Textures.Smear)
-		if not size then
-			return -- stays as it is
-		end
 		for _, image in images do
-			if image.Parent then
+			if not image.Parent then
+				continue
+			end
+			if size then
 				image.ImageRectOffset = Vector2.new(size.X, 0)
 				image.ImageRectSize = Vector2.new(-size.X, size.Y)
+			else
+				image.Rotation = 180 -- the fade is on the clip, so it stays put
 			end
 		end
 	end)
@@ -87,35 +92,32 @@ local function fadeAtEnds(edge: number, opacity: number): NumberSequence
 	})
 end
 
--- Grime in from one edge of the screen (Textures.Smear, untinted by default).
--- Only half of it is shown: the image is twice as wide as the frame that clips
--- it, so the left smear shows its right half and the right smear its left half.
--- (Not ImageRectSize for that: it needs the texture's size in pixels. Only
--- FlipGrime uses it, see mirror.) Its inner `fading` (a share of its width) fades
--- out completely. open() slides that gradient in from the edge (Offset), as if
--- painted in.
+-- Grime in from one edge of the screen: the whole of Textures.Smear (untinted by
+-- default), stretched over the smear. The right one is its mirror image, so both
+-- sides match (FlipGrime swaps which one is mirrored). Its inner `fading` (a
+-- share of its width) fades out completely. open() slides that gradient in from
+-- the edge (Offset), as if painted in. The fade is on the clip, which also keeps
+-- the image within its height.
 local function smear(parent: Instance, width: number, fading: number, right: boolean): (UIGradient, ImageLabel)
-	local clip = Rough.new("Frame", {
+	local clip = Rough.new("CanvasGroup", { -- so the fade covers the image however it's drawn
 		Name = if right then "RightSmear" else "LeftSmear",
 		AnchorPoint = Vector2.new(if right then 1 else 0, 0.5),
 		Position = UDim2.fromScale(if right then 1 else 0, 0.5),
 		Size = UDim2.fromScale(width, S.SmearHeight),
 		BackgroundTransparency = 1,
-		ClipsDescendants = true,
 		ZIndex = 4,
 	}, parent)
 	local image = Rough.new("ImageLabel", {
 		Name = "Grime",
-		Position = UDim2.fromScale(if right then 0 else -1, 0),
-		Size = UDim2.fromScale(2, 1),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Image = Ui.Textures.Smear,
 		ImageColor3 = S.GrimeImageColor,
 		ImageTransparency = S.GrimeImageTransparency,
 		ScaleType = Enum.ScaleType.Stretch,
 	}, clip)
-	-- Over the whole image, whose middle is at the screen's edge.
-	local fade = math.clamp(fading, 0.01, 0.99) / 2
+	-- Transparent at the inner side, solid towards the screen's edge.
+	local fade = math.clamp(fading, 0.01, 0.99)
 	local gradient = Rough.new("UIGradient", {
 		Transparency = if right
 			then NumberSequence.new({
@@ -128,7 +130,7 @@ local function smear(parent: Instance, width: number, fading: number, right: boo
 				NumberSequenceKeypoint.new(1 - fade, 0),
 				NumberSequenceKeypoint.new(1, 1),
 			}),
-	}, image)
+	}, clip)
 	return gradient, image
 end
 
@@ -237,15 +239,14 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 	shade(back, S.RightSmearWidth, true)
 	local left, leftImage = smear(back, S.LeftSmearWidth, S.LeftSmearFade, false)
 	local right, rightImage = smear(back, S.RightSmearWidth, S.RightSmearFade, true)
-	if S.FlipGrime then
-		mirror({ leftImage, rightImage })
-	end
+	-- The right one mirrors the left, so they match; FlipGrime mirrors the left instead.
+	mirror({ if S.FlipGrime then leftImage else rightImage })
 
 	return {
 		open = function()
 			Motion.fadeIn(back, M.SceneFadeTime)
 			for i, gradient in { left, right } do
-				gradient.Offset = Vector2.new(if i == 1 then -0.5 else 0.5, 0) -- all hidden, off its own edge
+				gradient.Offset = Vector2.new(if i == 1 then -1 else 1, 0) -- all hidden, off its own edge
 				Motion.tween(
 					gradient,
 					M.SmearWipeTime,

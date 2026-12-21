@@ -8,7 +8,7 @@
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
-		Smear = "rbxassetid://94217717718082", -- the grime behind the left UI and the weapons: its right half on the left, its left half on the right (Scene.FlipGrime swaps them)
+		Smear = "rbxassetid://94217717718082", -- the grime behind the left UI and the weapons: the whole of it on each side, mirrored on the right (see Scene.FlipGrime)
 		Ring = "rbxassetid://119023801379966", -- white worn ink ring: perk slots and tiles
 		Note = "rbxassetid://96951636226233", -- off-white torn paper: the tooltip
 		Splat = "rbxassetid://71525643917226", -- flashes behind a slot when an item goes in
@@ -102,23 +102,25 @@ local ArmoryUiConfig = {
 
 		-- The smears (Textures.Smear): behind the left UI from the left edge, and mirrored
 		-- behind the weapons from the right edge.
-		-- The image is twice as wide as each smear: the left one shows its right half,
-		-- the right one its left half.
+		-- Each side shows the whole texture, stretched over its width. The right one
+		-- is mirrored, so the two match.
 		GrimeImageColor = Color3.fromRGB(255, 255, 255), -- ImageColor3; white = the texture as it is, not tinted
-		GrimeImageTransparency = 0.1, -- ImageTransparency; lower = darker, easier to read on
+		GrimeImageTransparency = 0.05, -- ImageTransparency, both sides; lower = darker, easier to read on
 		FlipGrime = false, -- true = mirror the texture left to right, on both sides
 		-- The texture's size in pixels, which mirroring needs. Vector2.zero = read
-		-- it from the texture when the menu opens (works for your own uploads).
-		-- Set it if the flipped grime looks cut off or stretched.
+		-- it from the texture when the menu opens (works for your own uploads);
+		-- if that fails it's turned upside down instead. Set it if the mirrored
+		-- grime looks cut off or stretched.
 		GrimeTextureSize = Vector2.zero,
 		-- Widths are shares of the screen's, fades shares of each one's width on
-		-- its inner side. At full strength behind the whole left column (its lines
-		-- end at 0.49) and the weapons (from 0.82), and gone before the character,
-		-- who is at about 0.54 to 0.7. So the left one has little room to fade.
-		LeftSmearWidth = 0.54,
-		LeftSmearFade = 0.09,
-		RightSmearWidth = 0.23,
-		RightSmearFade = 0.2,
+		-- its inner side. Solid behind the whole left column (its slots and names
+		-- end by 0.3), fading out by the end of its divider lines (0.43 to 0.45);
+		-- solid behind the weapons (from 0.82), fading out towards the avatar. The
+		-- avatar, at about 0.51 to 0.68, stays clear.
+		LeftSmearWidth = 0.45,
+		LeftSmearFade = 0.25, -- solid until 0.34
+		RightSmearWidth = 0.27,
+		RightSmearFade = 0.3, -- solid from 0.81
 
 		-- Black under each smear, as wide as it, so the text reads in front of any
 		-- scene: ShadeTransparency from the screen's edge, then fading out.
