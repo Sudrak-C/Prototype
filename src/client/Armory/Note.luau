@@ -41,12 +41,12 @@ local Note = {}
 local random = Random.new()
 
 -- In `canvas`, whose UIScale is `getScale()`; `getBounds()` is the canvas's
--- size in layout pixels.
-function Note.new(canvas: GuiObject, getScale: () -> number, getBounds: () -> Vector2): Note
+-- size in layout pixels. `image` replaces ArmoryUiConfig.Textures.Note.
+function Note.new(canvas: GuiObject, getScale: () -> number, getBounds: () -> Vector2, image: string?): Note
 	local paper = Rough.new("ImageLabel", {
 		Name = "Note",
 		BackgroundTransparency = 1,
-		Image = Ui.Textures.Note,
+		Image = image or Ui.Textures.Note,
 		ScaleType = N.ScaleType,
 		Size = UDim2.fromOffset(N.Width, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,

@@ -93,3 +93,21 @@ Settings are in `src/shared/LoadoutSceneConfig.luau`:
 | `IdleAnimation` | `""` uses the character's own idle |
 | `DragSpeed` | degrees per pixel of dragging |
 | `Placeholder` | everything `/scene` builds: room and colours, crates, the lamp and the fill light, marker positions |
+
+## The shop uses it too
+
+The Saviors/Hunters shop (B) shows the selected monster in the same scene:
+
+- The camera goes to **`ShopCamera`** if the scene has a part with that name,
+  otherwise to `SceneCamera`. It is turned so the stand is in the middle of the
+  screen (`Stage.StandScreenX` in `src/shared/ShopUiConfig.luau`; a negative
+  value keeps the part's own direction).
+- The monster stands on **`ShopStand`** if there is one, otherwise on
+  `SceneStand`. Big rigs are shrunk until they fit the view (`Stage.TopMargin`,
+  `Stage.WidthShare`).
+- Each tab has its own light: a red rim and dark fog for Hunters, a cold blue
+  rim and mist for Saviors (`Moods`). If `Lighting` has an `Atmosphere`, its
+  values are changed; otherwise Lighting's own fog is. Everything goes back
+  when the shop closes.
+- Without a scene, the shop uses a viewport over its dark backdrop instead
+  (`StageViewport`).

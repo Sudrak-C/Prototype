@@ -80,15 +80,26 @@ local function yawOf(look: Vector3): number
 	return math.atan2(-look.X, -look.Z)
 end
 
--- The scene's two parts, or nil when there's no usable scene.
-function WorldStage.find(): Parts?
+-- The scene's two parts, or nil when there's no usable scene. Parts named
+-- `cameraName` / `standName` are used instead of the usual ones when the scene
+-- has them (the shop's).
+function WorldStage.find(cameraName: string?, standName: string?): Parts?
 	local model = Workspace:FindFirstChild(Config.ModelName)
 	if not model then
 		return nil
 	end
-	local camera = model:FindFirstChild(Config.CameraPart, true)
-	local stand = model:FindFirstChild(Config.StandPart, true)
-	if camera and camera:IsA("BasePart") and stand and stand:IsA("BasePart") then
+	local function part(preferred: string?, usual: string): BasePart?
+		for _, name in { preferred or "", usual } do
+			local found = name ~= "" and model:FindFirstChild(name, true)
+			if found and found:IsA("BasePart") then
+				return found
+			end
+		end
+		return nil
+	end
+	local camera = part(cameraName, Config.CameraPart)
+	local stand = part(standName, Config.StandPart)
+	if camera and stand then
 		return { camera = camera, stand = stand }
 	end
 	return nil
@@ -157,27 +168,59 @@ local function copyOf(template: Model): Model?
 	return if ok and copy then copy else nil
 end
 
+WorldStage.tidy = tidy
+WorldStage.copyOf = copyOf
+
 -- Whether the camera is in the scene, or on its way there or back.
 function WorldStage.isOpen(): boolean
 	return saved ~= nil
 end
 
--- `area` is where dragging turns the character (the middle of the menu).
-function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
-	local camera = Workspace.CurrentCamera
-	local alive = true
+-- The field of view the scene's camera part asks for.
+function WorldStage.fieldOfView(parts: Parts): number
+	local fieldOfView = parts.camera:GetAttribute("FieldOfView")
+	if typeof(fieldOfView) == "number" and fieldOfView > 0 then
+		return fieldOfView
+	end
+	local from = saved
+	return if Config.FieldOfView > 0
+		then Config.FieldOfView
+		elseif from then from.fieldOfView
+		else Workspace.CurrentCamera.FieldOfView
+end
 
-	-- The camera: from wherever it is to the scene's camera part.
+-- Flies the camera from wherever it is to `goal` (the scene's camera part if
+-- not given). Returns the function that flies it back and gives it back to
+-- Roblox.
+function WorldStage.takeCamera(parts: Parts, goal: CFrame?): () -> ()
+	local camera = Workspace.CurrentCamera
 	if not saved then
 		saved = { cframe = camera.CFrame, fieldOfView = camera.FieldOfView }
 	end
 	local from = saved :: Saved
-	local fieldOfView = parts.camera:GetAttribute("FieldOfView")
-	if typeof(fieldOfView) ~= "number" or fieldOfView <= 0 then
-		fieldOfView = if Config.FieldOfView > 0 then Config.FieldOfView else from.fieldOfView
-	end
+	local fieldOfView = WorldStage.fieldOfView(parts)
 	camera.CameraType = Enum.CameraType.Scriptable
-	fly(camera, { CFrame = parts.camera.CFrame, FieldOfView = fieldOfView })
+	fly(camera, { CFrame = goal or parts.camera.CFrame, FieldOfView = fieldOfView })
+	local given = false
+	return function()
+		if given then
+			return
+		end
+		given = true
+		-- Back to where it was, then Roblox's again.
+		fly(camera, { CFrame = from.cframe, FieldOfView = from.fieldOfView }, function()
+			camera.CameraType = Enum.CameraType.Custom
+			saved = nil
+		end)
+	end
+end
+
+-- `area` is where dragging turns the character (the middle of the menu).
+function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
+	local alive = true
+
+	-- The camera: from wherever it is to the scene's camera part.
+	local giveBack = WorldStage.takeCamera(parts)
 	local cameraAt = parts.camera.Position
 
 	-- Where the feet go and which way it faces: the stand's bottom and front.
@@ -332,11 +375,7 @@ function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
 				copy:Destroy()
 				copy = nil
 			end
-			-- Back to where it was, then Roblox's again.
-			fly(camera, { CFrame = from.cframe, FieldOfView = from.fieldOfView }, function()
-				camera.CameraType = Enum.CameraType.Custom
-				saved = nil
-			end)
+			giveBack()
 		end,
 	}
 end

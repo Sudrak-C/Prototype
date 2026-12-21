@@ -25,7 +25,7 @@ local Confirm = {}
 
 local random = Random.new()
 
-function Confirm.new(canvas: GuiObject): Confirm
+function Confirm.new(canvas: GuiObject, image: string?): Confirm
 	local openId = 0
 	local busy = false
 	local onYes: (() -> ())? = nil
@@ -49,7 +49,7 @@ function Confirm.new(canvas: GuiObject): Confirm
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundTransparency = 1,
-		Image = Ui.Textures.Note,
+		Image = image or Ui.Textures.Note,
 		ScaleType = Ui.Note.ScaleType,
 		Size = UDim2.fromOffset(K.Width, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,

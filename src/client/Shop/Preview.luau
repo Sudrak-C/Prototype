@@ -10,6 +10,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -35,6 +36,8 @@ export type Preview = {
 	clear: () -> (), -- removes the model and stops its animation
 	-- The light and the fill at `level` times their brightness (1 = as configured).
 	setBrightness: (level: number) -> (),
+	-- A new light colour and fill (instead of Preview's), over `seconds`.
+	setLighting: (color: Color3, fill: Color3, seconds: number) -> (),
 	-- Turns the model up to `degrees` towards the camera and back over `seconds`.
 	-- When it already faces the camera it twists that far to one side instead.
 	turn: (degrees: number, seconds: number) -> (),
@@ -46,7 +49,7 @@ local Preview = {}
 local Settings = Ui.Preview
 local EMPTY: ModelBounds.Box = { low = 0, high = 6, centre = Vector3.zero, radius = 2.5 } -- for NO MODEL
 
-local function findAnimator(model: Model): Animator
+function Preview.findAnimator(model: Model): Animator
 	local animator = model:FindFirstChildWhichIsA("Animator", true)
 	if animator then
 		return animator
@@ -63,7 +66,7 @@ end
 -- Rigs with a MeshOffset weld hold it differently, and in the game their
 -- AlignMixamoAnimations script makes up for that on every frame. That script
 -- isn't here, so the whole copy is put where the clip expects it.
-local function alignToMixamo(model: Model)
+function Preview.alignToMixamo(model: Model)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	local offset = root and root:FindFirstChild("MeshOffset")
 	local mesh = offset and offset:IsA("Weld") and offset.Part1
@@ -74,12 +77,12 @@ local function alignToMixamo(model: Model)
 end
 
 -- Black from every side: no textures, no colours.
-local function makeSilhouette(model: Model)
+function Preview.makeSilhouette(model: Model, color: Color3?)
 	for _, object in model:GetDescendants() do
 		if object:IsA("SurfaceAppearance") or object:IsA("Decal") then
 			object:Destroy()
 		elseif object:IsA("BasePart") then
-			object.Color = Settings.SilhouetteColor
+			object.Color = color or Settings.SilhouetteColor
 			object.Material = Enum.Material.SmoothPlastic
 			object.Reflectance = 0
 			if object:IsA("MeshPart") then
@@ -282,12 +285,12 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		clone:PivotTo(CFrame.Angles(0, math.rad(options.yaw), 0))
 		baseYaw = math.rad(options.yaw)
 		if options.idle ~= "" then
-			alignToMixamo(clone)
+			Preview.alignToMixamo(clone)
 		end
 		basePivot = clone:GetPivot()
 		turning = nil
 		if options.locked and Settings.LockedSilhouette then
-			makeSilhouette(clone)
+			Preview.makeSilhouette(clone, Settings.SilhouetteColor)
 		end
 		clone.Parent = world
 		model = clone
@@ -297,7 +300,7 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		if options.idle ~= "" then
 			local animation = Instance.new("Animation")
 			animation.AnimationId = options.idle
-			local animator = findAnimator(clone)
+			local animator = Preview.findAnimator(clone)
 			local ok, loaded = pcall(animator.LoadAnimation, animator, animation)
 			if ok then
 				loaded.Looped = true
@@ -386,11 +389,34 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		end
 	end
 
-	local function setBrightness(level: number)
+	local lightColor, ambient = Settings.LightColor, Settings.Ambient
+	local brightness = 1
+	local lightTween: Tween? = nil
+	local function paintLight(seconds: number)
 		local black = Color3.new(0, 0, 0)
-		local amount = 1 - math.clamp(level, 0, 1)
-		view.LightColor = Settings.LightColor:Lerp(black, amount)
-		view.Ambient = Settings.Ambient:Lerp(black, amount)
+		local amount = 1 - math.clamp(brightness, 0, 1)
+		local goal = { LightColor = lightColor:Lerp(black, amount), Ambient = ambient:Lerp(black, amount) }
+		if lightTween then
+			lightTween:Cancel()
+			lightTween = nil
+		end
+		if seconds > 0 then
+			local tween = TweenService:Create(view, TweenInfo.new(seconds, Enum.EasingStyle.Quad), goal)
+			lightTween = tween
+			tween:Play()
+		else
+			view.LightColor, view.Ambient = goal.LightColor, goal.Ambient
+		end
+	end
+
+	local function setBrightness(level: number)
+		brightness = level
+		paintLight(0)
+	end
+
+	local function setLighting(color: Color3, fill: Color3, seconds: number)
+		lightColor, ambient = color, fill
+		paintLight(seconds)
 	end
 
 	local function turn(degrees: number, seconds: number)
@@ -443,6 +469,7 @@ function Preview.new(parent: GuiObject, share: number, overrides: { [string]: an
 		showModel = showModel,
 		clear = clear,
 		setBrightness = setBrightness,
+		setLighting = setLighting,
 		turn = turn,
 		destroy = function()
 			for _, connection in connections do

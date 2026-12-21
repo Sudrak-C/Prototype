@@ -1,6 +1,7 @@
 --!strict
 -- How the shop looks, moves and sounds. Entities and prices are in ShopConfig;
 -- fonts, the accents and the colours shared with the HUD come from UiConfig.
+-- Gritty and flat: no glows, hard outlines, only the uploaded textures.
 
 export type Texture = {
 	Image: string,
@@ -10,26 +11,51 @@ export type Texture = {
 	-- because the images have empty edges
 }
 
+export type Tab = "Protectors" | "Hunters" | "RollList"
+
 local ShopUiConfig = {
 	ToggleKey = Enum.KeyCode.B,
 
+	-- The border of the big panel on the left: "Stitch" or "Claw" (Frames).
+	-- Developers can switch it live with /frame stitch | /frame claw (no
+	-- argument = the other one); that lasts until they leave.
+	FrameStyle = "Stitch",
+	FrameCommand = "/frame",
+	FrameAttribute = "ShopFrame", -- the player attribute /frame sets
+	-- Both 512x512 white worn borders on transparent, about 45 px deep, so the
+	-- slice centre leaves the corners whole.
+	Frames = {
+		Stitch = {
+			Image = "rbxassetid://107618825123482",
+			SliceCenter = Rect.new(56, 56, 456, 456),
+			SliceScale = 0.5,
+			Bleed = 6,
+		},
+		Claw = {
+			Image = "rbxassetid://132292394318085",
+			SliceCenter = Rect.new(56, 56, 456, 456),
+			SliceScale = 0.5,
+			Bleed = 6,
+		},
+	} :: { [string]: Texture },
+
 	-- Plain white on transparent, tinted with Colors.
 	Textures = {
-		-- 512x512; rows, ability boxes, buttons
+		-- 512x512 "panel C"; tabs, rows, buttons
 		Double = {
 			Image = "rbxassetid://129615977304965",
 			SliceCenter = Rect.new(48, 48, 464, 464),
 			SliceScale = 0.28,
 			Bleed = 2,
 		},
-		-- 512x512; the panels
+		-- 512x512 "panel E"; heavy panels (the armory, the roll screen)
 		Heavy = {
 			Image = "rbxassetid://86530569805943",
 			SliceCenter = Rect.new(52, 52, 460, 460),
 			SliceScale = 0.28,
 			Bleed = 3,
 		},
-		-- 1024x256; behind the selected tab and row
+		-- 1024x256 brush stroke; behind the name on the right
 		Brush = {
 			Image = "rbxassetid://116677722290661",
 			SliceCenter = Rect.new(110, 100, 914, 156),
@@ -38,28 +64,25 @@ local ShopUiConfig = {
 		},
 	} :: { [string]: Texture },
 
-	-- Which of UiConfig.Accents each tab uses: for the line under the tab, the
-	-- ABILITIES header, the platform's ring and a hint of it in the backdrop.
+	-- Whole images (not 9-sliced).
+	Images = {
+		Grime = "rbxassetid://94217717718082", -- the panel's fill and the right side's
+		Smoke = "rbxassetid://79267713786011",
+		Ring = "rbxassetid://119023801379966", -- stamp ring: portraits, abilities
+		Splat = "rbxassetid://71525643917226", -- ink splat behind the selected row
+		Note = "rbxassetid://96951636226233", -- torn note: tooltips and the buy question
+	},
+
+	-- Which of UiConfig.Accents each tab uses: the ABILITIES heading and the
+	-- fallback preview's ring.
 	TabAccents = {
 		Protectors = "SaviorAccent",
 		Hunters = "HunterAccent",
 		RollList = "NeutralAccent",
 	} :: { [string]: string },
 
-	-- What else differs between the two entity tabs.
-	TabColors = {
-		Protectors = {
-			CantAfford = Color3.fromRGB(120, 116, 112), -- price: muted grey
-			Button = Color3.fromRGB(60, 58, 66), -- PURCHASE and ADD TO ROLL LIST
-		},
-		Hunters = {
-			CantAfford = Color3.fromRGB(138, 46, 49), -- price: HunterAccent's hue, muted and dark
-			Button = Color3.fromRGB(128, 14, 18),
-		},
-	},
-
-	-- The dark colour of each side, behind everything: the backdrop, the edges of
-	-- the panels and the rows. Changes smoothly with the tab.
+	-- The dark colour of each side: the backdrop, the active tab and the grime.
+	-- Changes smoothly with the tab.
 	RoleTints = {
 		Protectors = Color3.fromRGB(14, 32, 56), -- deep steel blue
 		Hunters = Color3.fromRGB(72, 4, 8), -- deep blood red
@@ -67,26 +90,22 @@ local ShopUiConfig = {
 	} :: { [string]: Color3 },
 
 	Colors = {
-		Border = Color3.fromRGB(226, 220, 208),
-		BorderDim = Color3.fromRGB(126, 121, 116), -- rows and ability boxes
-		BorderHover = Color3.fromRGB(255, 253, 246), -- under the mouse
-		PanelFill = Color3.fromRGB(12, 12, 14), -- near-black, against the off-white borders
+		Border = Color3.fromRGB(226, 220, 208), -- off-white
+		BorderDim = Color3.fromRGB(126, 121, 116),
+		BorderHover = Color3.fromRGB(255, 253, 246),
+		PanelFill = Color3.fromRGB(12, 12, 14),
 		RowFill = Color3.fromRGB(18, 17, 21),
-		IconBack = Color3.fromRGB(50, 48, 55), -- blank icons
-		Bar = Color3.fromRGB(226, 220, 208), -- stat bars, in every tab
-		BarBack = Color3.fromRGB(46, 45, 52), -- behind them
-		Brush = Color3.fromRGB(226, 220, 208), -- selected tab and row
-		OnBrush = Color3.fromRGB(14, 12, 12), -- text on it
+		IconBack = Color3.fromRGB(50, 48, 55),
+		Brush = Color3.fromRGB(226, 220, 208),
+		OnBrush = Color3.fromRGB(14, 12, 12),
 		Owned = Color3.fromRGB(150, 145, 138),
-		ButtonQuiet = Color3.fromRGB(38, 37, 43), -- remove, close, shop
+		ButtonQuiet = Color3.fromRGB(38, 37, 43), -- the SHOP button
 		ButtonDisabled = Color3.fromRGB(32, 30, 34),
 		TextDisabled = Color3.fromRGB(106, 100, 98),
 		Warning = Color3.fromRGB(205, 24, 30),
 	},
-	PanelTransparency = 0.04, -- of the fill behind the heavy borders
 
-	-- Grunge inside every panel, over the fill and behind the borders, rows and
-	-- text. Clipped to the panel.
+	-- Grunge inside the armory's and roll screen's panels (Widgets.panel).
 	PanelSmoke = {
 		Image = "rbxassetid://79267713786011", -- "" = none
 		Color = Color3.fromRGB(226, 220, 208),
@@ -95,20 +114,16 @@ local ShopUiConfig = {
 		TileSize = 256, -- pixels, only for Tile
 		Inset = 4, -- pixels kept free inside the panel's edge, under the border
 	},
-
-	-- The role tint creeping in from the edges of every panel, so none looks flat.
 	PanelShade = {
-		Opacity = 0.6, -- at the very edge; 0 = none
-		Size = 0.3, -- how far in it reaches, as a share of the panel (at most 0.5)
+		Opacity = 0.6,
+		Size = 0.3,
 	},
-
-	-- The role tint in the entity rows: strongest on the left, gone further right.
 	RowShade = {
-		Opacity = 0.45, -- at the left edge; 0 = none
-		Reach = 0.75, -- share of the row it covers
+		Opacity = 0.45,
+		Reach = 0.75,
 	},
 
-	-- Solid: nothing of the game shows through. Also behind the armory.
+	-- Behind the shop when there's no scene in the world; also the armory's.
 	Background = {
 		TopColor = Color3.fromRGB(10, 10, 12),
 		BottomColor = Color3.fromRGB(3, 3, 4),
@@ -121,83 +136,258 @@ local ShopUiConfig = {
 		VignetteOpacity = 0.92, -- black at the very edges
 		VignetteSize = 0.34, -- how far in it reaches, as a share of the screen
 		VignetteLayers = 2, -- drawn this many times; more = darker corners
+		-- In front of a scene in the world only the vignette is drawn, lighter.
+		WorldVignetteOpacity = 0.75,
+		WorldVignetteSize = 0.28,
+		WorldVignetteLayers = 1,
 	},
 
-	-- The shop covers the whole screen. These are shares of its width and height.
-	Screen = {
-		Margin = 0.03, -- from the panels to the edges of the screen
-		TopBarMargin = 0.015, -- from the tabs, the money and X to the edges
-		ListWidth = 0.25, -- left panel
-		InfoWidth = 0.28, -- right panel
-	},
-
-	-- In pixels on a screen of ReferenceSize; everything scales together.
 	Layout = {
-		ReferenceSize = Vector2.new(1280, 720),
+		TextScale = 1.2, -- the armory and roll screen's text sizes are multiplied by it
+	},
+
+	-- The new shop is laid out on a ReferenceSize canvas that a UIScale fits
+	-- to the screen (1920x1080 = x1.2, 1366x768 = x0.85), so every number
+	-- below is in pixels of a 1600x900 screen. Things on the right are measured
+	-- from the right edge, so wider screens just get more room in the middle.
+	Canvas = {
+		ReferenceSize = Vector2.new(1600, 900),
+		MinScale = 0.5,
 		MaxScale = 2,
-		TopBarGap = 14, -- between the top bar and the panels
-		TopBarClearance = 10, -- between Roblox's own buttons and the tabs
-		Gap = 16, -- between the two roll list panels
-		TabSize = Vector2.new(229, 60), -- narrower if the screen is too
+	},
+
+	-- 1. The framed panel on the left.
+	Panel = {
+		Position = Vector2.new(40, 90), -- its top left corner
+		Size = Vector2.new(440, 730),
+		Padding = 30, -- from its edges to the title, tabs and list
+		Fill = Color3.fromRGB(8, 8, 10), -- under the grime
+		-- The grime texture over the fill, in the tab's colour (PanelTints).
+		GrimeTransparency = 0.15,
+		-- Darker towards the bottom: black over it, this opaque at the top and
+		-- at the bottom.
+		DarkenTop = 0.35,
+		DarkenBottom = 0.85,
+		SmokeTransparency = 0.9, -- Images.Smoke over that; 1 = none
+		FrameColor = Color3.fromRGB(226, 220, 208), -- the border, off-white
+		Inset = 10, -- the grime stops this far inside the border's outer edge
+
+		TitleY = 28, -- from the panel's top
+		TitleTextSize = 46,
+		SubtitleTextSize = 19,
+		SubtitleGap = 2, -- under the title
+		TabY = 125,
+		TabHeight = 36,
 		TabGap = 10,
-		MoneyTextSize = 32,
-		MoneyWidth = 190,
-		MoneyGap = 18, -- between the money and X
-		CloseSize = 55,
-		PanelPadding = 16,
-		RowHeight = 84,
-		RowGap = 8,
-		RowIcon = 56,
-		AbilityHeight = 84,
-		AbilityIcon = 56,
-		ButtonHeight = 68,
-		RemoveButton = Vector2.new(146, 50), -- in the roll list
+		TabTextSize = 17,
+		ListY = 186, -- where the list starts
+		ListBottom = 22, -- kept free under it
+	},
+	-- The grime's colour in each tab: deep, but bright enough to show on black.
+	PanelTints = {
+		Protectors = Color3.fromRGB(42, 72, 112), -- deep steel blue
+		Hunters = Color3.fromRGB(132, 14, 20), -- deep blood red
+		RollList = Color3.fromRGB(70, 66, 64),
+	} :: { [string]: Color3 },
+	-- The active tab's fill.
+	TabFills = {
+		Protectors = Color3.fromRGB(22, 46, 80),
+		Hunters = Color3.fromRGB(96, 8, 12),
+		RollList = Color3.fromRGB(56, 53, 52),
+	} :: { [string]: Color3 },
+	TabIdleFill = Color3.fromRGB(14, 13, 16),
+	TabIdleTransparency = 0.25,
 
-		TextScale = 1.2, -- multiplies all of these:
-		TabTextSize = 23,
-		RowTextSize = 22,
-		PriceTextSize = 19, -- in the rows
-		StatTextSize = 18,
-		HeaderTextSize = 20, -- ABILITIES, and the roll list's titles
-		AbilityTextSize = 19,
-		DescriptionTextSize = 15,
-		BigPriceTextSize = 28,
-		ButtonTextSize = 24,
-		RemoveTextSize = 17,
+	-- 2. The rows in the list.
+	Rows = {
+		Height = 92,
+		Gap = 14,
+		Border = "Double", -- a key of Textures
+		Fill = Color3.fromRGB(14, 13, 16),
+		FillTransparency = 0.08,
+		BorderColor = Color3.fromRGB(96, 92, 88),
+		SelectedBorder = Color3.fromRGB(255, 252, 244), -- bright off-white
+		SplatColor = Color3.fromRGB(226, 220, 208),
+		SplatTransparency = 0.86, -- faint
+		SplatSize = 1, -- x the row
+		PortraitSize = 70,
+		PortraitX = 12,
+		TextGap = 14, -- from the portrait to the text
+		NameTextSize = 26,
+		QuoteTextSize = 15,
+		PriceTextSize = 18,
+		-- Entities the player doesn't own.
+		LockedText = Color3.fromRGB(122, 117, 112),
+		LockedQuote = Color3.fromRGB(88, 84, 80),
+		LockedPortrait = Color3.fromRGB(110, 110, 110), -- multiplies the portrait
+		LockedFill = Color3.fromRGB(11, 10, 12),
+		CantAfford = Color3.fromRGB(150, 60, 60), -- the price when it's too much
+		Price = Color3.fromRGB(226, 220, 208),
 	},
 
-	-- The button on the left of the screen.
-	OpenButton = {
-		Text = "SHOP",
-		ShowKey = true, -- adds "[B]" when playing with a keyboard
-		Size = Vector2.new(112, 46),
-		Position = UDim2.new(0, 14, 0.4, 0),
-		TextSize = 21,
+	-- The round portraits in the rows and the roll list: a small 3D view of
+	-- the rig's head and shoulders in its idle pose, lit from the side.
+	Portrait = {
+		FieldOfView = 30,
+		Show = 0.42, -- how much of the model's height, down from the top
+		Margin = 1.1, -- room around that
+		LightDirection = Vector3.new(-1, -0.35, 0.25), -- from the left, a little above
+		LightColor = Color3.fromRGB(226, 214, 200),
+		Ambient = Color3.fromRGB(44, 44, 52),
+		Back = Color3.fromRGB(26, 25, 30), -- behind the model
+		RingColor = Color3.fromRGB(176, 170, 162), -- the stamp ring around it
+		RingSize = 1.18, -- x the portrait
+		LetterTextSize = 0.5, -- x the portrait, without a model
+		LetterColor = Color3.fromRGB(170, 164, 156),
 	},
 
-	-- The thin line under the selected tab, in its accent.
-	TabLine = {
-		Width = 0.7, -- x the tab's width
-		Height = 2, -- pixels
-		Gap = 4, -- below the tab
+	-- 3. The model in the middle.
+	Stage = {
+		-- In the world's LoadoutScene (LoadoutSceneConfig). Parts with these names
+		-- in it are used for the shop instead of SceneCamera / SceneStand.
+		CameraPart = "ShopCamera",
+		StandPart = "ShopStand",
+		-- Turns the camera so the stand is at this share of the screen's width
+		-- (0.5 = the middle). Negative = keep the camera part's own direction.
+		StandScreenX = 0.5,
+		-- Big rigs are shrunk until they fit: the top kept this far below the
+		-- top of the screen, the sides inside the middle (shares of the screen).
+		TopMargin = 0.12,
+		WidthShare = 0.36,
+		DragSpeed = 0.5, -- degrees per pixel
+		FadeTime = 0.45, -- fades in and rises on every selection
+		Rise = 0.06, -- x the model's height
+		-- Lights behind the model, on both sides, in the tab's colour: the rim.
+		RimDistance = 0.55, -- behind it, x its height
+		RimSide = 0.6, -- to each side, x its height
+		RimHeight = 0.75, -- up, x its height
+		RimRange = 1.6, -- x its height
+		-- Fog: Lighting's own fog, or the Atmosphere when Lighting has one.
+		MoodTime = 0.6, -- seconds to move to another tab's light and fog
+	},
+	-- Per tab. FogEnd/FogStart in studs; Atmosphere* only used with an Atmosphere.
+	Moods = {
+		Hunters = {
+			Rim = Color3.fromRGB(220, 28, 24), -- red rim light
+			RimBrightness = 6,
+			FogColor = Color3.fromRGB(8, 3, 3), -- dark fog
+			FogStart = 0,
+			FogEnd = 90,
+			AtmosphereDensity = 0.5,
+			AtmosphereColor = Color3.fromRGB(30, 8, 8),
+			AtmosphereDecay = Color3.fromRGB(12, 2, 2),
+			AtmosphereHaze = 1,
+			-- Without a scene: the one light of the viewport, from behind.
+			ViewportLight = Color3.fromRGB(230, 60, 50),
+			ViewportAmbient = Color3.fromRGB(46, 30, 32),
+		},
+		Protectors = {
+			Rim = Color3.fromRGB(110, 160, 230), -- cold blue rim light
+			RimBrightness = 5,
+			FogColor = Color3.fromRGB(70, 82, 98), -- mist
+			FogStart = 0,
+			FogEnd = 140,
+			AtmosphereDensity = 0.42,
+			AtmosphereColor = Color3.fromRGB(120, 136, 156),
+			AtmosphereDecay = Color3.fromRGB(70, 84, 104),
+			AtmosphereHaze = 2,
+			ViewportLight = Color3.fromRGB(150, 190, 240),
+			ViewportAmbient = Color3.fromRGB(34, 40, 52),
+		},
+	},
+	-- Without a scene the model is in a viewport, over the backdrop. These
+	-- replace some of Preview for it.
+	StageViewport = {
+		ShowPlatform = false,
+		SpinSpeed = 0, -- stands still unless dragged
+		LightDirection = Vector3.new(0.55, -0.35, 1), -- seen from the camera: from behind, right
+		ModelHeightFraction = 0.78,
+		ViewTop = 0.1, -- shares of the screen's height
+		ViewBottom = 0.97,
+		WidthShare = 0.4, -- of the screen's width, in the middle
 	},
 
-	-- The bars under the stats.
+	-- 4. The right side.
+	Info = {
+		Right = 60, -- from the screen's right edge
+		Width = 430,
+		NameY = 92, -- the top of the name
+		NameTextSize = 56,
+		NameBrushTransparency = 0.55, -- the brush stroke behind it, in the role colour; 1 = none
+		QuoteTextSize = 20,
+		QuoteGap = 4,
+		StatsGap = 26, -- from the quote to the first stat
+		StatTextSize = 19,
+		StatGap = 14, -- between stats
+		AbilitiesGap = 22, -- from the last stat to ABILITIES
+		HeadingTextSize = 24,
+		AbilitySize = 70, -- the stamp ring
+		AbilityGap = 16,
+		AbilityTextGap = 16, -- from the ring to the text
+		AbilityNameTextSize = 22,
+		AbilityShortTextSize = 16,
+		AbilityLetterTextSize = 30,
+		AbilityRingColor = Color3.fromRGB(226, 220, 208),
+		AbilityHoverColor = Color3.fromRGB(255, 253, 246),
+		-- The faint grime behind the right side, fading out towards the middle.
+		GrimeWidth = 720, -- from the right edge
+		GrimeTransparency = 0.55,
+		GrimeFade = 0.55, -- share of its width, from its inner edge, that fades in
+		GrimeDarken = 0.45, -- how far the role colour goes towards black
+	},
+	-- The sketchy stat bars: a few thin, slightly uneven off-white lines.
 	StatBars = {
-		Height = 6, -- pixels
-		Opacity = 0.8, -- of the filled part
+		Height = 10, -- the band the lines are in
+		Lines = 3,
+		Thickness = { 1, 2 }, -- pixels, picked per line
+		Wobble = 1, -- pixels a piece of a line can be off its height
+		Pieces = 4, -- each line is drawn in this many pieces
+		Shorten = 0.06, -- a line can stop this share early
+		Color = Color3.fromRGB(226, 220, 208),
+		Transparency = { 0.05, 0.45 }, -- per line, picked between
+		TrackColor = Color3.fromRGB(70, 68, 66), -- the empty part, one dim line
+		TrackTransparency = 0.3,
 		Full = { Health = 400, WalkSpeed = 20, SprintSpeed = 30, Stamina = 150 }, -- a full bar
 	},
 
+	-- 5. The status line at the bottom right.
+	Status = {
+		Bottom = 48, -- from the screen's bottom to the bottom of the hint under it
+		TextSize = 34,
+		HintTextSize = 17,
+		HintGap = 2,
+		Owned = Color3.fromRGB(226, 220, 208),
+		Price = Color3.fromRGB(226, 220, 208),
+		CantAfford = Color3.fromRGB(150, 60, 60),
+		Hint = Color3.fromRGB(140, 135, 128),
+		Hover = Color3.fromRGB(255, 253, 246),
+	},
+
+	-- 6. The money and < BACK.
+	Money = { Top = 26, Right = 60, TextSize = 38, Width = 320 },
+	Back = { Left = 40, Bottom = 14, TextSize = 26, Width = 160, Height = 40 },
+	Message = { TextSize = 22, Y = 60 }, -- why something failed, at the top in the middle
+
+	-- 7. The ROLL LIST tab, inside the same panel.
+	RollList = {
+		HeadingTextSize = 20,
+		HeadingGap = 8, -- under a heading
+		PortraitSize = 76,
+		PortraitGap = 18,
+		NameTextSize = 14,
+		NameGap = 6,
+		SectionGap = 22,
+		EmptyRing = Color3.fromRGB(70, 67, 64), -- the free places
+		Dim = Color3.fromRGB(105, 102, 98), -- owned but not in the list
+		NoteTextSize = 15,
+	},
+
+	-- The armory's and the fallback preview's viewport.
 	Preview = {
 		FieldOfView = 16, -- lower = flatter, with a little more room for the model
-		-- The most the model takes of the view's height. It gets less when the
-		-- platform wouldn't fit under it or the panels are too close.
 		ModelHeightFraction = 0.9,
 		CameraMargin = 0.06, -- kept free above and beside the model, as a share of the view
 		CameraHeight = 0.7, -- x the model's height above its feet (0.7 = chest)
-		-- The view's top and bottom, as shares of the screen's height: from below
-		-- the tabs to just above the edge.
 		ViewTop = 0.1,
 		ViewBottom = 0.98,
 		PoseSamples = 8, -- poses of the idle that are measured before it's shown
@@ -230,29 +420,30 @@ local ShopUiConfig = {
 		},
 	},
 
+	-- The button on the left of the screen.
+	OpenButton = {
+		Text = "SHOP",
+		ShowKey = true, -- adds "[B]" when playing with a keyboard
+		Size = Vector2.new(112, 46),
+		Position = UDim2.new(0, 14, 0.4, 0),
+		TextSize = 21,
+	},
+
 	-- Everything that moves, in the shop and the armory. Times in seconds,
-	-- distances in pixels on a screen of Layout.ReferenceSize.
+	-- distances in pixels of the canvas.
 	Motion = {
-		TintTime = 0.45, -- the role tint following the tab
+		TintTime = 0.45, -- the role colours following the tab
 
 		-- Opening the shop.
 		BackgroundFadeTime = 0.25,
-		PanelSlide = 110, -- the panels come in from their sides this far
+		PanelSlide = 110, -- the panel and the right side come in from their sides this far
 		PanelSlideTime = 0.4,
 		PanelSlideStyle = Enum.EasingStyle.Quart, -- Out
-		TopBarDrop = 30, -- the tabs, the money and X come down this far
-		TopBarDropTime = 0.3,
 
 		-- Stat bars fill from 0 and their numbers count up, on every selection.
 		StatFillTime = 0.45,
 		StatFillStyle = Enum.EasingStyle.Quart, -- Out
 		StatStagger = 0.06, -- from one bar to the next
-
-		-- The line under the selected tab spreads out from its middle; the old one
-		-- shrinks back into its middle.
-		TabLineGrowTime = 0.25,
-		TabLineGrowStyle = Enum.EasingStyle.Back, -- Out
-		TabLineShrinkTime = 0.15,
 
 		-- On a tab switch the rows slide in from the left, one after another.
 		RowSlide = 46,
@@ -260,11 +451,11 @@ local ShopUiConfig = {
 		RowSlideStyle = Enum.EasingStyle.Quart, -- Out
 		RowStagger = 0.045,
 
-		-- The model fades in and rises a little whenever it changes.
+		-- The armory's model fades in and rises a little whenever it changes.
 		ModelFadeTime = 0.35,
 		ModelRise = 16,
 
-		InfoFadeTime = 0.25, -- the right panel's contents, on a tab switch or selection
+		InfoFadeTime = 0.25, -- the right side's contents, on a selection
 
 		-- Buttons, tabs, rows and armory slots.
 		PressScale = 0.94, -- while held down
@@ -278,18 +469,29 @@ local ShopUiConfig = {
 
 	Text = {
 		Tabs = { Protectors = "SAVIORS", Hunters = "HUNTERS", RollList = "ROLL LIST" },
+		Titles = { Protectors = "SAVIORS", Hunters = "HUNTERS", RollList = "ROLL LIST" },
+		Subtitles = {
+			Protectors = "— pick one to view",
+			Hunters = "— pick one to view",
+			RollList = "— click one to add or remove",
+		},
 		Owned = "OWNED",
+		InRollList = "OWNED · IN ROLL LIST",
 		NoModel = "NO MODEL",
 		Abilities = "ABILITIES",
 		Stats = { Health = "Health", WalkSpeed = "Walk Speed", SprintSpeed = "Sprint Speed", Stamina = "Stamina" },
-		Purchase = "PURCHASE",
-		Add = "ADD TO ROLL LIST",
-		Remove = "REMOVE FROM ROLL LIST",
-		RemoveShort = "REMOVE",
-		Close = "X",
-		RollNote = "Each round, your entity is picked at random from this list. With only one in it, you are guaranteed to get it.",
-		EmptyProtectors = "No Saviors in your list. Add one from the Saviors tab.",
-		EmptyHunters = "No Hunters in your list. Add one from the Hunters tab.",
+		HintBuy = "click the row to buy",
+		HintCantAfford = "not enough money",
+		HintAdd = "click to add to roll list",
+		HintRemove = "click to remove from roll list",
+		ConfirmBuy = "Buy %s for %s?", -- the name, the price
+		Back = "< BACK",
+		-- The ROLL LIST tab.
+		RollHeading = "%s  %d / %d", -- SAVIORS  2 / 4
+		RollOwned = "OWNED, NOT IN THE LIST",
+		RollNoneOwned = "Everything you own is in the list.",
+		RollStatus = "SAVIORS %d / %d  ·  HUNTERS %d / %d",
+		RollNote = "Each round you're one of these at random. With only one, you always get it.",
 	},
 
 	-- For the errors ShopService answers with.

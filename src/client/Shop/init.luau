@@ -1,9 +1,11 @@
 --!strict
 -- The shop. Opens with the button on the left, ShopUiConfig.ToggleKey and
--- /shop; closes with X, the key again and Escape.
+-- /shop; closes with < BACK, the key again and Escape.
 --   Window        everything on screen while it's open
 --   Store         the player's money, entities and roll list
---   EntityList, Preview, InfoPanel, RollListView   the parts of the window
+--   Panel, EntityList, RollListView   the framed panel on the left
+--   Stage (a scene in the world) or Preview (a viewport)   the model
+--   InfoPanel     the right side; Portrait   the round portraits
 --   Backdrop, Tint, Motion, Widgets   shared with the armory
 -- While it's open the camera lock is paused, attacks are off, and the HUD, the
 -- button, chat and player list are hidden (MenuChrome).
