@@ -134,6 +134,78 @@ local AnimationConfig: { [string]: AnimationSet } = {
 			},
 		},
 	},
+	-- Custode (white scythe guy). Rig: ServerStorage.Rigs.Custode (10.4 studs tall).
+	-- Mixamo clips, re-published with their broken flip frames removed.
+	-- GroundSpeed values were measured from his feet in Studio.
+	-- Strafes are Mixamo "Jog Strafe" with his run's upper body (two-handed grip). Strafe/back GroundSpeed are estimates: tune if feet slide.
+	Custode = {
+		MeasuredScale = 0.044,
+		FadeTime = 0.2,
+		FullMoveSpeed = 4,
+		StrafeSpeedMultiplier = 1,
+		MatchGround = true,
+		MinMatch = 0.5,
+		MaxMatch = 2,
+		FrenzySprintAnimScale = 0.8,
+		WalkStrafeAnimScale = 0.65,
+		SprintStrafeAnimScale = 1.09,
+		SpeedSmoothing = 0.15,
+		TurnInPlace = {
+			Weight = 0.4,
+			StartRate = 60,
+			StopRate = 25,
+			FullRate = 180,
+			MinSpeed = 0.5,
+			MaxSpeed = 1.5,
+			FadeTime = 0.25,
+		},
+
+		Clips = {
+			-- His original idle, playing normally (set Speed = 0 to freeze it on one pose).
+			Idle = {
+				Id = "rbxassetid://138912064796669",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+			},
+			Walk = {
+				Id = "rbxassetid://73131338194436",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 9.5,
+			},
+			Run = {
+				Id = "rbxassetid://72573674916411",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 15.6,
+			},
+			StrafeLeft = {
+				Id = "rbxassetid://79197339563996",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 12,
+			},
+			StrafeRight = {
+				Id = "rbxassetid://70745810661721",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 12,
+			},
+			-- Walking Backwards, in place. Upper body (two-handed scythe grip) from his walk.
+			Back = {
+				Id = "rbxassetid://138192914936855",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 8,
+			},
+		},
+	},
 }
 
 return AnimationConfig
