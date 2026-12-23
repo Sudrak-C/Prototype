@@ -357,6 +357,76 @@ local AnimationConfig: { [string]: AnimationSet } = {
 			},
 		},
 	},
+
+	-- The Troll. Rig: ServerStorage.Rigs.Troll ("Troll" by Timsblends, CC-BY 4.0).
+	-- Moving uses his run; his walk is only used backwards. GroundSpeed values are
+	-- rough, tune by eye.
+	Troll = {
+		MeasuredScale = 1,
+		FadeTime = 0.2,
+		FullMoveSpeed = 4,
+		StrafeSpeedMultiplier = 1,
+		MatchGround = true,
+		MinMatch = 0.5,
+		MaxMatch = 2,
+		FrenzySprintAnimScale = 0.8,
+		WalkStrafeAnimScale = 1,
+		SprintStrafeAnimScale = 1.2,
+		SpeedSmoothing = 0.15,
+		TurnInPlace = {
+			Weight = 0.4,
+			StartRate = 60,
+			StopRate = 25,
+			FullRate = 180,
+			MinSpeed = 0.5,
+			MaxSpeed = 1.5,
+			FadeTime = 0.25,
+		},
+
+		Clips = {
+			Idle = {
+				Id = "rbxassetid://113863458769252",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+			},
+			Walk = {
+				Id = "rbxassetid://90680775392793",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 14,
+			},
+			Run = {
+				Id = "rbxassetid://90680775392793",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 14,
+			},
+			StrafeLeft = {
+				Id = "rbxassetid://92469096001470",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 4.5,
+			},
+			StrafeRight = {
+				Id = "rbxassetid://76925750701881",
+				Speed = 1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 4.5,
+			},
+			Back = {
+				Id = "rbxassetid://108460538641160",
+				Speed = -1,
+				Looped = true,
+				Priority = MOVEMENT,
+				GroundSpeed = 4.5,
+			},
+		},
+	},
 }
 
 return AnimationConfig
