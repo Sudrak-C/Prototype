@@ -256,6 +256,7 @@ local ShopUiConfig = {
 		-- leave the gap between the left panel and the right side.
 		HeightShare = 0.68,
 		FeetScreenY = 0.88, -- where its feet are, as a share of the screen's height
+		TopMargin = 0.06, -- a DisplayScale (ShopConfig) never brings its top closer to the screen's top than this share
 		LeftGap = 10, -- canvas pixels kept free beside the left panel...
 		RightGap = 48, -- ...and beside the right side's text
 		-- Turns and tilts the camera so the stand is in the middle of that gap,

@@ -5,7 +5,8 @@
 -- and is turned so SceneStand, where the rig stands, is in the middle of the
 -- gap between the shop's two sides.
 -- Each rig is measured in its idle pose and scaled, up or down, until it takes
--- HeightShare of the screen's height, or less if it's too wide for the gap. It
+-- HeightShare of the screen's height, or less if it's too wide for the gap; its
+-- DisplayScale (ShopConfig) makes it bigger than that, as far as it fits. It
 -- fades in and rises a little. Lights behind it give it a rim in the tab's
 -- colour, and the fog changes with the tab; in ShopScene it's also night
 -- (Environment). Drag across the middle to turn it.
@@ -169,6 +170,7 @@ function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
 	local shownAt = 0
 	local prepared = CFrame.identity -- the copy's pivot at the origin, before scaling
 	local ownScale = 1 -- the rig's own Model scale
+	local displayScale = 1 -- the entity's DisplayScale
 	local box: ModelBounds.Box? = nil -- how big it is unscaled, once measured, in frame()'s space
 	local bounds: ModelBounds.ModelBounds? = nil -- while it's being measured
 	local samples = 0
@@ -201,10 +203,10 @@ function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
 		keyLight.Range = math.clamp(height * S.KeyRange, 4, 60)
 	end
 
-	-- The scale at which a model `size` big, its feet on the stand, takes
-	-- HeightShare of the screen's height, or less: all of it, its near side too,
-	-- has to stay in the gap.
-	local function fitScale(size: Vector3): number
+	-- The scale at which a model `size` big, its feet on the stand, takes `share`
+	-- of the screen's height, or less: all of it, its near side too, has to stay
+	-- in the gap.
+	local function fitScale(size: Vector3, share: number): number
 		local from = frame()
 		local floor = project(view, feet, tanHalf, aspect)
 		if not floor or size.Y <= 0 then
@@ -213,7 +215,7 @@ function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
 		local left, right = gap.left * 2 - 1, gap.right * 2 - 1
 		local function fits(scale: number): boolean
 			local top = project(view, feet + UP * size.Y * scale, tanHalf, aspect)
-			if not top or top.Y - floor.Y > S.HeightShare * 2 then
+			if not top or top.Y - floor.Y > share * 2 then
 				return false
 			end
 			for _, side in { -0.5, 0.5 } do
@@ -247,7 +249,11 @@ function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
 			return
 		end
 		local size = measured.max - measured.min
-		local scale = fitScale(size)
+		local scale = fitScale(size, S.HeightShare)
+		if displayScale ~= 1 then
+			local most = math.max(fitScale(size, S.FeetScreenY - S.TopMargin), scale)
+			scale = math.min(scale * displayScale, most)
+		end
 		current:ScaleTo(ownScale * scale)
 		height = size.Y * scale
 		-- From the bottom of the box to the pivot, as the stand is turned.
@@ -301,6 +307,7 @@ function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
 		end
 		prepared = new:GetPivot()
 		ownScale = new:GetScale()
+		displayScale = entity.DisplayScale or 1
 
 		if locked and Ui.Preview.LockedSilhouette then
 			Preview.makeSilhouette(new, S.SilhouetteColor)

@@ -3,6 +3,7 @@
 
 require(script.AnimationPreload).init()
 require(script.Hud).init()
+require(script.Survivor).init()
 require(script.PlayerCamera).init()
 require(script.CameraLock).init()
 require(script.MoveInput).init()

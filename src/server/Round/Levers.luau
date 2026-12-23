@@ -244,6 +244,7 @@ end
 
 local function startCheck(player: Player, pull: Pull)
 	local size = Config.ZoneSize * (SurvivorKit.perks(player).ZoneSize or 1)
+	SurvivorKit.perkFired(player, "ZoneSize")
 	local root = pull.char:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") and hasSaviorNear(root.Position) then
 		size *= Config.SaviorZone

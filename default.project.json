@@ -32,6 +32,7 @@
         "ArmoryOpen": { "$className": "RemoteEvent" },
         "LoadoutGridColumns": { "$className": "RemoteEvent" },
         "LeverRequest": { "$className": "RemoteEvent" },
+        "ItemRequest": { "$className": "RemoteEvent" },
         "RoundEvent": { "$className": "RemoteEvent" }
       }
     },

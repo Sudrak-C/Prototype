@@ -63,6 +63,8 @@ local RoundConfig = {
 		SkillCheck = "/skillcheck",
 		Levers = "/levers",
 		Heli = "/heli",
+		Items = "/items", -- refills your consumables
+		Hurt = "/hurt", -- /hurt <amount>
 	},
 
 	-- Players needed to start on its own.
@@ -480,8 +482,6 @@ local RoundConfig = {
 			HeliHunter = "A helicopter has come for the Survivor.",
 			HeliBoarded = "The Survivor is on board.",
 			HeliLeft = "The helicopter is gone.",
-			NotHurt = "You aren't hurt.",
-			AlreadyHealing = "You're already healing.",
 		} :: { [string]: string },
 	},
 }

@@ -39,7 +39,7 @@ function CharacterRig.standOn(char: Model, floor: CFrame)
 end
 
 -- Floor point under a standing character, facing the way it faces.
-local function floorCFrame(char: Model): CFrame
+function CharacterRig.floorUnder(char: Model): CFrame
 	local root = char:FindFirstChild("HumanoidRootPart")
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
 	if not (root and root:IsA("BasePart") and humanoid) then
@@ -167,7 +167,7 @@ end
 -- the new body, so the caller should stop working on the old one.
 -- Returns false if the rig is missing (the player keeps their avatar).
 function CharacterRig.equip(player: Player, char: Model, def: Types.CharacterDef): boolean
-	local floor = floorCFrame(char)
+	local floor = CharacterRig.floorUnder(char)
 
 	if not def.Rig then
 		-- Back to the normal avatar, on the same spot.

@@ -30,6 +30,9 @@ export type Entity = {
 	RigPath: string, -- the model on the server; missing = "NO MODEL"
 	IdleAnimation: string, -- "rbxassetid://..." or "" for a static pose
 	Yaw: number, -- degrees, for a rig that doesn't face the camera
+	-- x its size in the shop's scene only, once it's fitted to the screen
+	-- (ShopUiConfig.Stage), as far as there's room. Default 1.
+	DisplayScale: number?,
 }
 
 -- What a player has. Sent to their client as it is.
@@ -71,7 +74,7 @@ local ShopConfig = {
 				{ Name = "Frenzy", Description = "Move faster and hit harder for a short time.", Short = "Faster, harder hits", Icon = "" },
 			},
 			RigPath = "ServerStorage.Rigs.Rake",
-			IdleAnimation = "",
+			IdleAnimation = "rbxassetid://127503564462333", -- the one he has in the game (AnimationConfig)
 			Yaw = 0,
 		},
 		{
@@ -153,6 +156,7 @@ local ShopConfig = {
 			RigPath = "ServerStorage.Rigs.Wendigo",
 			IdleAnimation = "rbxassetid://127129587981850",
 			Yaw = 0,
+			DisplayScale = 1.15,
 		},
 		{
 			Name = "Grim Reaper",

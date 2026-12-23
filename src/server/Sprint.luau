@@ -4,6 +4,7 @@
 -- speed through Movement, so it stacks with buffs like Frenzy.
 -- HUD reads player attributes Stamina, MaxStamina, Exhausted. The player attribute
 -- BonusStamina (the Survivor's perks, server/Round/SurvivorKit) adds to the maximum.
+-- There's no sprinting while an item is used (character attribute UsingItem).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,13 +36,16 @@ local states: { [Player]: State } = {}
 -- Defaults merged with the character's own `Sprint` overrides.
 local function settingsFor(player: Player): Settings
 	local merged = table.clone(MatchConfig.Sprint) :: any
-	local override = (CharacterService.getDef(player) :: any).Sprint
+	local def = CharacterService.getDef(player)
+	local override = (def :: any).Sprint
 	if type(override) == "table" then
 		for key, value in override do
 			merged[key] = value
 		end
 	end
-	merged.MaxStamina += (player:GetAttribute("BonusStamina") :: number?) or 0
+	if def.Role == "Survivor" then
+		merged.MaxStamina += (player:GetAttribute("BonusStamina") :: number?) or 0
+	end
 	return merged
 end
 
@@ -100,7 +104,11 @@ local function step(player: Player, s: State, dt: number, now: number)
 	end
 	local cfg = s.settings
 
-	local active = s.wants and not s.exhausted and s.stamina > 0 and not Status.isStunned(char)
+	local active = s.wants
+		and not s.exhausted
+		and s.stamina > 0
+		and not Status.isStunned(char)
+		and char:GetAttribute("UsingItem") ~= true
 	if active and humanoid.MoveDirection.Magnitude > 0.1 then
 		s.stamina = math.max(0, s.stamina - cfg.DrainPerSecond * dt)
 		s.lastDrain = now

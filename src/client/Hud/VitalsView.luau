@@ -13,7 +13,9 @@ local C = UiConfig.Colors
 
 local VitalsView = {}
 
-local WIDTH = 440
+VitalsView.WIDTH = 440
+
+local WIDTH = VitalsView.WIDTH
 local HEALTH_H = 28
 local STAMINA_H = 12
 local GAP = 5

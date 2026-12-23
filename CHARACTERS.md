@@ -29,7 +29,7 @@ Each character is one file in `src/shared/Characters/`. The game finds every fil
 - `ParryAnimation`: played on F (`CombatTypes.ParryClip`).
 - `DeathAnimation`: played when it dies (`CombatTypes.DeathClip`), then held until the respawn. Only for characters with a `Rig`. It doesn't change when you respawn.
 - `Preload`: list every attack, parry, death and Overload animation. They're loaded before the character can act, so first uses don't hitch. In Studio the server prints each one's length and event markers on start.
-- An ability with a `Vignette` table darkens the user's own screen while its buff runs. The buff id must be the ability's `Name`.
+- An ability with a `Vignette` table colours the edges of the user's own screen while its buff runs. The buff id must be the ability's `Name`. The Survivor's items have theirs in `SurvivorUiConfig.BuffVignettes`, and `Vignette.flash(settings)` shows one once.
 
 ## Channelled and sound attacks
 
@@ -82,7 +82,8 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 - **The Survivor's own movement** goes in `client/SurvivorMovement.luau`.
 - **Sides.** The Survivor and the Saviors can't hurt each other while a round runs (`RoundConfig.FriendlyFire`). Outside rounds nothing changed. `TargetRoles` still applies on top.
 - **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried. Each hit's feedback is described under Hit feedback below.
-- **Tools.** Left click uses the item in your hand instead of punching.
+- **Items.** With an item in the hand, left click uses it instead of punching (`server/Round/Items.luau`, `client/Survivor`).
+- **`/char survivor`** (developers) gives you your own avatar with your equipped loadout, from any character, in or out of a round. Like every `/char` it changes the body, not your role in the round.
 
 ## Ability fields
 

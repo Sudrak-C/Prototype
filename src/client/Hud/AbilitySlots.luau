@@ -1,8 +1,8 @@
 --!strict
 -- Bottom right: ability slots as jagged squares with a rough white outline,
 -- icon (UiConfig.Icons.Abilities, blank if empty), key label, name and
--- cooldown. Protectors: Q E F. Hunters: Q E R F. Survivors instead get an
--- ammo placeholder.
+-- cooldown. Protectors: Q E F. Hunters: Q E R F. Survivors have their own slots
+-- (client/Survivor).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -77,20 +77,6 @@ local function makeSlot(parent: Instance, order: number, key: string, name: stri
 	return { key = key, cooldown = cooldown, overlay = overlay, timer = timer }
 end
 
-local function makeAmmo(parent: Instance, lift: number): Frame
-	local panel = Rough.panel(parent, Vector2.new(150, 52), { outline = C.TextDim, grunge = true })
-	panel.AnchorPoint = Vector2.new(1, 1)
-	panel.Position = UDim2.new(1, -16, 1, -16 - lift)
-
-	local caption = Rough.text(panel, "ammo", 14, C.TextDim)
-	caption.Size = UDim2.new(1, 0, 0, 18)
-	caption.Position = UDim2.fromOffset(0, 4)
-	local count = Rough.text(panel, "- / -", 24)
-	count.Size = UDim2.new(1, 0, 0, 26)
-	count.Position = UDim2.fromOffset(0, 20)
-	return panel
-end
-
 function AbilitySlots.init(canvas: Frame)
 	local player = Players.LocalPlayer
 	local lift = if HudRoot.isTouchOnly() then UiConfig.TouchLift else 0
@@ -108,7 +94,6 @@ function AbilitySlots.init(canvas: Frame)
 		Padding = UDim.new(0, GAP),
 	}, row)
 
-	local ammo = makeAmmo(canvas, lift)
 	local slots: { Slot } = {}
 
 	local function rebuild()
@@ -122,7 +107,6 @@ function AbilitySlots.init(canvas: Frame)
 		local def = Registry.get(player:GetAttribute("Character"))
 		local role = def.Role
 		row.Visible = role ~= "Survivor"
-		ammo.Visible = role == "Survivor"
 		if role == "Survivor" then
 			return
 		end

@@ -10,6 +10,7 @@ local AnimationPreload = require(script.Parent.AnimationPreload)
 
 local LocalState = {
 	menuOpen = false, -- a full-screen menu (Shop, Armory) is open: no attacks or parry. Set by MenuChrome.
+	heldItem = nil :: number?, -- the slot of the item in the Survivor's hand. Set by Survivor/ItemInput.
 }
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.

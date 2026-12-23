@@ -21,6 +21,10 @@ local Overhead = require(script.Parent.Overhead)
 
 local CharacterService = {}
 
+-- Set by the round (server/Round), which knows the loadout: gives the player their
+-- own avatar with it on, where they stand.
+CharacterService.becomeSurvivor = nil :: ((player: Player) -> ())?
+
 local ABILITY_KEYS = { "Q", "E", "R" }
 
 function CharacterService.getDef(player: Player): Types.CharacterDef
@@ -141,10 +145,14 @@ function CharacterService.init()
 
 	Commands.register(CombatConfig.Debug.Commands.Char, function(player, args)
 		local id = args[1] or ""
-		if CharacterService.set(player, id) then
+		local survivor = CombatConfig.Debug.SurvivorName
+		if id == survivor and CharacterService.becomeSurvivor then
+			print(`[Character] {player.Name} -> {id}`)
+			CharacterService.becomeSurvivor(player)
+		elseif CharacterService.set(player, id) then
 			print(`[Character] {player.Name} -> {id}`)
 		else
-			print(`[Character] unknown "{id}". Available: {table.concat(Registry.ids(), ", ")}`)
+			print(`[Character] unknown "{id}". Available: {survivor}, {table.concat(Registry.ids(), ", ")}`)
 		end
 	end)
 end

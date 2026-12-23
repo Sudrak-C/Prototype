@@ -21,19 +21,23 @@ export type ItemStats = {
 export type PerkDef = {
 	ZoneSize: number?, -- x the green zone of the timing checks
 	Footsteps: number?, -- x how loud footsteps are (no footstep sounds yet)
-	HealAmount: number?, -- x what heals give...
-	HealSpeed: number?, -- ...and x how fast slow heals go
+	HealAmount: number?, -- x what heals give (a Medkit already heals to full)...
+	HealSpeed: number?, -- ...and x how fast they're used
 	HitSpeed: { Multiplier: number, Seconds: number, Cooldown: number }?, -- x speed after a hit
 	EchoSeconds: number?, -- how long the Hunter is outlined after a lever
 }
 
--- What a consumable does when it's used (server/Round/Items).
+-- What a consumable does (server/Round/Items). It happens, and the item is used
+-- up, once the click has been held for UseSeconds.
 export type UseDef = {
 	Kind: "Heal" | "Boost" | "Decoy",
-	Heal: number?, -- health
-	Seconds: number?, -- how long the heal or the boost takes; no Seconds = at once
+	UseSeconds: number,
+	HealShare: number?, -- Heal: share of the maximum health; 1 = to full
+	-- Boost:
+	Seconds: number?, -- how long it lasts
 	Speed: number?, -- x speed during that
 	Stamina: number?, -- given at once
+	FireRateMultiplier: number?, -- x fire rate during that. For the guns later: nothing reads it yet
 	-- Decoy: how it's thrown, studs/second, and the longest it may fly.
 	ThrowSpeed: number?,
 	ThrowUp: number?,
@@ -105,6 +109,9 @@ local ArmoryConfig = {
 	-- default character and MatchConfig.Sprint (see ArmoryStats).
 	BaseDamageReduction = 0,
 	MaxDamageReduction = 0.6, -- however much armour adds up to
+
+	-- While an item is being used. Sprinting is off as well.
+	UsingWalkMultiplier = 0.6, -- x walk speed
 
 	-- The avatar in the middle of the menu, built on the server.
 	Avatar = {
@@ -226,8 +233,8 @@ local ArmoryConfig = {
 			Id = "FieldMedic",
 			Name = "Field Medic",
 			Type = "Perk",
-			Description = "Healing is stronger and faster on you.",
-			Effect = "heals 25% more, 25% faster",
+			Description = "Bandages and medkits are quicker to use. Bandages also heal more.",
+			Effect = "heals used 25% faster, bandages heal 25% more",
 			Price = 1600,
 			OwnedByDefault = false,
 			ComingSoon = false,
@@ -264,49 +271,49 @@ local ArmoryConfig = {
 			Id = "Bandage",
 			Name = "Bandage",
 			Type = "Consumable",
-			Description = "A small heal, straight away.",
-			Effect = "heals 20 at once",
+			Description = "Hold for 3 seconds to heal a quarter of your health.",
+			Effect = "3 s, heals 25%",
 			Price = 150,
 			OwnedByDefault = true,
 			ComingSoon = false,
 			Icon = "",
-			Use = { Kind = "Heal", Heal = 20 },
+			Use = { Kind = "Heal", UseSeconds = 3, HealShare = 0.25 },
 		},
 		{
 			Id = "Medkit",
 			Name = "Medkit",
 			Type = "Consumable",
-			Description = "A bigger heal over a few seconds. You're slowed while using it.",
-			Effect = "heals 50 over 4 s",
+			Description = "Hold for 10 seconds to heal to full. Getting hit stops it.",
+			Effect = "10 s, heals to full",
 			Price = 450,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
-			Use = { Kind = "Heal", Heal = 50, Seconds = 4, Speed = 0.6 },
+			Use = { Kind = "Heal", UseSeconds = 10, HealShare = 1 },
 		},
 		{
 			Id = "AdrenalineShot",
 			Name = "Adrenaline Shot",
 			Type = "Consumable",
-			Description = "A short boost to speed and stamina.",
-			Effect = "20% faster for 5 s, +30 stamina",
+			Description = "Hold for 1.5 seconds. A short boost to speed and stamina.",
+			Effect = "1.5 s, 20% faster for 5 s, +30 stamina",
 			Price = 600,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
-			Use = { Kind = "Boost", Seconds = 5, Speed = 1.2, Stamina = 30 },
+			Use = { Kind = "Boost", UseSeconds = 1.5, Seconds = 5, Speed = 1.2, Stamina = 30, FireRateMultiplier = 1.25 },
 		},
 		{
 			Id = "Decoy",
 			Name = "Decoy",
 			Type = "Consumable",
 			Description = "Throw it to fake a lever ping and pull the Hunter away.",
-			Effect = "fakes a lever ping",
+			Effect = "0.5 s, fakes a lever ping",
 			Price = 500,
 			OwnedByDefault = false,
 			ComingSoon = false,
 			Icon = "",
-			Use = { Kind = "Decoy", ThrowSpeed = 60, ThrowUp = 30, MaxFlight = 5, LieSeconds = 4 },
+			Use = { Kind = "Decoy", UseSeconds = 0.5, ThrowSpeed = 60, ThrowUp = 30, MaxFlight = 5, LieSeconds = 4 },
 		},
 	} :: { Item },
 }

@@ -77,8 +77,16 @@ All in `src/shared/ShopUiConfig.luau`:
 | `Stage.Scenes` | the Workspace models it looks for, best first |
 | `Stage.HeightShare` | the monster's height, as a share of the screen's. Wide ones get smaller so they stay in the gap |
 | `Stage.FeetScreenY` | where its feet are on screen |
+| `Stage.TopMargin` | how close to the screen's top a `DisplayScale` may bring it |
 | `Stage.AimCamera` | `false` uses `SceneCamera`'s own direction |
 | `Stage.Rim...`, `Stage.Key...` | where the rim lights and the front light are |
 | `Moods` | each tab's rim colour and fog |
 | `Night` | time of day, ambient light and stars |
 | `Scene` | everything `/scene shop` builds |
+
+Per monster, in `src/shared/ShopConfig.luau`:
+
+| Setting | What it does |
+|---|---|
+| `DisplayScale` | x its size in the shop only, as far as it fits between the panels and under `Stage.TopMargin`. Default 1; the Wendigo has 1.15 |
+| `IdleAnimation` | the idle it plays in the shop. The game's own idle is in `AnimationConfig` and isn't used here, so set both. `""` leaves it standing still |

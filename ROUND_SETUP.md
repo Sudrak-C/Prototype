@@ -21,8 +21,9 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
    consumables. `/money 10000` if you need more.
 3. `/role survivor`, then `/round start` to skip the countdown. Fake players fill
    the empty places on the roll screen; they don't play.
-4. Prep: you stand at the Survivor spawn. The items are in your backpack (1, 2, 3).
-   Levers can't be pulled yet.
+4. Prep: you stand at the Survivor spawn. The items are in the slots right of the
+   health bar: **Z**, **X** and **C** take one in the hand or put it away, and
+   holding the left mouse button uses it (see Items below). Levers can't be pulled yet.
 5. Match: the levers are along the north wall. Hold **E**: the bar fills
    in about 12 s. When a green zone shows on it, press **Space** while the needle
    is in the green.
@@ -44,11 +45,41 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
 | The Survivor dying | reset your character (Esc, Reset) |
 | The Hunter | `/role hunter`, `/round start`; `/levers` shows you the lever pings |
 | A Savior's respawn wait | `/role savior`, `/round start`, then reset your character. Wait 20 s, then 30 s the next time |
+| Items outside a round | `/char survivor`: your own avatar with your loadout, from any monster, in or out of a round |
+| Healing | `/hurt 60`, then hold the click with a bandage or a medkit in the hand. Armour takes its share off `/hurt` too |
+| Used items | `/items` refills them, with what's equipped now |
 | Stopping | `/round end`. No new round starts until `/round start` |
 
 For anything between two players (the Hunter hitting the Survivor, loud pings, a
 Savior near a lever, Echo Sense) use Studio's **Test** tab with a local server and
 2 or 3 players. Each player types their own `/role`, then one types `/round start`.
+
+## Items
+
+What each item does and how long it takes is `Use` in `ArmoryConfig`; the keys and the
+looks are in `src/shared/SurvivorUiConfig.luau`.
+
+| Item | Hold for | Does |
+|---|---|---|
+| Bandage | 3 s | heals 25% of your maximum health |
+| Medkit | 10 s | heals to full |
+| Adrenaline Shot | 1.5 s | 20% faster for 5 s, +30 stamina |
+| Decoy | 0.5 s | is thrown, and fakes a lever ping where it lands |
+
+- With Field Medic a bandage takes 2.4 s and heals 31.25%, and a medkit takes 8 s.
+- Meanwhile you walk at 0.6x speed (`ArmoryConfig.UsingWalkMultiplier`) and can't sprint.
+- Letting go, a hit, a stun, another item, a lever, the helicopter or dying stops it.
+  It starts over the next time, and the item isn't used up.
+- A heal at full health isn't possible: the slot shakes.
+- On a phone: tap a slot to take the item, hold the slot to use it.
+- **Your own models**: put a Model with the item's name (`Bandage`, `Medkit`,
+  `Adrenaline Shot`, `Decoy`) in a Folder `ItemModels` in ReplicatedStorage. Its pivot
+  goes in the right hand. Without one it's a small grey block.
+- The perk rings are bottom left. A ring lights up when its perk does something: Field
+  Medic at the start of a heal, Greased Hands at a timing check, Second Wind at a hit,
+  Echo Sense after a lever. Deep Lungs and Soft Step always work, so theirs stay faint.
+- Slots 1 and 2 are for the weapons later. The ammo box shows while the player attribute
+  `HeldWeapon` is set; nothing sets it yet.
 
 ## Build the real map
 
@@ -177,7 +208,8 @@ The state is in attributes, listed at the top of `RoundConfig.luau` (`RoundPhase
 - `server/Round/init.luau` runs the round. The rest of that folder is its parts:
   who plays (`Roster`), bodies (`Spawner`), markers (`Map`), `Levers`, `Exits`,
   `Heli`, `Pings`, and the Survivor's loadout (`SurvivorKit`, `Items`).
-- `client/Round` shows it.
+- `client/Round` shows it. `client/Survivor` is the Survivor's slots, item bar, perk
+  rings and the effect of a heal.
 - `client/SurvivorMovement.luau` is empty on purpose: the Survivor's own movement
   goes there. Its comments say when each function is called.
 - The round makes every body (`Players.CharacterAutoLoads` is off while the game

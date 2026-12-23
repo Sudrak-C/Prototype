@@ -153,13 +153,14 @@ local CombatConfig = {
 			Hitboxes = "/hitboxes",
 			HunterDummy = "/hunterdummy",
 			DummyAttack = "/dummyattack",
-			Char = "/char", -- /char <id>, e.g. /char rake
+			Char = "/char", -- /char <id>, e.g. /char rake; /char survivor = your own avatar with your loadout
 			Anim = "/anim", -- /anim idle|walk|run|strafel|strafer|back|off
 			Speed = "/speed", -- shows your real speed on screen
 			LockSide = "/lockside", -- locked camera over your other shoulder
 			NoCooldowns = "/nocooldowns", -- turns your ability and parry cooldowns off/on
 			VfxTest = "/vfxtest", -- a Siren Head in front of you repeats its sound attacks, without damage; off/on
 		},
+		SurvivorName = "survivor", -- what /char calls the Survivor
 		SpeedReadoutInterval = 0.25, -- seconds each /speed reading is averaged over
 		HitboxShowTime = 0.2, -- minimum seconds a debug box stays visible
 		-- Extra UserIds allowed to use debug commands. Studio, the place's

@@ -18,8 +18,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
 local Config = require(ReplicatedStorage.Shared.RoundConfig)
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
+local CharacterRig = require(script.Parent.CharacterRig)
+local CharacterService = require(script.Parent.CharacterService)
 local Commands = require(script.Parent.Commands)
 local Damage = require(script.Parent.Combat.Damage)
 local Movement = require(script.Parent.Combat.Movement)
@@ -227,6 +230,7 @@ local function onLeverDone(_player: Player?, done: number, total: number)
 	local hunterChar = if hunter then (Roster.body(hunter)) else nil
 	if survivor and echo and hunterChar then
 		remote:FireClient(survivor.player, "Echo", hunterChar, echo)
+		SurvivorKit.perkFired(survivor.player, "EchoSeconds")
 	end
 
 	-- A gate opens, but nobody is told which. The Hunter gets marks on all of them.
@@ -481,6 +485,35 @@ local function run()
 	end
 end
 
+-- /char survivor: their own avatar with the loadout on, where they stand. Like any
+-- /char it changes the body, not the role they have in a round.
+local becoming: { [Player]: boolean } = {}
+
+local function becomeSurvivor(player: Player)
+	if becoming[player] then
+		return
+	end
+	becoming[player] = true
+	local ok, problem = pcall(function()
+		local char = player.Character
+		local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+		local floor = if char and humanoid and humanoid.Health > 0 then CharacterRig.floorUnder(char) else nil
+		Levers.stop(player)
+		SurvivorKit.prepare(player)
+		local body = Spawner.spawn(player, nil, if floor then nil else Map.lobbySpawn())
+		if body then
+			if floor then
+				CharacterRig.standOn(body, floor)
+			end
+			SurvivorKit.apply(player, body)
+		end
+	end)
+	becoming[player] = nil
+	if not ok then
+		warn(`[Round] {problem}`)
+	end
+end
+
 local ROLE_WORDS: { [string]: Config.Role } = { survivor = "Survivor", savior = "Protector", hunter = "Hunter" }
 
 local function registerCommands()
@@ -530,6 +563,25 @@ local function registerCommands()
 			print(`[Round] {names.Levers} works during the match (now: {phase})`)
 		end
 	end)
+	Commands.register(names.Items, function(player)
+		if SurvivorKit.refill(player) then
+			print(`[Round] {player.Name}'s items are refilled`)
+		else
+			local debugging = CombatConfig.Debug
+			print(`[Round] no loadout on: type {debugging.Commands.Char} {debugging.SurvivorName} first`)
+		end
+	end)
+	Commands.register(names.Hurt, function(player, args)
+		local amount = tonumber(args[1])
+		local char = player.Character
+		local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+		if not (amount and amount > 0) then
+			print(`[Round] usage: {names.Hurt} <amount>`)
+		elseif humanoid then
+			local dealt = Damage.apply({ target = humanoid, amount = amount, source = "Hurt", parryable = false })
+			print(string.format("[Round] %s took %.1f damage", player.Name, dealt))
+		end
+	end)
 	Commands.register(names.Heli, function()
 		if phase == "Match" then
 			MatchTimer.set(0) -- which is when it comes
@@ -559,6 +611,7 @@ function Round.init()
 		settled = "Escaped"
 	end
 	Spawner.onDied = onDied
+	CharacterService.becomeSurvivor = becomeSurvivor
 	Damage.onHit(function(info, _target, dealt)
 		local player = if info.attacker then Players:GetPlayerFromCharacter(info.attacker) else nil
 		local member = Roster.of(player)

@@ -134,7 +134,8 @@ function LeverInput.update(dt: number)
 	else
 		LeverView.showProgress(if check and not pulling() then Config.Text.TestLever else nil, nil, dt)
 	end
-	LeverView.showPrompt(near ~= nil and not busy)
+	-- The bar of an item being used is in the same place.
+	LeverView.showPrompt(near ~= nil and not busy and player:GetAttribute("UseEndsAt") == nil)
 
 	local current = check
 	if current and not pressed then

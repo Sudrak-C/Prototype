@@ -1,6 +1,7 @@
 --!strict
--- What the Survivor's equipped loadout does in a round: armour (health, damage
--- reduction, speed), perks, and the consumables in their backpack (Items).
+-- What the Survivor's equipped loadout does: armour (health, damage reduction,
+-- speed), perks, and the consumables in their slots (Items). It's for one body and
+-- ends with it. A round's Survivor gets it; /char survivor gives it at any time.
 -- The values are in ArmoryConfig; ArmoryStats adds up the stats.
 
 local Players = game:GetService("Players")
@@ -15,7 +16,9 @@ local Movement = require(script.Parent.Parent.Combat.Movement)
 local Items = require(script.Parent.Items)
 
 type Kit = {
-	items: { ArmoryConfig.Item }, -- in the order of ArmoryConfig.Slots
+	char: Model?, -- the body it's on; nil until apply()
+	items: { ArmoryConfig.Item }, -- everything equipped, in the order of ArmoryConfig.Slots
+	consumables: { [number]: ArmoryConfig.Item }, -- by slot: Consumable2 is 2
 	perks: ArmoryConfig.PerkDef, -- all equipped perks in one
 	hitSpeedReadyAt: number,
 }
@@ -24,11 +27,35 @@ local SurvivorKit = {}
 
 local kits: { [Player]: Kit } = {}
 
+local perkSlots = 0
+for _, slot in ArmoryConfig.Slots do
+	if slot.Type == "Perk" then
+		perkSlots += 1
+	end
+end
+
+local function readConsumables(player: Player): { [number]: ArmoryConfig.Item }
+	local loadout = ArmoryService.GetLoadout(player)
+	local found: { [number]: ArmoryConfig.Item } = {}
+	local number = 0
+	for _, slot in ArmoryConfig.Slots do
+		if slot.Type == "Consumable" then
+			number += 1
+			local item = loadout[slot.Id]
+			if item and not item.ComingSoon then
+				found[number] = item
+			end
+		end
+	end
+	return found
+end
+
 -- Reads the loadout. Call before the Survivor's body is made: the stamina is
 -- filled when it spawns (server/Sprint).
 function SurvivorKit.prepare(player: Player)
 	local loadout = ArmoryService.GetLoadout(player)
-	local kit: Kit = { items = {}, perks = {}, hitSpeedReadyAt = 0 }
+	local kit: Kit =
+		{ char = nil, items = {}, consumables = readConsumables(player), perks = {}, hitSpeedReadyAt = 0 }
 	for _, slot in ArmoryConfig.Slots do
 		local item = loadout[slot.Id]
 		if item and not item.ComingSoon then
@@ -49,6 +76,7 @@ function SurvivorKit.apply(player: Player, char: Model)
 	if not (kit and humanoid) then
 		return
 	end
+	kit.char = char
 	local totals = ArmoryStats.totals(kit.items)
 	humanoid.MaxHealth = totals.Health
 	humanoid.Health = totals.Health
@@ -58,8 +86,42 @@ function SurvivorKit.apply(player: Player, char: Model)
 	-- Soft Step. Nothing plays footsteps yet: multiply their volume by this.
 	char:SetAttribute("FootstepVolume", kit.perks.Footsteps or 1)
 
+	Items.give(player, char, kit.consumables, kit.perks)
+	local equipped: { string } = {}
 	for _, item in kit.items do
-		Items.give(player, item, kit.perks)
+		if item.Type == "Perk" then
+			table.insert(equipped, item.Id)
+		end
+	end
+	for number = 1, perkSlots do
+		player:SetAttribute("Perk" .. number, equipped[number])
+	end
+end
+
+-- New consumables, as they're equipped now (/items). False without a loadout on.
+function SurvivorKit.refill(player: Player): boolean
+	local kit = kits[player]
+	local char = kit and kit.char
+	if not (kit and char) or char ~= player.Character then
+		return false
+	end
+	kit.consumables = readConsumables(player)
+	Items.give(player, char, kit.consumables, kit.perks)
+	return true
+end
+
+-- Lights up the ring of the perk that just did something. `field` is the field of
+-- PerkDef that did it.
+function SurvivorKit.perkFired(player: Player, field: string)
+	local kit = kits[player]
+	if not kit then
+		return
+	end
+	for _, item in kit.items do
+		if item.Perk and (item.Perk :: any)[field] ~= nil then
+			local remote = ReplicatedStorage.Remotes:WaitForChild("ItemRequest") :: RemoteEvent
+			remote:FireClient(player, "Perk", item.Id)
+		end
 	end
 end
 
@@ -71,21 +133,49 @@ end
 
 function SurvivorKit.clear(player: Player)
 	kits[player] = nil
+	Items.clear(player)
 	player:SetAttribute("BonusStamina", nil)
+	for number = 1, perkSlots do
+		player:SetAttribute("Perk" .. number, nil)
+	end
+end
+
+-- The loadout ends with the body it's on. One still waiting for its body stays.
+local function watch(player: Player)
+	player.CharacterRemoving:Connect(function(char)
+		local kit = kits[player]
+		if kit and kit.char == char then
+			SurvivorKit.clear(player)
+		end
+	end)
+	player.CharacterAdded:Connect(function(char)
+		local kit = kits[player]
+		if kit and kit.char and kit.char ~= char then
+			SurvivorKit.clear(player)
+		end
+	end)
 end
 
 function SurvivorKit.init()
+	Items.init()
+	Items.onPerk = SurvivorKit.perkFired
+
 	-- Second Wind.
 	Damage.onHit(function(_info, target, dealt)
 		local player = Players:GetPlayerFromCharacter(target)
 		local kit = if player then kits[player] else nil
 		local burst = kit and kit.perks.HitSpeed
 		local now = workspace:GetServerTimeNow()
-		if kit and burst and dealt > 0 and now >= kit.hitSpeedReadyAt then
+		if player and kit and burst and dealt > 0 and now >= kit.hitSpeedReadyAt then
 			kit.hitSpeedReadyAt = now + burst.Cooldown
 			Buffs.add(target, "SecondWind", { Speed = burst.Multiplier }, burst.Seconds)
+			SurvivorKit.perkFired(player, "HitSpeed")
 		end
 	end)
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
 	Players.PlayerRemoving:Connect(SurvivorKit.clear)
 end
 

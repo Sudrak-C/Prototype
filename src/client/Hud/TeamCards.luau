@@ -32,6 +32,9 @@ local TeamCards = {}
 local CARD = Vector2.new(260, 66)
 local PORTRAIT = 50
 
+local column: Frame
+local cards: { Card } = {}
+
 local function gather(): { Entry }
 	local entries: { Entry } = {}
 	local inRound = Players.LocalPlayer:GetAttribute("RoundRole") ~= nil
@@ -137,17 +140,28 @@ local function show(card: Card, entry: Entry)
 	card.healthFill.Size = UDim2.fromScale(entry.health, 1)
 end
 
+-- The cards on screen now, for whatever has to stay clear of them.
+function TeamCards.visibleCards(): { GuiObject }
+	local visible: { GuiObject } = {}
+	if column.Visible then
+		for _, card in cards do
+			if card.panel.Visible then
+				table.insert(visible, card.panel)
+			end
+		end
+	end
+	return visible
+end
+
 function TeamCards.init(canvas: Frame)
 	local lift = if HudRoot.isTouchOnly() then UiConfig.TouchLift else 0
-	local column = Rough.holder(canvas, UDim2.fromOffset(CARD.X, 520), UDim2.new(0, 16, 1, -16 - lift), Vector2.new(0, 1))
+	column = Rough.holder(canvas, UDim2.fromOffset(CARD.X, 520), UDim2.new(0, 16, 1, -16 - lift), Vector2.new(0, 1))
 	Rough.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Vertical,
 		VerticalAlignment = Enum.VerticalAlignment.Bottom,
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Padding = UDim.new(0, 10),
 	}, column)
-
-	local cards: { Card } = {}
 
 	task.spawn(function()
 		while true do

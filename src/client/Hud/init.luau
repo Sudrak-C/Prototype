@@ -3,7 +3,8 @@
 --   very top:      TimerView, OverloadView (Hunters + Protectors)
 --   bottom centre: VitalsView (health + stamina)
 --   bottom left:   TeamCards (Protectors)
---   bottom right:  AbilitySlots (Protectors, Hunters) / ammo placeholder (Survivors)
+--   bottom right:  AbilitySlots (Protectors, Hunters)
+-- The Survivor's slots, item bar and perks are in client/Survivor.
 
 local StarterGui = game:GetService("StarterGui")
 
@@ -21,6 +22,7 @@ local canvas: Frame
 
 function Hud.init()
 	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
+	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Backpack, false)
 
 	Rough.watchStyle() -- /edges switches panel edges live
 	canvas = HudRoot.create()
