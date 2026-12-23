@@ -1,7 +1,7 @@
 --!strict
 -- The one framed panel on the left of the shop: the worn border (Stitch or
 -- Claw, ShopUiConfig.FrameStyle; /frame switches it live), filled with the
--- grime texture in the tab's colour, darker towards the bottom; the tab's
+-- tab's colour under black grime, darker towards the bottom; the tab's
 -- title, the three tabs, and below them the list (EntityList, or RollListView
 -- in the ROLL LIST tab). Settings in ShopUiConfig.Panel.
 
@@ -23,6 +23,7 @@ export type Panel = {
 	frame: Frame,
 	setTab: (tab: Ui.Tab, seconds: number) -> (), -- the title, the tabs' look and the colours
 	setFrameStyle: (style: string) -> (), -- "Stitch" or "Claw"
+	setHeight: (top: number, height: number) -> (), -- where it is on the canvas
 }
 
 local Panel = {}
@@ -35,30 +36,30 @@ function Panel.frameOf(style: string?): Ui.Texture
 	return Ui.Frames[style or ""] or Ui.Frames[Ui.FrameStyle] or Ui.Frames.Stitch
 end
 
--- In `parent` (the canvas); the grime follows `tint`, which setTab moves to the
+-- In `parent` (the canvas); the fill follows `tint`, which setTab moves to the
 -- tab's colour. `onTab` runs when a tab is clicked.
 function Panel.new(parent: Instance, tint: Tint.Tint, onTab: (tab: Ui.Tab) -> ()): Panel
 	local frame = Rough.new("Frame", {
 		Name = "Panel",
-		Position = UDim2.fromOffset(P.Position.X, P.Position.Y),
-		Size = UDim2.fromOffset(P.Size.X, P.Size.Y),
+		Position = UDim2.fromOffset(P.Left, P.Top),
+		Size = UDim2.fromOffset(P.Width, 0), -- setHeight() does the rest
 		BackgroundTransparency = 1,
 		Active = true, -- keeps the mouse from what's behind it
 		ZIndex = Widgets.Z.Content,
 	}, parent)
 
-	-- Inside the border: the fill, the grime in the tab's colour, black coming
-	-- in from the bottom, then a little smoke.
+	-- Inside the border: the tab's colour, the grime (black, so it can't take a
+	-- colour itself), black coming in from the bottom, then a little smoke.
 	local inside = Rough.new("Frame", {
 		Name = "Inside",
 		Position = UDim2.fromOffset(P.Inset, P.Inset),
 		Size = UDim2.new(1, -P.Inset * 2, 1, -P.Inset * 2),
-		BackgroundColor3 = P.Fill,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = Widgets.Z.Back,
 	}, frame)
-	local grime = Rough.new("ImageLabel", {
+	tint.bind(inside, "BackgroundColor3")
+	Rough.new("ImageLabel", {
 		Name = "Grime",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
@@ -67,7 +68,6 @@ function Panel.new(parent: Instance, tint: Tint.Tint, onTab: (tab: Ui.Tab) -> ()
 		ScaleType = Enum.ScaleType.Crop,
 		ZIndex = Widgets.Z.Back,
 	}, inside)
-	tint.bind(grime, "ImageColor3")
 	local darken = Rough.new("Frame", {
 		Name = "Darken",
 		Size = UDim2.fromScale(1, 1),
@@ -95,7 +95,7 @@ function Panel.new(parent: Instance, tint: Tint.Tint, onTab: (tab: Ui.Tab) -> ()
 	local border = Widgets.textureFrom(frame, Panel.frameOf(nil), "Frame", P.FrameColor, Widgets.Z.Border)
 
 	-- The title and the line under it.
-	local width = P.Size.X - P.Padding * 2
+	local width = P.Width - P.Padding * 2
 	local title = Widgets.text(frame, "", P.TitleTextSize)
 	title.Position = UDim2.fromOffset(P.Padding, P.TitleY)
 	title.Size = UDim2.fromOffset(width, P.TitleTextSize)
@@ -150,6 +150,10 @@ function Panel.new(parent: Instance, tint: Tint.Tint, onTab: (tab: Ui.Tab) -> ()
 				Motion.fadeIn(title, M.InfoFadeTime)
 				Motion.fadeIn(subtitle, M.InfoFadeTime)
 			end
+		end,
+		setHeight = function(top, height)
+			frame.Position = UDim2.fromOffset(P.Left, top)
+			frame.Size = UDim2.fromOffset(P.Width, height)
 		end,
 		setFrameStyle = function(style)
 			local texture = Panel.frameOf(style)

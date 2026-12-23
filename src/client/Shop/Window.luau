@@ -1,7 +1,7 @@
 --!strict
 -- The open shop, on the whole screen. Left: one framed panel with the tab's
 -- title, the tabs and the list (EntityList, or RollListView in ROLL LIST).
--- Middle: the selected entity, large, in the world's LoadoutScene (Stage) or,
+-- Middle: the selected entity, large, in a scene in the world (Stage) or,
 -- without one, in a viewport over the dark backdrop (Preview). Right: its
 -- name, stats and abilities, and the status line (InfoPanel). Top right the
 -- money, bottom left < BACK.
@@ -12,6 +12,7 @@
 -- UIScale fits to the screen. Made when the shop opens, destroyed when it
 -- closes.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -67,6 +68,7 @@ function Window.new(onClose: () -> ()): Window
 	local canvas = Rough.holder(gui, UDim2.fromScale(1, 1))
 	local scale = Rough.new("UIScale", {}, canvas)
 	local canvasSize = Ui.Canvas.ReferenceSize
+	local place: (() -> ())? = nil -- what depends on the canvas's size, once it's all there
 	local function fit()
 		local space = gui.AbsoluteSize
 		if space.X <= 0 or space.Y <= 0 then
@@ -78,9 +80,25 @@ function Window.new(onClose: () -> ()): Window
 		scale.Scale = s
 		canvas.Size = UDim2.fromOffset(canvasSize.X, canvasSize.Y)
 		Widgets.setScale(gui, s)
+		if place then
+			place()
+		end
 	end
 	fit()
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit) -- ends with the gui
+	local topbarChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
+
+	-- What's free between the panel and the right side, for the model.
+	local function getGap(): Stage.Gap
+		-- The canvas leaves out a phone's notch; the camera's view doesn't.
+		local width = math.max(canvasSize.X, 1)
+		local screen = math.max(workspace.CurrentCamera.ViewportSize.X / scale.Scale, width)
+		local notch = (screen - width) / 2
+		return {
+			left = (notch + P.Left + P.Width + Ui.Stage.LeftGap) / screen,
+			right = (notch + width - Ui.Info.Right - Ui.Info.Width - Ui.Stage.RightGap) / screen,
+		}
+	end
 
 	-- The middle: dragging anywhere behind the panels turns the model.
 	local stageArea = Rough.holder(canvas, UDim2.fromScale(1, 1))
@@ -88,8 +106,9 @@ function Window.new(onClose: () -> ()): Window
 	stageArea.ZIndex = 1
 	local stage: Stage.Stage? = nil
 	local preview: Preview.Preview? = nil
+	local previewHolder: Frame? = nil
 	if world then
-		stage = Stage.new(stageArea, world)
+		stage = Stage.new(stageArea, world, getGap)
 	else
 		local settings = Ui.StageViewport
 		local holder = Rough.holder(
@@ -98,7 +117,9 @@ function Window.new(onClose: () -> ()): Window
 			UDim2.fromScale(0.5, settings.ViewTop),
 			Vector2.new(0.5, 0)
 		)
-		preview = Preview.new(holder, settings.WidthShare, settings :: any)
+		local gap = getGap()
+		preview = Preview.new(holder, gap.right - gap.left, settings :: any)
+		previewHolder = holder
 	end
 
 	-- Tooltips and the buy question, over everything.
@@ -162,7 +183,7 @@ function Window.new(onClose: () -> ()): Window
 	local panel = Panel.new(canvas, tint, function(tab)
 		showTab(tab, true)
 	end)
-	local info = InfoPanel.new(canvas, tint, note, act)
+	local info = InfoPanel.new(canvas, note, act)
 
 	local selected: Config.Entity? = nil
 	local lastSelected: { [string]: Config.Entity } = {}
@@ -214,10 +235,10 @@ function Window.new(onClose: () -> ()): Window
 
 	local currentTab: TabName? = nil
 	local function setMood(name: TabName, seconds: number)
-		local mood = (Ui.Moods :: any)[name]
+		local mood = Ui.Moods[name]
 		if stage then
 			stage.setMood(name, seconds)
-		elseif preview and mood then
+		elseif preview then
 			preview.setLighting(mood.ViewportLight, mood.ViewportAmbient, seconds)
 		end
 	end
@@ -313,6 +334,25 @@ function Window.new(onClose: () -> ()): Window
 	applyFrame()
 	local frameChanged = player:GetAttributeChangedSignal(Ui.FrameAttribute):Connect(applyFrame)
 
+	-- The panel from under Roblox's own buttons down to < BACK, and the model in
+	-- the middle of the gap.
+	local function placeAll()
+		local topbar = GuiService.TopbarInset.Max.Y / scale.Scale
+		local top = math.max(P.Top, topbar + P.TopbarGap)
+		panel.setHeight(top, canvasSize.Y - P.Bottom - top)
+		local gap = getGap()
+		if previewHolder then
+			previewHolder.Position = UDim2.fromScale((gap.left + gap.right) / 2, Ui.StageViewport.ViewTop)
+		end
+	end
+	placeAll()
+	place = function()
+		placeAll()
+		if stage then
+			task.defer(stage.refit) -- once the camera has the new size too
+		end
+	end
+
 	showTab("Protectors", false)
 	refresh()
 
@@ -330,6 +370,7 @@ function Window.new(onClose: () -> ()): Window
 			alive = false
 			stopListening()
 			frameChanged:Disconnect()
+			topbarChanged:Disconnect()
 			confirm.destroy()
 			note.destroy()
 			if stage then

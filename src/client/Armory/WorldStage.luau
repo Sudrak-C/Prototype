@@ -80,26 +80,16 @@ local function yawOf(look: Vector3): number
 	return math.atan2(-look.X, -look.Z)
 end
 
--- The scene's two parts, or nil when there's no usable scene. Parts named
--- `cameraName` / `standName` are used instead of the usual ones when the scene
--- has them (the shop's).
-function WorldStage.find(cameraName: string?, standName: string?): Parts?
-	local model = Workspace:FindFirstChild(Config.ModelName)
+-- The two parts of the scene in the Workspace model `name` (the loadout
+-- menu's if not given), or nil when there's no usable one.
+function WorldStage.find(name: string?): Parts?
+	local model = Workspace:FindFirstChild(name or Config.ModelName)
 	if not model then
 		return nil
 	end
-	local function part(preferred: string?, usual: string): BasePart?
-		for _, name in { preferred or "", usual } do
-			local found = name ~= "" and model:FindFirstChild(name, true)
-			if found and found:IsA("BasePart") then
-				return found
-			end
-		end
-		return nil
-	end
-	local camera = part(cameraName, Config.CameraPart)
-	local stand = part(standName, Config.StandPart)
-	if camera and stand then
+	local camera = model:FindFirstChild(Config.CameraPart, true)
+	local stand = model:FindFirstChild(Config.StandPart, true)
+	if camera and camera:IsA("BasePart") and stand and stand:IsA("BasePart") then
 		return { camera = camera, stand = stand }
 	end
 	return nil

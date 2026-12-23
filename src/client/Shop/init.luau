@@ -4,7 +4,7 @@
 --   Window        everything on screen while it's open
 --   Store         the player's money, entities and roll list
 --   Panel, EntityList, RollListView   the framed panel on the left
---   Stage (a scene in the world) or Preview (a viewport)   the model
+--   Stage (a scene in the world, with Environment) or Preview (a viewport)   the model
 --   InfoPanel     the right side; Portrait   the round portraits
 --   Backdrop, Tint, Motion, Widgets   shared with the armory
 -- While it's open the camera lock is paused, attacks are off, and the HUD, the

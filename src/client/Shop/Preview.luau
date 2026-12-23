@@ -47,7 +47,15 @@ export type Preview = {
 local Preview = {}
 
 local Settings = Ui.Preview
-local EMPTY: ModelBounds.Box = { low = 0, high = 6, centre = Vector3.zero, radius = 2.5 } -- for NO MODEL
+-- For NO MODEL.
+local EMPTY: ModelBounds.Box = {
+	low = 0,
+	high = 6,
+	centre = Vector3.zero,
+	radius = 2.5,
+	min = Vector3.new(-2.5, 0, -2.5),
+	max = Vector3.new(2.5, 6, 2.5),
+}
 
 function Preview.findAnimator(model: Model): Animator
 	local animator = model:FindFirstChildWhichIsA("Animator", true)

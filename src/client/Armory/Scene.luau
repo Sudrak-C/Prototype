@@ -62,8 +62,8 @@ end
 -- ImageRectSize from the texture's right edge shows it mirrored; that needs its
 -- size in pixels. Without one it's turned upside down instead (Rotation 180),
 -- which also swaps left and right. (open()'s wipe hides it for the moment this
--- takes.)
-local function mirror(images: { ImageLabel })
+-- takes; `done` runs once they're turned.)
+function Scene.mirror(images: { ImageLabel }, done: (() -> ())?)
 	task.spawn(function()
 		local size = grimeSize(Ui.Textures.Smear)
 		for _, image in images do
@@ -76,6 +76,9 @@ local function mirror(images: { ImageLabel })
 			else
 				image.Rotation = 180 -- the fade is on the clip, so it stays put
 			end
+		end
+		if done then
+			done()
 		end
 	end)
 end
@@ -240,7 +243,7 @@ function Scene.new(name: string, order: number, world: boolean): Scene
 	local left, leftImage = smear(back, S.LeftSmearWidth, S.LeftSmearFade, false)
 	local right, rightImage = smear(back, S.RightSmearWidth, S.RightSmearFade, true)
 	-- The right one mirrors the left, so they match; FlipGrime mirrors the left instead.
-	mirror({ if S.FlipGrime then leftImage else rightImage })
+	Scene.mirror({ if S.FlipGrime then leftImage else rightImage })
 
 	return {
 		open = function()

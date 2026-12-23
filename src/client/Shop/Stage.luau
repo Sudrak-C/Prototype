@@ -1,18 +1,18 @@
 --!strict
--- The selected entity standing in the world's LoadoutScene while the shop is
--- open (the same scene as the survivor loadout menu: LoadoutSceneConfig,
--- LOADOUT_SCENE.md). The camera flies to the scene's ShopCamera part, or else
--- its SceneCamera, turned so the stand is in the middle of the screen; the
--- rig stands on ShopStand, or else SceneStand. Big rigs are shrunk until they
--- fit the view. Each selection fades in and rises a little. Lights behind it
--- give it a rim in the tab's colour, and the fog changes with the tab (red
--- rim and dark fog for Hunters, a cold blue rim and mist for Saviors). Drag
--- across the middle to turn it.
--- All of it is on this client only, and the fog and the camera go back to
--- what they were when the shop closes. Settings in ShopUiConfig.Stage and
--- ShopUiConfig.Moods. Without a scene the window uses Preview instead.
+-- The selected entity standing in a scene in the world while the shop is open:
+-- the shop's own ShopScene (SHOP_SCENE.md) or, without one, the survivor
+-- loadout menu's LoadoutScene. The camera flies to the scene's SceneCamera
+-- and is turned so SceneStand, where the rig stands, is in the middle of the
+-- gap between the shop's two sides.
+-- Each rig is measured in its idle pose and scaled, up or down, until it takes
+-- HeightShare of the screen's height, or less if it's too wide for the gap. It
+-- fades in and rises a little. Lights behind it give it a rim in the tab's
+-- colour, and the fog changes with the tab; in ShopScene it's also night
+-- (Environment). Drag across the middle to turn it.
+-- All of it is on this client only, and the light, the fog and the camera go
+-- back to what they were when the shop closes. Settings in ShopUiConfig.Stage,
+-- Moods and Night. Without a scene the window uses Preview instead.
 
-local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -24,16 +24,24 @@ local Config = require(Shared:WaitForChild("ShopConfig"))
 local Ui = require(Shared:WaitForChild("ShopUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local WorldStage = require(script.Parent.Parent.Armory.WorldStage)
+local Environment = require(script.Parent.Environment)
+local ModelBounds = require(script.Parent.ModelBounds)
 local Preview = require(script.Parent.Preview)
 
 local S = Ui.Stage
 
+-- The gap the model stands in, as shares of the screen's width.
+export type Gap = { left: number, right: number }
+
+export type Found = { parts: WorldStage.Parts, name: string }
+
 export type Stage = {
 	-- nil = nothing on the stand.
 	show: (entity: Config.Entity?, locked: boolean) -> (),
-	-- The tab's rim light and fog (Ui.Moods); a tab without a mood puts the
-	-- world's own fog back and turns the rim off.
-	setMood: (tab: string, seconds: number) -> (),
+	-- The tab's rim light and fog (Ui.Moods).
+	setMood: (tab: Ui.Tab, seconds: number) -> (),
+	-- The screen or the gap changed size: frames it again.
+	refit: () -> (),
 	destroy: () -> (),
 }
 
@@ -56,8 +64,15 @@ local function tween(object: Instance, seconds: number, goal: { [string]: any })
 	end
 end
 
-function Stage.find(): WorldStage.Parts?
-	return WorldStage.find(S.CameraPart, S.StandPart)
+-- The best scene there is (Stage.Scenes), or nil.
+function Stage.find(): Found?
+	for _, name in S.Scenes do
+		local parts = WorldStage.find(name)
+		if parts then
+			return { parts = parts, name = name }
+		end
+	end
+	return nil
 end
 
 -- Where `point` is on screen, -1..1 across and up, for a camera at `camera`.
@@ -71,21 +86,22 @@ local function project(camera: CFrame, point: Vector3, tanHalf: number, aspect: 
 	return Vector2.new(at.X / (depth * tanHalf * aspect), at.Y / (depth * tanHalf))
 end
 
--- The camera part's view, turned about its own position so the stand is at
--- StandScreenX of the screen's width.
-local function aim(parts: WorldStage.Parts, feet: Vector3, tanHalf: number, aspect: number): CFrame
-	local camera = parts.camera.CFrame
-	if S.StandScreenX < 0 then
-		return camera
-	end
-	local at = camera:PointToObjectSpace(feet)
-	local now = math.atan2(at.X, -at.Z) -- right of the middle is positive
-	local wanted = math.atan((S.StandScreenX * 2 - 1) * tanHalf * aspect)
-	return CFrame.new(camera.Position) * CFrame.Angles(0, -(now - wanted), 0) * camera.Rotation
+-- A level view from `from` with `point` at `x`, `y` on screen (-1..1).
+local function aim(from: Vector3, point: Vector3, x: number, y: number, tanHalf: number, aspect: number): CFrame
+	local direction = (point - from).Unit
+	local ray = Vector3.new(x * tanHalf * aspect, y * tanHalf, -1) -- towards it, seen from the camera
+	-- The tilt that gives the ray the direction's height, then the turn.
+	local climb = direction.Y * ray.Magnitude / math.sqrt(1 + ray.Y * ray.Y)
+	local pitch = math.asin(math.clamp(climb, -1, 1)) - math.atan(ray.Y)
+	local tilt = CFrame.Angles(pitch, 0, 0)
+	local yaw = yawOf(direction) - yawOf(tilt * ray)
+	return CFrame.new(from) * CFrame.Angles(0, yaw, 0) * tilt
 end
 
 -- `area` is where dragging turns the model (the middle of the window).
-function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
+function Stage.new(area: GuiObject, found: Found, getGap: () -> Gap): Stage
+	local parts = found.parts
+	local own = found.name == S.Scenes[1] -- ShopScene: with the night and the key light
 	local camera = Workspace.CurrentCamera
 	local alive = true
 
@@ -93,21 +109,37 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 	local feet = (standCFrame * CFrame.new(0, -parts.stand.Size.Y / 2, 0)).Position
 	local standYaw = yawOf(standCFrame.LookVector)
 
-	local viewport = camera.ViewportSize
-	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else 16 / 9
 	local tanHalf = math.tan(math.rad(WorldStage.fieldOfView(parts)) / 2)
-	local view = aim(parts, feet, tanHalf, aspect)
-	local giveBack = WorldStage.takeCamera(parts, view)
+	local aspect = 16 / 9
+	local view = parts.camera.CFrame
+	local gap: Gap = { left = -1, right = -1 } -- look() sets it
+	local giveBack = function() end
+	-- Whether the view changed.
+	local function look(): boolean
+		local viewport = camera.ViewportSize
+		local shape = if viewport.X > 0 and viewport.Y > 0 then viewport.X / viewport.Y else aspect
+		local free = getGap()
+		if shape == aspect and free.left == gap.left and free.right == gap.right then
+			return false
+		end
+		aspect, gap = shape, free
+		if S.AimCamera then
+			view = aim(parts.camera.Position, feet, gap.left + gap.right - 1, 1 - 2 * S.FeetScreenY, tanHalf, aspect)
+		end
+		giveBack = WorldStage.takeCamera(parts, view)
+		return true
+	end
+	look()
 
-	-- The rim: two lights behind the model, one each side.
+	-- The rim: two lights behind the model, one each side; and the key light.
 	local lights = Instance.new("Folder")
 	lights.Name = "ShopStageLights"
 	lights.Parent = Workspace
 	local rims: { PointLight } = {}
 	local holders: { BasePart } = {}
-	for i = 1, 2 do
+	local function makeLight(name: string, look: { [string]: any }): (BasePart, PointLight)
 		local holder = Rough.new("Part", {
-			Name = "Rim" .. i,
+			Name = name,
 			Anchored = true,
 			CanCollide = false,
 			CanQuery = false,
@@ -117,15 +149,17 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 			Size = Vector3.new(0.2, 0.2, 0.2),
 			CFrame = CFrame.new(feet),
 		}, lights)
-		holders[i] = holder
-		rims[i] = Rough.new("PointLight", { Brightness = 0, Range = 16, Shadows = false }, holder)
+		return holder, Rough.new("PointLight", look, holder)
 	end
-
-	-- The world's fog, to put back.
-	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-	local fog = { FogColor = Lighting.FogColor, FogStart = Lighting.FogStart, FogEnd = Lighting.FogEnd }
-	local air = atmosphere
-		and { Density = atmosphere.Density, Color = atmosphere.Color, Decay = atmosphere.Decay, Haze = atmosphere.Haze }
+	for i = 1, 2 do
+		holders[i], rims[i] = makeLight("Rim" .. i, { Brightness = 0, Range = 16, Shadows = false })
+	end
+	local key, keyLight = makeLight("Key", {
+		Color = S.KeyColor,
+		Brightness = if own then S.KeyBrightness else 0,
+		Range = 16,
+		Shadows = false,
+	})
 
 	local copy: Model? = nil
 	local track: AnimationTrack? = nil
@@ -133,7 +167,12 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 	local height = 5
 	local dragYaw = 0
 	local shownAt = 0
-	local waiting = false -- for the idle, before fading in
+	local prepared = CFrame.identity -- the copy's pivot at the origin, before scaling
+	local ownScale = 1 -- the rig's own Model scale
+	local box: ModelBounds.Box? = nil -- how big it is unscaled, once measured, in frame()'s space
+	local bounds: ModelBounds.ModelBounds? = nil -- while it's being measured
+	local samples = 0
+	local waiting = false -- for that, before fading in
 	local revealBy = 0
 	local fadeParts: { Instance } = {} -- parts and decals
 
@@ -144,54 +183,79 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 		end
 	end
 
-	local function placeRims()
-		local towards = ((feet - view.Position) * FLAT)
-		local away = if towards.Magnitude > 0.01 then towards.Unit else -standCFrame.LookVector
-		local side = away:Cross(UP)
-		for i, holder in holders do
-			local sign = if i == 1 then 1 else -1
-			holder.CFrame = CFrame.new(
-				feet + away * height * S.RimDistance + side * sign * height * S.RimSide + UP * height * S.RimHeight
-			)
-			rims[i].Range = math.clamp(height * S.RimRange, 4, 60)
-		end
+	-- On the stand's floor, facing the way the camera looks, but level: +X is
+	-- right on screen, +Z towards the camera.
+	local function frame(): CFrame
+		local ahead = view.LookVector * FLAT
+		return CFrame.lookAt(feet, feet + if ahead.Magnitude > 0.01 then ahead else -standCFrame.LookVector * FLAT)
 	end
 
-	-- The largest size up to 1 at which a model `size` big, standing on the
-	-- stand, keeps TopMargin under the top of the screen and stays within
-	-- WidthShare across the middle.
+	local function placeLights()
+		local from = frame()
+		for i, holder in holders do
+			local side = if i == 1 then 1 else -1
+			holder.CFrame = from * CFrame.new(side * height * S.RimSide, height * S.RimHeight, -height * S.RimDistance)
+			rims[i].Range = math.clamp(height * S.RimRange, 4, 60)
+		end
+		key.CFrame = from * CFrame.new(-height * S.KeySide, height * S.KeyHeight, height * S.KeyDistance)
+		keyLight.Range = math.clamp(height * S.KeyRange, 4, 60)
+	end
+
+	-- The scale at which a model `size` big, its feet on the stand, takes
+	-- HeightShare of the screen's height, or less: all of it, its near side too,
+	-- has to stay in the gap.
 	local function fitScale(size: Vector3): number
-		local right = view.RightVector * FLAT
-		right = if right.Magnitude > 0.01 then right.Unit else Vector3.xAxis
-		local centre = project(view, feet, tanHalf, aspect)
-		local middle = if centre then centre.X else 0
-		local radius = math.max(size.X, size.Z) / 2
+		local from = frame()
+		local floor = project(view, feet, tanHalf, aspect)
+		if not floor or size.Y <= 0 then
+			return 1
+		end
+		local left, right = gap.left * 2 - 1, gap.right * 2 - 1
 		local function fits(scale: number): boolean
 			local top = project(view, feet + UP * size.Y * scale, tanHalf, aspect)
-			if not top or top.Y > 1 - 2 * S.TopMargin then
+			if not top or top.Y - floor.Y > S.HeightShare * 2 then
 				return false
 			end
-			for _, sign in { -1, 1 } do
-				local edge = project(view, feet + UP * size.Y * scale / 2 + right * sign * radius * scale, tanHalf, aspect)
-				if not edge or math.abs(edge.X - middle) > S.WidthShare then
-					return false
+			for _, side in { -0.5, 0.5 } do
+				for _, up in { 0, 1 } do
+					local corner = Vector3.new(size.X * side, size.Y * up, size.Z / 2) * scale
+					local at = project(view, from * corner, tanHalf, aspect)
+					if not at or at.X < left or at.X > right then
+						return false
+					end
 				end
 			end
 			return true
 		end
-		if fits(1) then
-			return 1
-		end
-		local low, high = 0.01, 1
-		for _ = 1, 20 do
-			local middleScale = (low + high) / 2
-			if fits(middleScale) then
-				low = middleScale
+		local low, high = 1e-3, 1e3
+		for _ = 1, 40 do
+			local middle = math.sqrt(low * high)
+			if fits(middle) then
+				low = middle
 			else
-				high = middleScale
+				high = middle
 			end
 		end
 		return low
+	end
+
+	-- Scales the measured model and puts the middle of its footprint on the
+	-- stand.
+	local function settle()
+		local current, measured = copy, box
+		if not (current and measured) then
+			return
+		end
+		local size = measured.max - measured.min
+		local scale = fitScale(size)
+		current:ScaleTo(ownScale * scale)
+		height = size.Y * scale
+		-- From the bottom of the box to the pivot, as the stand is turned.
+		local bottom = Vector3.new(measured.centre.X, measured.min.Y, measured.centre.Z)
+		local offset = frame():VectorToWorldSpace(bottom)
+		local turned = CFrame.Angles(0, standYaw, 0)
+		localPivot = CFrame.new((prepared.Position - turned:VectorToObjectSpace(offset)) * scale) * prepared.Rotation
+		placeLights()
 	end
 
 	local function clear()
@@ -206,6 +270,8 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 		end
 		table.clear(fadeParts)
 		waiting = false
+		bounds = nil
+		box = nil
 	end
 
 	local function show(entity: Config.Entity?, locked: boolean)
@@ -228,26 +294,16 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 		new.Name = "ShopModel"
 
 		-- Its own pose first, at the origin: turned by its Yaw, Mixamo rigs put
-		-- where their clips expect them, shrunk to fit.
+		-- where their clips expect them.
 		new:PivotTo(CFrame.Angles(0, math.rad(entity.Yaw), 0))
 		if entity.IdleAnimation ~= "" then
 			Preview.alignToMixamo(new)
 		end
-		local _, size = new:GetBoundingBox()
-		local scale = fitScale(size)
-		if scale < 1 then
-			new:ScaleTo(new:GetScale() * scale)
-		end
-		local box, scaled = new:GetBoundingBox()
-		local low = box.Position.Y - scaled.Y / 2
-		local pivot = new:GetPivot()
-		localPivot = CFrame.new(pivot.Position.X, pivot.Position.Y - low, pivot.Position.Z) * pivot.Rotation
-		-- Round the stand, not wherever the rig's pivot is.
-		localPivot = CFrame.new(-box.Position.X, 0, -box.Position.Z) * localPivot
-		height = scaled.Y
+		prepared = new:GetPivot()
+		ownScale = new:GetScale()
 
 		if locked and Ui.Preview.LockedSilhouette then
-			Preview.makeSilhouette(new, Ui.Preview.SilhouetteColor)
+			Preview.makeSilhouette(new, S.SilhouetteColor)
 		end
 		-- Hidden until it fades in.
 		for _, object in new:GetDescendants() do
@@ -258,7 +314,8 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 		end
 
 		copy = new
-		pose(height * S.Rise)
+		localPivot = prepared
+		pose(0)
 		-- Parts that aren't joined to the anchored root would fall: anchor them.
 		new.Parent = Workspace
 		local root = new:FindFirstChild("HumanoidRootPart") or new.PrimaryPart
@@ -273,8 +330,11 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 				end
 			end
 		end
-		placeRims()
-
+		-- Measured on the stand; with an idle that's done over the next frames,
+		-- pose by pose, while it's still hidden.
+		local measuring = ModelBounds.new(new, frame())
+		box = if measuring then measuring.box() else nil
+		samples = 0
 		waiting = true
 		revealBy = os.clock() + Ui.Preview.LoadTimeout
 		shownAt = os.clock()
@@ -288,37 +348,44 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 				loaded.Priority = Enum.AnimationPriority.Idle
 				loaded:Play(0)
 				track = loaded
+				bounds = measuring
 			else
 				warn(`[Shop] couldn't load the idle of {entity.Name}: {loaded}`)
 			end
 		end
 	end
 
-	local function setMood(tab: string, seconds: number)
-		local mood = (Ui.Moods :: any)[tab]
+	local function setMood(tab: Ui.Tab, seconds: number)
+		local mood = Ui.Moods[tab]
 		for _, rim in rims do
-			tween(rim, seconds, if mood then { Color = mood.Rim, Brightness = mood.RimBrightness } else { Brightness = 0 })
+			tween(rim, seconds, { Color = mood.Rim, Brightness = mood.RimBrightness })
 		end
-		if atmosphere and air then
-			tween(
-				atmosphere,
-				seconds,
-				if mood
-					then {
-						Density = mood.AtmosphereDensity,
-						Color = mood.AtmosphereColor,
-						Decay = mood.AtmosphereDecay,
-						Haze = mood.AtmosphereHaze,
-					}
-					else air
-			)
-		else
-			tween(
-				Lighting,
-				seconds,
-				if mood then { FogColor = mood.FogColor, FogStart = mood.FogStart, FogEnd = mood.FogEnd } else fog
-			)
+		local light = if own then table.clone(Ui.Night.Lighting) else {}
+		light.FogColor, light.FogStart, light.FogEnd = mood.FogColor, mood.FogStart, mood.FogEnd
+		Environment.set(light, own, seconds)
+	end
+
+	-- Steps through the idle, a pose per frame, measuring each (as Preview
+	-- does). Whether it's done.
+	local function measured(): boolean
+		local measuring, playing = bounds, track
+		if not (measuring and playing) then
+			return true -- nothing moves it
 		end
+		if playing.Length == 0 then
+			return false
+		end
+		if measuring.sample() then
+			samples += 1
+		end
+		if samples < Ui.Preview.PoseSamples then
+			playing.TimePosition = playing.Length * samples / Ui.Preview.PoseSamples
+			return false
+		end
+		playing.TimePosition = 0
+		box = measuring.box()
+		bounds = nil
+		return true
 	end
 
 	-- Dragging across the middle turns it.
@@ -359,21 +426,20 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 				drag = nil
 			end
 		end),
-		-- Waits for the idle (or LoadTimeout), then fades in rising the last
-		-- bit (cubic out).
+		-- Waits until it's measured (or LoadTimeout), then fades in rising the
+		-- last bit (cubic out).
 		RunService.RenderStepped:Connect(function()
 			if not copy then
 				return
 			end
 			local now = os.clock()
 			if waiting then
-				local playing = track
-				if not playing or playing.Length > 0 or now >= revealBy then
-					waiting = false
-					shownAt = now
-				else
+				if now < revealBy and not measured() then
 					return
 				end
+				waiting = false
+				shownAt = now
+				settle()
 			end
 			local t = if S.FadeTime > 0 then math.clamp((now - shownAt) / S.FadeTime, 0, 1) else 1
 			local eased = 1 - (1 - t) ^ 3
@@ -395,6 +461,11 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 				setMood(tab, seconds)
 			end
 		end,
+		refit = function()
+			if alive and look() and not waiting then
+				settle()
+			end
+		end,
 		destroy = function()
 			if not alive then
 				return
@@ -405,7 +476,7 @@ function Stage.new(area: GuiObject, parts: WorldStage.Parts): Stage
 			end
 			handle:Destroy()
 			clear()
-			setMood("", Ui.Stage.MoodTime) -- the world's own fog again
+			Environment.restore(S.MoodTime)
 			lights:Destroy()
 			giveBack()
 		end,

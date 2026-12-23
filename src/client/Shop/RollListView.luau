@@ -53,7 +53,7 @@ function RollListView.new(panel: Frame, padding: number, top: number, bottom: nu
 
 	local cell = L.PortraitSize + L.PortraitGap
 	local cellHeight = L.PortraitSize + L.NameGap + L.NameTextSize + 4
-	local width = Ui.Panel.Size.X - padding * 2 - Widgets.SCROLLBAR
+	local width = Ui.Panel.Width - padding * 2 - Widgets.SCROLLBAR
 	local columns = math.max(math.floor((width + L.PortraitGap) / cell), 1)
 
 	local function heading(text: string, y: number, color: Color3?): number

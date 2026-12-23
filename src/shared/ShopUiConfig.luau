@@ -55,7 +55,7 @@ local ShopUiConfig = {
 			SliceScale = 0.28,
 			Bleed = 3,
 		},
-		-- 1024x256 brush stroke; behind the name on the right
+		-- 1024x256 brush stroke
 		Brush = {
 			Image = "rbxassetid://116677722290661",
 			SliceCenter = Rect.new(110, 100, 914, 156),
@@ -66,7 +66,7 @@ local ShopUiConfig = {
 
 	-- Whole images (not 9-sliced).
 	Images = {
-		Grime = "rbxassetid://94217717718082", -- the panel's fill and the right side's
+		Grime = "rbxassetid://94217717718082", -- black with see-through parts: over the panel's fill, behind the right side
 		Smoke = "rbxassetid://79267713786011",
 		Ring = "rbxassetid://119023801379966", -- stamp ring: portraits, abilities
 		Splat = "rbxassetid://71525643917226", -- ink splat behind the selected row
@@ -137,8 +137,8 @@ local ShopUiConfig = {
 		VignetteSize = 0.34, -- how far in it reaches, as a share of the screen
 		VignetteLayers = 2, -- drawn this many times; more = darker corners
 		-- In front of a scene in the world only the vignette is drawn, lighter.
-		WorldVignetteOpacity = 0.75,
-		WorldVignetteSize = 0.28,
+		WorldVignetteOpacity = 0.5,
+		WorldVignetteSize = 0.22,
 		WorldVignetteLayers = 1,
 	},
 
@@ -152,42 +152,45 @@ local ShopUiConfig = {
 	-- from the right edge, so wider screens just get more room in the middle.
 	Canvas = {
 		ReferenceSize = Vector2.new(1600, 900),
-		MinScale = 0.5,
+		MinScale = 0.35,
 		MaxScale = 2,
 	},
 
 	-- 1. The framed panel on the left.
 	Panel = {
-		Position = Vector2.new(40, 90), -- its top left corner
-		Size = Vector2.new(440, 730),
-		Padding = 30, -- from its edges to the title, tabs and list
-		Fill = Color3.fromRGB(8, 8, 10), -- under the grime
-		-- The grime texture over the fill, in the tab's colour (PanelTints).
-		GrimeTransparency = 0.15,
+		Left = 28, -- from the screen's left edge
+		Top = 84, -- from its top; lower when Roblox's own buttons reach further down
+		TopbarGap = 10, -- kept free under those buttons
+		Bottom = 62, -- from its bottom, over < BACK
+		Width = 560,
+		Padding = 36, -- from its edges to the title, tabs and list
+		-- The fill is the tab's colour (PanelTints). The grime goes over it as it
+		-- is: that texture is black with see-through parts, so it can't be tinted.
+		GrimeTransparency = 0.25,
 		-- Darker towards the bottom: black over it, this opaque at the top and
 		-- at the bottom.
-		DarkenTop = 0.35,
-		DarkenBottom = 0.85,
-		SmokeTransparency = 0.9, -- Images.Smoke over that; 1 = none
+		DarkenTop = 0.05,
+		DarkenBottom = 0.7,
+		SmokeTransparency = 0.92, -- Images.Smoke over that; 1 = none
 		FrameColor = Color3.fromRGB(226, 220, 208), -- the border, off-white
-		Inset = 10, -- the grime stops this far inside the border's outer edge
+		Inset = 10, -- the fill stops this far inside the border's outer edge
 
-		TitleY = 28, -- from the panel's top
-		TitleTextSize = 46,
-		SubtitleTextSize = 19,
+		TitleY = 30, -- from the panel's top
+		TitleTextSize = 60,
+		SubtitleTextSize = 25,
 		SubtitleGap = 2, -- under the title
-		TabY = 125,
-		TabHeight = 36,
-		TabGap = 10,
-		TabTextSize = 17,
-		ListY = 186, -- where the list starts
-		ListBottom = 22, -- kept free under it
+		TabY = 140,
+		TabHeight = 47,
+		TabGap = 12,
+		TabTextSize = 22,
+		ListY = 206, -- where the list starts
+		ListBottom = 26, -- kept free under it
 	},
-	-- The grime's colour in each tab: deep, but bright enough to show on black.
+	-- The panel's fill in each tab.
 	PanelTints = {
-		Protectors = Color3.fromRGB(42, 72, 112), -- deep steel blue
-		Hunters = Color3.fromRGB(132, 14, 20), -- deep blood red
-		RollList = Color3.fromRGB(70, 66, 64),
+		Protectors = Color3.fromRGB(30, 54, 88), -- deep steel blue
+		Hunters = Color3.fromRGB(104, 10, 15), -- deep blood red
+		RollList = Color3.fromRGB(58, 55, 54),
 	} :: { [string]: Color3 },
 	-- The active tab's fill.
 	TabFills = {
@@ -200,8 +203,8 @@ local ShopUiConfig = {
 
 	-- 2. The rows in the list.
 	Rows = {
-		Height = 92,
-		Gap = 14,
+		Height = 118,
+		Gap = 16,
 		Border = "Double", -- a key of Textures
 		Fill = Color3.fromRGB(14, 13, 16),
 		FillTransparency = 0.08,
@@ -210,12 +213,12 @@ local ShopUiConfig = {
 		SplatColor = Color3.fromRGB(226, 220, 208),
 		SplatTransparency = 0.86, -- faint
 		SplatSize = 1, -- x the row
-		PortraitSize = 70,
-		PortraitX = 12,
-		TextGap = 14, -- from the portrait to the text
-		NameTextSize = 26,
-		QuoteTextSize = 15,
-		PriceTextSize = 18,
+		PortraitSize = 91,
+		PortraitX = 16,
+		TextGap = 20, -- from the portrait to the text
+		NameTextSize = 34,
+		QuoteTextSize = 20,
+		PriceTextSize = 23,
 		-- Entities the player doesn't own.
 		LockedText = Color3.fromRGB(122, 117, 112),
 		LockedQuote = Color3.fromRGB(88, 84, 80),
@@ -243,57 +246,86 @@ local ShopUiConfig = {
 
 	-- 3. The model in the middle.
 	Stage = {
-		-- In the world's LoadoutScene (LoadoutSceneConfig). Parts with these names
-		-- in it are used for the shop instead of SceneCamera / SceneStand.
-		CameraPart = "ShopCamera",
-		StandPart = "ShopStand",
-		-- Turns the camera so the stand is at this share of the screen's width
-		-- (0.5 = the middle). Negative = keep the camera part's own direction.
-		StandScreenX = 0.5,
-		-- Big rigs are shrunk until they fit: the top kept this far below the
-		-- top of the screen, the sides inside the middle (shares of the screen).
-		TopMargin = 0.12,
-		WidthShare = 0.36,
+		-- The Workspace models it can stand in, best first (SHOP_SCENE.md). Each
+		-- needs LoadoutSceneConfig's SceneCamera and SceneStand parts. With none
+		-- of them there's a viewport instead (StageViewport).
+		Scenes = { "ShopScene", "LoadoutScene" },
+
+		-- Framing. The model is measured in its idle pose and scaled up or down
+		-- until it's HeightShare of the screen's height, or less if it would
+		-- leave the gap between the left panel and the right side.
+		HeightShare = 0.68,
+		FeetScreenY = 0.88, -- where its feet are, as a share of the screen's height
+		LeftGap = 10, -- canvas pixels kept free beside the left panel...
+		RightGap = 48, -- ...and beside the right side's text
+		-- Turns and tilts the camera so the stand is in the middle of that gap,
+		-- at FeetScreenY. false = the camera part's own direction, as it is.
+		AimCamera = true,
+
 		DragSpeed = 0.5, -- degrees per pixel
 		FadeTime = 0.45, -- fades in and rises on every selection
 		Rise = 0.06, -- x the model's height
+		SilhouetteColor = Color3.fromRGB(26, 26, 30), -- not owned; not quite black, so the rim shows
 		-- Lights behind the model, on both sides, in the tab's colour: the rim.
 		RimDistance = 0.55, -- behind it, x its height
 		RimSide = 0.6, -- to each side, x its height
 		RimHeight = 0.75, -- up, x its height
 		RimRange = 1.6, -- x its height
-		-- Fog: Lighting's own fog, or the Atmosphere when Lighting has one.
-		MoodTime = 0.6, -- seconds to move to another tab's light and fog
+		-- In ShopScene only: a soft cold light from the camera's side, so the
+		-- front of the model reads at night.
+		KeyColor = Color3.fromRGB(176, 206, 222),
+		KeyBrightness = 2.5, -- 0 = none
+		KeyDistance = 0.75, -- in front of it, x its height
+		KeySide = 0.5, -- to the left, x its height
+		KeyHeight = 1, -- up, x its height
+		KeyRange = 2, -- x its height
+		MoodTime = 0.6, -- seconds the light and fog take to change, and to go back
 	},
-	-- Per tab. FogEnd/FogStart in studs; Atmosphere* only used with an Atmosphere.
+	-- Per tab: the rim light and Lighting's fog (studs from the camera). The
+	-- fog, like everything in Night, is only changed on this player's screen
+	-- while the shop is open. A map's Atmosphere is taken out meanwhile.
 	Moods = {
 		Hunters = {
-			Rim = Color3.fromRGB(220, 28, 24), -- red rim light
-			RimBrightness = 6,
-			FogColor = Color3.fromRGB(8, 3, 3), -- dark fog
-			FogStart = 0,
-			FogEnd = 90,
-			AtmosphereDensity = 0.5,
-			AtmosphereColor = Color3.fromRGB(30, 8, 8),
-			AtmosphereDecay = Color3.fromRGB(12, 2, 2),
-			AtmosphereHaze = 1,
+			Rim = Color3.fromRGB(220, 28, 24), -- red
+			RimBrightness = 7,
+			FogColor = Color3.fromRGB(16, 15, 18), -- dark
+			FogStart = 12,
+			FogEnd = 105,
 			-- Without a scene: the one light of the viewport, from behind.
 			ViewportLight = Color3.fromRGB(230, 60, 50),
 			ViewportAmbient = Color3.fromRGB(46, 30, 32),
 		},
 		Protectors = {
-			Rim = Color3.fromRGB(110, 160, 230), -- cold blue rim light
-			RimBrightness = 5,
-			FogColor = Color3.fromRGB(70, 82, 98), -- mist
-			FogStart = 0,
-			FogEnd = 140,
-			AtmosphereDensity = 0.42,
-			AtmosphereColor = Color3.fromRGB(120, 136, 156),
-			AtmosphereDecay = Color3.fromRGB(70, 84, 104),
-			AtmosphereHaze = 2,
+			Rim = Color3.fromRGB(110, 160, 230), -- cold blue
+			RimBrightness = 6,
+			FogColor = Color3.fromRGB(16, 36, 42), -- teal mist
+			FogStart = 12,
+			FogEnd = 120,
 			ViewportLight = Color3.fromRGB(150, 190, 240),
 			ViewportAmbient = Color3.fromRGB(34, 40, 52),
 		},
+		RollList = {
+			Rim = Color3.fromRGB(200, 205, 210),
+			RimBrightness = 0, -- nobody's on the stand
+			FogColor = Color3.fromRGB(14, 28, 32),
+			FogStart = 12,
+			FogEnd = 110,
+			ViewportLight = Color3.fromRGB(200, 205, 210),
+			ViewportAmbient = Color3.fromRGB(40, 40, 44),
+		},
+	},
+	-- The night in ShopScene (not in LoadoutScene): Lighting's properties, and a
+	-- starry Sky in place of the map's.
+	Night = {
+		Lighting = {
+			ClockTime = 0,
+			Brightness = 0.8, -- the moon
+			Ambient = Color3.fromRGB(30, 50, 55),
+			OutdoorAmbient = Color3.fromRGB(38, 62, 68),
+			ExposureCompensation = 0,
+		} :: { [string]: any },
+		StarCount = 5000,
+		MoonSize = 0, -- MoonAngularSize; 0 = no moon
 	},
 	-- Without a scene the model is in a viewport, over the backdrop. These
 	-- replace some of Preview for it.
@@ -301,85 +333,144 @@ local ShopUiConfig = {
 		ShowPlatform = false,
 		SpinSpeed = 0, -- stands still unless dragged
 		LightDirection = Vector3.new(0.55, -0.35, 1), -- seen from the camera: from behind, right
-		ModelHeightFraction = 0.78,
+		CameraMargin = 0.02,
+		ModelHeightFraction = 0.78, -- of the view: 0.68 of the screen
 		ViewTop = 0.1, -- shares of the screen's height
 		ViewBottom = 0.97,
-		WidthShare = 0.4, -- of the screen's width, in the middle
 	},
 
 	-- 4. The right side.
 	Info = {
-		Right = 60, -- from the screen's right edge
+		Right = 76, -- from the screen's right edge
 		Width = 430,
-		NameY = 92, -- the top of the name
-		NameTextSize = 56,
-		NameBrushTransparency = 0.55, -- the brush stroke behind it, in the role colour; 1 = none
-		QuoteTextSize = 20,
-		QuoteGap = 4,
-		StatsGap = 26, -- from the quote to the first stat
-		StatTextSize = 19,
-		StatGap = 14, -- between stats
+		NameY = 84, -- the top of the name
+		NameTextSize = 76,
+		QuoteTextSize = 27,
+		QuoteGap = 2,
+		StatsGap = 22, -- from the quote to the first stat
+		StatTextSize = 26,
+		StatGap = 16, -- between stats
 		AbilitiesGap = 22, -- from the last stat to ABILITIES
-		HeadingTextSize = 24,
-		AbilitySize = 70, -- the stamp ring
-		AbilityGap = 16,
-		AbilityTextGap = 16, -- from the ring to the text
-		AbilityNameTextSize = 22,
-		AbilityShortTextSize = 16,
-		AbilityLetterTextSize = 30,
+		HeadingTextSize = 32,
+		AbilitySize = 94, -- the stamp ring; smaller if they wouldn't all fit
+		AbilityGap = 18,
+		AbilityTextGap = 20, -- from the ring to the text
+		AbilityNameTextSize = 30,
+		AbilityShortTextSize = 22,
+		AbilityLetterTextSize = 40,
 		AbilityRingColor = Color3.fromRGB(226, 220, 208),
 		AbilityHoverColor = Color3.fromRGB(255, 253, 246),
-		-- The faint grime behind the right side, fading out towards the middle.
-		GrimeWidth = 720, -- from the right edge
-		GrimeTransparency = 0.55,
-		GrimeFade = 0.55, -- share of its width, from its inner edge, that fades in
-		GrimeDarken = 0.45, -- how far the role colour goes towards black
+		-- Behind it, like the sides of the survivor loadout menu: the grime
+		-- texture as it is, mirrored so it's thickest at the screen's edge, over
+		-- plain black. Both fade out towards the model.
+		GrimeColor = Color3.fromRGB(255, 255, 255), -- white = untinted
+		GrimeTransparency = 0.05,
+		GrimeWidth = 680, -- from the right edge
+		GrimeFade = 0.25, -- share of its width that fades out, on its inner side
+		GrimeHeight = 1.12, -- share of the screen's height, past the edges
+		ShadeColor = Color3.fromRGB(0, 0, 0),
+		ShadeTransparency = 0.28, -- 1 = none
+		ShadeWidth = 580,
+		ShadeFade = 0.12, -- solid behind all of the text, gone soon after
 	},
-	-- The sketchy stat bars: a few thin, slightly uneven off-white lines.
+	-- One solid bar per stat.
 	StatBars = {
-		Height = 10, -- the band the lines are in
-		Lines = 3,
-		Thickness = { 1, 2 }, -- pixels, picked per line
-		Wobble = 1, -- pixels a piece of a line can be off its height
-		Pieces = 4, -- each line is drawn in this many pieces
-		Shorten = 0.06, -- a line can stop this share early
+		Height = 12,
 		Color = Color3.fromRGB(226, 220, 208),
-		Transparency = { 0.05, 0.45 }, -- per line, picked between
-		TrackColor = Color3.fromRGB(70, 68, 66), -- the empty part, one dim line
-		TrackTransparency = 0.3,
+		TrackColor = Color3.fromRGB(44, 42, 43),
 		Full = { Health = 400, WalkSpeed = 20, SprintSpeed = 30, Stamina = 150 }, -- a full bar
 	},
 
 	-- 5. The status line at the bottom right.
 	Status = {
-		Bottom = 48, -- from the screen's bottom to the bottom of the hint under it
-		TextSize = 34,
-		HintTextSize = 17,
-		HintGap = 2,
+		Bottom = 44, -- from the screen's bottom to the bottom of the hint under it
+		TextSize = 46,
+		HintTextSize = 23,
+		HintGap = 3,
+		RollTextSize = 27, -- the counts in the ROLL LIST tab
 		Owned = Color3.fromRGB(226, 220, 208),
 		Price = Color3.fromRGB(226, 220, 208),
 		CantAfford = Color3.fromRGB(150, 60, 60),
-		Hint = Color3.fromRGB(140, 135, 128),
+		Hint = Color3.fromRGB(150, 145, 138),
 		Hover = Color3.fromRGB(255, 253, 246),
 	},
 
 	-- 6. The money and < BACK.
-	Money = { Top = 26, Right = 60, TextSize = 38, Width = 320 },
-	Back = { Left = 40, Bottom = 14, TextSize = 26, Width = 160, Height = 40 },
-	Message = { TextSize = 22, Y = 60 }, -- why something failed, at the top in the middle
+	Money = { Top = 22, Right = 76, TextSize = 44, Width = 360 },
+	Back = { Left = 34, Bottom = 8, TextSize = 32, Width = 200, Height = 42 },
+	Message = { TextSize = 26, Y = 60 }, -- why something failed, at the top in the middle
 
 	-- 7. The ROLL LIST tab, inside the same panel.
 	RollList = {
-		HeadingTextSize = 20,
-		HeadingGap = 8, -- under a heading
-		PortraitSize = 76,
-		PortraitGap = 18,
-		NameTextSize = 14,
-		NameGap = 6,
-		SectionGap = 22,
+		HeadingTextSize = 26,
+		HeadingGap = 10, -- under a heading
+		PortraitSize = 96,
+		PortraitGap = 24,
+		NameTextSize = 18,
+		NameGap = 8,
+		SectionGap = 24,
 		EmptyRing = Color3.fromRGB(70, 67, 64), -- the free places
 		Dim = Color3.fromRGB(105, 102, 98), -- owned but not in the list
-		NoteTextSize = 15,
+		NoteTextSize = 20,
+	},
+
+	-- /scene shop: a placeholder ShopScene to try it out, a clearing in a night
+	-- forest (server/ForestScene). Positions are studs from Origin, high above
+	-- the map and away from /scene's room. The camera looks towards -Z.
+	Scene = {
+		Origin = Vector3.new(500, 800, 0),
+		Seed = 7, -- another number = other bumps, tilts and far trees
+		Camera = { Position = Vector3.new(0, 5.2, 19), LookAt = Vector3.new(0, 5.2, 0) },
+		CameraFieldOfView = 40,
+		Stand = { Position = Vector3.new(0, 0.08, 0), Facing = Vector3.new(2, 0, 10) },
+
+		Grass = { Material = Enum.Material.Grass, Color = Color3.fromRGB(34, 72, 56) },
+		Dirt = { Material = Enum.Material.Ground, Color = Color3.fromRGB(58, 50, 44) },
+		Bark = { Material = Enum.Material.Wood, Color = Color3.fromRGB(52, 44, 40) },
+		Leaves = { Material = Enum.Material.Grass, Color = Color3.fromRGB(20, 56, 48) },
+		Rock = { Material = Enum.Material.Slate, Color = Color3.fromRGB(66, 76, 80) },
+
+		GroundSize = 260,
+		-- Flat dirt, a little above the grass; the stand is on the first one.
+		DirtPatches = {
+			{ Position = Vector3.new(0, 0, 0), Size = Vector2.new(9, 8), Turn = 12 },
+			{ Position = Vector3.new(2.5, 0, -4), Size = Vector2.new(7, 8), Turn = 50 },
+			{ Position = Vector3.new(-3, 0, 5), Size = Vector2.new(7, 6), Turn = 35 },
+			{ Position = Vector3.new(5, 0, -12), Size = Vector2.new(6, 9), Turn = -24 },
+		},
+		-- Low tilted slabs around the clearing.
+		Bumps = { Count = 30, From = 13, To = 85, Height = 1.6, Tilt = 6 },
+		-- The big trees: Position, Height to the top, Girth of the trunk (studs).
+		Trees = {
+			{ Position = Vector3.new(-8.5, 0, -19), Height = 25, Girth = 3.8 },
+			{ Position = Vector3.new(9.5, 0, -23), Height = 27, Girth = 4 },
+			{ Position = Vector3.new(-15, 0, -7), Height = 24, Girth = 3.4 },
+			{ Position = Vector3.new(16, 0, -9), Height = 25, Girth = 3.8 },
+			{ Position = Vector3.new(-25, 0, -22), Height = 28, Girth = 4.6 },
+			{ Position = Vector3.new(27, 0, -25), Height = 28, Girth = 4.4 },
+			{ Position = Vector3.new(-23, 0, 4), Height = 25, Girth = 4 },
+			{ Position = Vector3.new(24, 0, 3), Height = 25, Girth = 3.8 },
+		},
+		-- Simpler ones further back, half in the fog.
+		FarTrees = { Count = 32, From = 45, To = 100, MinHeight = 14, MaxHeight = 24 },
+		Rocks = {
+			{ Position = Vector3.new(-4.6, 0, -7), Size = Vector3.new(2.6, 1.8, 2.2) },
+			{ Position = Vector3.new(-6.4, 0, -5.6), Size = Vector3.new(1.5, 1, 1.4) },
+			{ Position = Vector3.new(5.4, 0, -6), Size = Vector3.new(3, 2.2, 2.4) },
+			{ Position = Vector3.new(4.2, 0, -14), Size = Vector3.new(2, 1.4, 1.8) },
+			{ Position = Vector3.new(-11, 0, 1), Size = Vector3.new(3.4, 2.4, 3) },
+			{ Position = Vector3.new(11, 0, 0), Size = Vector3.new(2.6, 1.6, 2.8) },
+		},
+		-- Small lanterns on posts.
+		Lanterns = { Vector3.new(-5, 0, -14), Vector3.new(6, 0, -18) },
+		Lantern = {
+			PostHeight = 2.4,
+			Pane = Color3.fromRGB(150, 190, 205),
+			PaneMaterial = Enum.Material.Neon,
+			LightColor = Color3.fromRGB(130, 190, 220),
+			Brightness = 1.6,
+			Range = 15,
+		},
 	},
 
 	-- The armory's and the fallback preview's viewport.

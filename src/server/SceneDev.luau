@@ -4,49 +4,27 @@
 -- viewport. /scene again removes it. A real LoadoutScene (one without the
 -- Placeholder attribute) is never removed or replaced. Settings in
 -- LoadoutSceneConfig.Placeholder; setting up a real one: LOADOUT_SCENE.md.
+-- /scene shop does the same with the shop's ShopScene, a night forest
+-- (ForestScene, ShopUiConfig.Scene; SHOP_SCENE.md).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.LoadoutSceneConfig)
+local ShopUi = require(ReplicatedStorage.Shared.ShopUiConfig)
 local Commands = require(script.Parent.Commands)
+local ForestScene = require(script.Parent.ForestScene)
+local SceneParts = require(script.Parent.SceneParts)
 
 local P = Config.Placeholder
 
 local SceneDev = {}
 
-local PLACEHOLDER = "Placeholder" -- attribute on the model this builds
+local PLACEHOLDER = "Placeholder" -- attribute on the models this builds
 
-local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
-	local new = Instance.new("Part")
-	new.Name = name
-	new.Anchored = true
-	new.Size = size
-	new.CFrame = cframe
-	new.Color = color
-	new.Material = material
-	new.TopSurface = Enum.SurfaceType.Smooth
-	new.BottomSurface = Enum.SurfaceType.Smooth
-	new.Parent = parent
-	return new
-end
+local part, marker = SceneParts.part, SceneParts.marker
 
--- Invisible, not solid, not hit by rays or touches.
-local function marker(parent: Instance, name: string, size: Vector3, cframe: CFrame): Part
-	local new = part(parent, name, size, cframe, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
-	new.Transparency = 1
-	new.CanCollide = false
-	new.CanQuery = false
-	new.CanTouch = false
-	new.CastShadow = false
-	return new
-end
-
-local function build(): Model
-	local model = Instance.new("Model")
-	model.Name = Config.ModelName
-	model:SetAttribute(PLACEHOLDER, true)
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- every client has all of it
+local function buildRoom(model: Model)
 	local origin = P.Origin
 	local floorTop = origin.Y
 
@@ -91,32 +69,38 @@ local function build(): Model
 
 	-- The stand: its bottom on the floor, its front face the way the character faces.
 	local stand = P.Stand
-	local standAt = origin + stand.Position + Vector3.new(0, 0.1, 0)
-	marker(model, Config.StandPart, Vector3.new(2, 0.2, 2), CFrame.lookAt(standAt, standAt + stand.Facing * Vector3.new(1, 0, 1)))
+	SceneParts.stand(model, origin + stand.Position, stand.Facing)
 	local camera = P.Camera
-	local cameraPart = marker(
-		model,
-		Config.CameraPart,
-		Vector3.new(1, 1, 1),
-		CFrame.lookAt(origin + camera.Position, origin + camera.LookAt)
-	)
-	cameraPart:SetAttribute("FieldOfView", P.CameraFieldOfView)
-
-	model.Parent = Workspace
-	return model
+	SceneParts.camera(model, origin + camera.Position, origin + camera.LookAt, P.CameraFieldOfView)
 end
 
+-- What /scene can build: Workspace models, by the word after the command.
+local SCENES: { [string]: { name: string, build: (Model) -> (), menu: string } } = {
+	[""] = { name = Config.ModelName, build = buildRoom, menu = "loadout menu" },
+	shop = { name = ShopUi.Stage.Scenes[1], build = ForestScene.build, menu = "shop" },
+}
+
 function SceneDev.init()
-	Commands.register(Config.Command, function(player)
-		local existing = Workspace:FindFirstChild(Config.ModelName)
+	Commands.register(Config.Command, function(player, args)
+		local scene = SCENES[args[1] or ""]
+		if not scene then
+			warn(`[Scene] {Config.Command} (the loadout menu's) | {Config.Command} shop`)
+			return
+		end
+		local existing = Workspace:FindFirstChild(scene.name)
 		if existing and existing:GetAttribute(PLACEHOLDER) then
 			existing:Destroy()
-			print(`[Scene] {player.Name} removed the placeholder {Config.ModelName}`)
+			print(`[Scene] {player.Name} removed the placeholder {scene.name}`)
 		elseif existing then
-			warn(`[Scene] Workspace already has a real {Config.ModelName}; /scene leaves it alone`)
+			warn(`[Scene] Workspace already has a real {scene.name}; {Config.Command} leaves it alone`)
 		else
-			build()
-			print(`[Scene] {player.Name} built a placeholder {Config.ModelName}; open the loadout menu to see it`)
+			local model = Instance.new("Model")
+			model.Name = scene.name
+			model:SetAttribute(PLACEHOLDER, true)
+			model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- every client has all of it
+			scene.build(model)
+			model.Parent = Workspace
+			print(`[Scene] {player.Name} built a placeholder {scene.name}; open the {scene.menu} to see it`)
 		end
 	end)
 end
