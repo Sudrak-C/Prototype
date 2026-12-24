@@ -5,6 +5,8 @@
 -- scene, with no boxed panels. It shares the shop's button motion and sounds
 -- (ShopUiConfig).
 
+local SurvivorMovementConfig = require(script.Parent.SurvivorMovementConfig)
+
 local ArmoryUiConfig = {
 	-- Every texture it uses.
 	Textures = {
@@ -248,6 +250,9 @@ local ArmoryUiConfig = {
 		ItemNameTextSize = 15,
 		ItemNameHeight = 0.2, -- share of the slot at its bottom for the name
 		ItemNamePadding = 6,
+		KeyTagSize = 21, -- its key in a round (SurvivorUiConfig.Keys), over the corner
+		KeyTagTextSize = 15,
+		KeyTagOffset = 7, -- it sticks out this far
 		ItemsSectionGap = 12, -- under the line above ITEMS
 		ItemsHeadingGap = 6, -- between the ITEMS heading and its slots
 		-- < RETURN: on its own line under ITEMS, at the left column's left edge.
@@ -290,7 +295,7 @@ local ArmoryUiConfig = {
 		ModelFadeTime = 0.8,
 		ModelRise = 16,
 	},
-	AvatarIdle = "rbxassetid://507766666", -- R15 idle; "" = stands still
+	AvatarIdle = SurvivorMovementConfig.Animations.Idle, -- for R6; "" = stands still
 	AvatarYaw = 145, -- degrees; 0 faces the camera, 180 shows its back
 
 	-- Times in seconds, distances in pixels on a screen of Layout.ReferenceSize.

@@ -13,7 +13,6 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -23,6 +22,7 @@ local Registry = require(Shared:WaitForChild("CharacterRegistry"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
 local CameraShake = require(script.Parent.CameraShake)
+local LocalState = require(script.Parent.LocalState)
 
 type Body = {
 	humanoid: Humanoid,
@@ -52,6 +52,7 @@ local room = 1 -- the share of it that fits before a wall
 local shift = Vector3.zero -- in the world, as last given to the camera
 local focusFromRoot: Vector3? = nil -- what the camera orbits without it
 local attackUntil = 0
+local bodyFree = false -- something else turns the body (client/SurvivorMovement)
 -- Turning to a target, in free mode.
 local aimTurn: {
 	target: BasePart,
@@ -114,15 +115,12 @@ local function uiOpen(): boolean
 	if next(openMenus) or GuiService.MenuIsOpen or GuiService.SelectedObject then
 		return true
 	end
-	if UserInputService:GetFocusedTextBox() then
-		return true
-	end
-	local chat = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
-	return chat ~= nil and chat.IsFocused
+	return LocalState.isTyping()
 end
 
 local function canTurn(b: Body): boolean
-	return b.humanoid.Health > 0
+	return not bodyFree
+		and b.humanoid.Health > 0
 		and not b.humanoid.Sit
 		and not b.humanoid.PlatformStand
 		and not b.root.Anchored -- being carried
@@ -142,6 +140,15 @@ end
 -- Call when a menu opens or closes. The lock comes back once all are closed.
 function CameraLock.setMenuOpen(name: string, isOpen: boolean)
 	openMenus[name] = if isOpen then true else nil
+end
+
+-- Lets go of the body while a move turns it (a slide, vault or wall run). Afterwards
+-- it's turned from where it faces then, smoothly.
+function CameraLock.setBodyFree(free: boolean)
+	bodyFree = free
+	if free and body then
+		body.align.Enabled = false
+	end
 end
 
 -- Free mode: turns the body to the camera at once, and keeps it there for
@@ -417,6 +424,7 @@ end
 
 local function onCharacter(char: Model)
 	body = nil
+	bodyFree = false
 	attackUntil = 0
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0

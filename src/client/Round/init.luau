@@ -12,10 +12,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RoundConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CameraConfig = require(Shared:WaitForChild("CameraConfig"))
+local Config = require(Shared:WaitForChild("RoundConfig"))
+local MoveRules = require(Shared:WaitForChild("MoveRules"))
 local Hud = require(script.Parent.Hud)
 local LocalState = require(script.Parent.LocalState)
 local MenuChrome = require(script.Parent.MenuChrome)
+local PlayerCamera = require(script.Parent.PlayerCamera)
 local RollScreen = require(script.Parent.RollScreen)
 local SurvivorMovement = require(script.Parent.SurvivorMovement)
 local Count = require(script.Count)
@@ -49,15 +53,17 @@ local HANDLERS: { [string]: (...any) -> () } = {
 	Results = Results.show,
 }
 
--- Starts and stops the Survivor's own movement with their body.
+-- Starts and stops the Survivor's own movement and zoom limits with their body,
+-- also outside a round (/char survivor).
 local function updateMovement(dt: number)
 	local char, humanoid, root = LocalState.character()
-	local wanted = if State.role() == "Survivor" and State.isPlaying() then char else nil
+	local wanted = if MoveRules.isSurvivorBody(char) then char else nil
 	if wanted ~= moving then
 		if moving then
 			SurvivorMovement.stop()
 		end
 		moving = wanted
+		PlayerCamera.limitZoom(if wanted then CameraConfig.SurvivorZoom else nil)
 		if wanted and humanoid and root then
 			SurvivorMovement.start(wanted, humanoid, root)
 		end
@@ -90,6 +96,7 @@ function Round.init()
 	Markers.init(canvas)
 	LeverView.init(canvas)
 	LeverInput.init()
+	SurvivorMovement.init()
 	HeliView.init()
 	Results.init()
 

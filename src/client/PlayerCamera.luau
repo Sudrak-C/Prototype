@@ -17,6 +17,8 @@ local player = Players.LocalPlayer
 local taken = false -- something else is moving the camera
 local fieldOfView = 70 -- these three as the game started with them
 local minZoom, maxZoom = 0.5, 128
+local zoomLimits: { Min: number, Max: number }? = nil -- instead of those two
+local zoomChanges = 0
 
 local function follow()
 	local camera = workspace.CurrentCamera
@@ -35,16 +37,32 @@ local function follow()
 	end
 end
 
--- The zoom can't be set, only its limits: they meet at the normal distance until
+-- The zoom can't be set, only its limits: they meet at the wanted distance until
 -- Roblox's camera script has seen it.
 local function resetZoom()
-	local distance = math.clamp(Config.DefaultZoom, minZoom, maxZoom)
+	zoomChanges += 1
+	local change = zoomChanges
+	local closest = if zoomLimits then zoomLimits.Min else minZoom
+	local furthest = if zoomLimits then zoomLimits.Max else maxZoom
+	local distance = math.clamp(Config.DefaultZoom, closest, furthest)
+	player.CameraMinZoomDistance = minZoom
 	player.CameraMaxZoomDistance = distance
 	player.CameraMinZoomDistance = distance
 	RunService.Heartbeat:Wait()
 	RunService.Heartbeat:Wait()
-	player.CameraMinZoomDistance = minZoom
-	player.CameraMaxZoomDistance = maxZoom
+	if change == zoomChanges then
+		player.CameraMaxZoomDistance = furthest
+		player.CameraMinZoomDistance = closest
+	end
+end
+
+-- How close and how far this player can zoom; nil = as the game started. Goes back
+-- to the normal distance first.
+function PlayerCamera.limitZoom(limits: { Min: number, Max: number }?)
+	if limits ~= zoomLimits then
+		zoomLimits = limits
+		task.spawn(resetZoom)
+	end
 end
 
 -- Call before moving the camera from a script, and restore() when done.

@@ -4,16 +4,23 @@
 -- speed through Movement, so it stacks with buffs like Frenzy.
 -- HUD reads player attributes Stamina, MaxStamina, Exhausted. The player attribute
 -- BonusStamina (the Survivor's perks, server/Round/SurvivorKit) adds to the maximum.
--- There's no sprinting while an item is used (character attribute UsingItem).
+-- There's no sprinting while an item is used (character attribute UsingItem) or while
+-- the Survivor crouches (Crouching). Their moves (server/Round/SurvivorMoves) are paid
+-- with spend(), and sprinting costs nothing during one.
+-- /staminainf (developers) turns your own endless stamina on or off, for every
+-- character you play until you leave.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local MatchConfig = require(ReplicatedStorage.Shared.MatchConfig)
+local MoveRules = require(ReplicatedStorage.Shared.MoveRules)
+local SurvivorMovementConfig = require(ReplicatedStorage.Shared.SurvivorMovementConfig)
 local Movement = require(script.Parent.Combat.Movement)
 local Status = require(script.Parent.Combat.Status)
 local CharacterService = require(script.Parent.CharacterService)
+local Commands = require(script.Parent.Commands)
 
 type Settings = typeof(MatchConfig.Sprint)
 
@@ -29,9 +36,13 @@ type State = {
 
 local Sprint = {}
 
+-- Set by Round/SurvivorMoves: the player just pressed the sprint key.
+Sprint.onPress = nil :: ((player: Player) -> ())?
+
 local SEND_STEP = 2 -- only replicate stamina changes of at least this much
 
 local states: { [Player]: State } = {}
+local infinite: { [Player]: boolean } = {}
 
 -- Defaults merged with the character's own `Sprint` overrides.
 local function settingsFor(player: Player): Settings
@@ -45,6 +56,7 @@ local function settingsFor(player: Player): Settings
 	end
 	if def.Role == "Survivor" then
 		merged.MaxStamina += (player:GetAttribute("BonusStamina") :: number?) or 0
+		merged.SpeedMultiplier = SurvivorMovementConfig.Sprint.Speed / SurvivorMovementConfig.Walk.Speed
 	end
 	return merged
 end
@@ -96,6 +108,25 @@ function Sprint.give(player: Player, amount: number)
 	player:SetAttribute("Stamina", s.stamina)
 end
 
+-- Takes stamina for a move. False, and nothing taken, if there isn't enough.
+function Sprint.spend(player: Player, amount: number): boolean
+	local s = states[player]
+	if not s or s.stamina < amount or (amount > 0 and s.exhausted) then
+		return false
+	end
+	if amount > 0 and not infinite[player] then
+		s.stamina -= amount
+		s.lastDrain = os.clock()
+		if s.stamina <= 0 then
+			s.exhausted = true
+			player:SetAttribute("Exhausted", true)
+		end
+		s.sentStamina = s.stamina
+		player:SetAttribute("Stamina", s.stamina)
+	end
+	return true
+end
+
 local function step(player: Player, s: State, dt: number, now: number)
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -104,12 +135,18 @@ local function step(player: Player, s: State, dt: number, now: number)
 	end
 	local cfg = s.settings
 
+	-- A move that took the last of the stamina can still be finished.
+	local paid = MoveRules.PAID[char:GetAttribute(MoveRules.ATTRIBUTE)] == true
 	local active = s.wants
-		and not s.exhausted
-		and s.stamina > 0
+		and ((not s.exhausted and s.stamina > 0) or (paid and s.sprinting))
 		and not Status.isStunned(char)
 		and char:GetAttribute("UsingItem") ~= true
-	if active and humanoid.MoveDirection.Magnitude > 0.1 then
+		and char:GetAttribute("Crouching") ~= true
+	if infinite[player] then
+		s.lastDrain = -math.huge -- stays full
+	elseif paid then
+		s.lastDrain = now
+	elseif active and humanoid.MoveDirection.Magnitude > 0.1 then
 		s.stamina = math.max(0, s.stamina - cfg.DrainPerSecond * dt)
 		s.lastDrain = now
 		if s.stamina <= 0 then
@@ -139,7 +176,11 @@ function Sprint.init()
 	remote.OnServerEvent:Connect(function(player, want)
 		local s = states[player]
 		if s and typeof(want) == "boolean" then
+			local pressed = want and not s.wants
 			s.wants = want
+			if pressed and Sprint.onPress then
+				Sprint.onPress(player)
+			end
 		end
 	end)
 
@@ -159,6 +200,16 @@ function Sprint.init()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		infinite[player] = nil
+	end)
+
+	Commands.register(MatchConfig.Commands.InfiniteStamina, function(player)
+		local on = not infinite[player]
+		infinite[player] = if on then true else nil
+		if on then
+			Sprint.give(player, math.huge) -- full, and no longer exhausted
+		end
+		print(`[Sprint] infinite stamina {if on then "on" else "off"} for {player.Name}`)
 	end)
 
 	RunService.Heartbeat:Connect(function(dt)

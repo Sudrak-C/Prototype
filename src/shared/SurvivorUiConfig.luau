@@ -46,9 +46,9 @@ local SurvivorUiConfig = {
 		} :: { Key },
 		-- In the order of the ITEMS slots in the loadout menu.
 		Items = {
-			{ Key = Enum.KeyCode.Z, Label = "Z" },
-			{ Key = Enum.KeyCode.X, Label = "X" },
-			{ Key = Enum.KeyCode.C, Label = "C" },
+			{ Key = Enum.KeyCode.Three, Label = "3" },
+			{ Key = Enum.KeyCode.Four, Label = "4" },
+			{ Key = Enum.KeyCode.Five, Label = "5" },
 		} :: { Key },
 	},
 
@@ -59,6 +59,8 @@ local SurvivorUiConfig = {
 		Bottom = 14, -- from the bottom of the screen
 		SelectedScale = 1.15, -- the one in the hand
 		SelectTime = 0.12, -- seconds it takes to grow
+		OutlineColor = Color3.new(1, 1, 1), -- around the selected one
+		OutlineThickness = 3,
 
 		-- When they'd touch the teammate cards, the perk rings or the edge of the
 		-- screen: first the gap shrinks to MinGap, then the slots down to MinSize.
@@ -129,7 +131,8 @@ local SurvivorUiConfig = {
 		FadeSeconds = 0.9,
 	},
 
-	-- Fingers: a tap on a slot selects it, holding it for this long uses it.
+	-- Fingers: a tap on a slot selects it, holding it for this long uses it. An item's
+	-- key let go before this puts away the item in the hand.
 	Touch = { HoldSeconds = 0.2 },
 
 	-- How long the client believes its own key press before going by the server.

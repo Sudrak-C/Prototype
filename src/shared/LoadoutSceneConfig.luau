@@ -19,7 +19,7 @@ local LoadoutSceneConfig = {
 	-- part overrides it for that scene.
 	FieldOfView = 0,
 
-	-- The character: a copy of the player's own, only on their screen.
+	-- The character: a copy of the player as the Survivor, only on their screen.
 	-- "" = the character's own idle (its Animate script), or else
 	-- ArmoryUiConfig.AvatarIdle.
 	IdleAnimation = "",

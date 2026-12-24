@@ -5,6 +5,9 @@
 local CameraConfig = {
 	-- Studs from the body, after the heli's camera gives it back (client/PlayerCamera).
 	DefaultZoom = 12.5,
+	-- How close and how far the Survivor can zoom, so they stay in third person. They
+	-- start at DefaultZoom.
+	SurvivorZoom = { Min = 6, Max = 20 },
 
 	Lock = {
 		Keys = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl }, -- toggle

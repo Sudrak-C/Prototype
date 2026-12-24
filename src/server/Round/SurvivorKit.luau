@@ -1,7 +1,7 @@
 --!strict
 -- What the Survivor's equipped loadout does: armour (health, damage reduction,
--- speed), perks, and the consumables in their slots (Items). It's for one body and
--- ends with it. A round's Survivor gets it; /char survivor gives it at any time.
+-- speed), perks, and the consumables in their slots (Items). Their moves start with
+-- it (SurvivorMoves). It's for one body and ends with it. A round's Survivor gets it; /char survivor gives it at any time.
 -- The values are in ArmoryConfig; ArmoryStats adds up the stats.
 
 local Players = game:GetService("Players")
@@ -14,6 +14,7 @@ local Buffs = require(script.Parent.Parent.Combat.Buffs)
 local Damage = require(script.Parent.Parent.Combat.Damage)
 local Movement = require(script.Parent.Parent.Combat.Movement)
 local Items = require(script.Parent.Items)
+local SurvivorMoves = require(script.Parent.SurvivorMoves)
 
 type Kit = {
 	char: Model?, -- the body it's on; nil until apply()
@@ -86,6 +87,7 @@ function SurvivorKit.apply(player: Player, char: Model)
 	-- Soft Step. Nothing plays footsteps yet: multiply their volume by this.
 	char:SetAttribute("FootstepVolume", kit.perks.Footsteps or 1)
 
+	SurvivorMoves.attach(player, char)
 	Items.give(player, char, kit.consumables, kit.perks)
 	local equipped: { string } = {}
 	for _, item in kit.items do
@@ -158,6 +160,7 @@ end
 
 function SurvivorKit.init()
 	Items.init()
+	SurvivorMoves.init()
 	Items.onPerk = SurvivorKit.perkFired
 
 	-- Second Wind.

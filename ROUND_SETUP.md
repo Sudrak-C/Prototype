@@ -22,8 +22,9 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
 3. `/role survivor`, then `/round start` to skip the countdown. Fake players fill
    the empty places on the roll screen; they don't play.
 4. Prep: you stand at the Survivor spawn. The items are in the slots right of the
-   health bar: **Z**, **X** and **C** take one in the hand or put it away, and
-   holding the left mouse button uses it (see Items below). Levers can't be pulled yet.
+   health bar. Tap **3**, **4** or **5** to take an item in the hand, hold the key to
+   use it (see Items below). The mouse wheel zooms. Levers can't be pulled yet.
+   How the Survivor moves: `SURVIVOR_MOVEMENT.md`.
 5. Match: the levers are along the north wall. Hold **E**: the bar fills
    in about 12 s. When a green zone shows on it, press **Space** while the needle
    is in the green.
@@ -45,8 +46,10 @@ Reconnect Rojo first, then press Play. Commands go in the chat.
 | The Survivor dying | reset your character (Esc, Reset) |
 | The Hunter | `/role hunter`, `/round start`; `/levers` shows you the lever pings |
 | A Savior's respawn wait | `/role savior`, `/round start`, then reset your character. Wait 20 s, then 30 s the next time |
-| Items outside a round | `/char survivor`: your own avatar with your loadout, from any monster, in or out of a round |
-| Healing | `/hurt 60`, then hold the click with a bandage or a medkit in the hand. Armour takes its share off `/hurt` too |
+| Items and parkour outside a round | `/char survivor`: the Survivor's R6 body with your loadout, from any monster, in or out of a round |
+| Endless stamina | `/staminainf`, with any character; again turns it off |
+| Parkour | `/parkour` as the Survivor: a small course in front of you; again removes it |
+| Healing | `/hurt 60`, then hold the key of a bandage or a medkit. Armour takes its share off `/hurt` too |
 | Used items | `/items` refills them, with what's equipped now |
 | Stopping | `/round end`. No new round starts until `/round start` |
 
@@ -71,6 +74,10 @@ looks are in `src/shared/SurvivorUiConfig.luau`.
 - Letting go, a hit, a stun, another item, a lever, the helicopter or dying stops it.
   It starts over the next time, and the item isn't used up.
 - A heal at full health isn't possible: the slot shakes.
+- A quick tap on the key of the item in the hand puts it away. The number keys do
+  nothing at a lever, in the helicopter, while using an item, stunned, grabbed or in a
+  menu.
+- How close and how far the Survivor can zoom is `SurvivorZoom` in `CameraConfig`.
 - On a phone: tap a slot to take the item, hold the slot to use it.
 - **Your own models**: put a Model with the item's name (`Bandage`, `Medkit`,
   `Adrenaline Shot`, `Decoy`) in a Folder `ItemModels` in ReplicatedStorage. Its pivot

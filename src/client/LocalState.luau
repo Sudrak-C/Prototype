@@ -3,6 +3,8 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
 
 local Registry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterRegistry"))
 
@@ -10,7 +12,13 @@ local AnimationPreload = require(script.Parent.AnimationPreload)
 
 local LocalState = {
 	menuOpen = false, -- a full-screen menu (Shop, Armory) is open: no attacks or parry. Set by MenuChrome.
-	heldItem = nil :: number?, -- the slot of the item in the Survivor's hand. Set by Survivor/ItemInput.
+	-- The Survivor's hotbar, set by Survivor/ItemInput: the selected slot (weapons
+	-- first, then items; nil = none), the slot of the item in the hand, and whether
+	-- it's being used.
+	selectedSlot = nil :: number?,
+	heldItem = nil :: number?,
+	usingItem = false,
+	jumpTaken = false, -- Space is for a lever or the heli now. Set by Round/LeverInput.
 }
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.
@@ -44,6 +52,15 @@ function LocalState.character(): (Model?, Humanoid?, BasePart?)
 		return nil, nil, nil
 	end
 	return char, humanoid, root
+end
+
+-- Typing in the chat or any other text box.
+function LocalState.isTyping(): boolean
+	if UserInputService:GetFocusedTextBox() then
+		return true
+	end
+	local chat = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	return chat ~= nil and chat.IsFocused
 end
 
 -- Why you can't attack or parry right now, or nil if you can. The server checks

@@ -19,6 +19,7 @@ local MatchConfig = {
 
 	Commands = {
 		Timer = "/timer", -- /timer start | /timer reset | /timer <seconds left>
+		InfiniteStamina = "/staminainf", -- for yourself; again turns it off
 		FakeCards = "/fakecards",
 		Edges = "/edges", -- /edges [blocky|smooth]; no argument toggles
 	},

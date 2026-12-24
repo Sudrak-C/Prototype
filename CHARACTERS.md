@@ -78,12 +78,12 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 `ROUND_SETUP.md` explains the round itself.
 
 - **Which character someone gets.** The roll picks an entity by its shop name, and the round looks up its character with `Registry.findByName`: "Siren Head" is the character with the `Id` `sirenhead`, or with that `DisplayName`. So a new character is used in rounds as soon as its name matches the one in `ShopConfig`. Entities without a character aren't picked for real players; if none in their list has one, they get `RoundConfig.FallbackEntities`.
-- **The Survivor** is always the player's own avatar (the default character). Their health, damage reduction, speed, stamina, perks and consumables come from the equipped loadout: values in `ArmoryConfig`, code in `server/Round/SurvivorKit.luau` and `Items.luau`.
-- **The Survivor's own movement** goes in `client/SurvivorMovement.luau`.
+- **The Survivor** is always an R6 version of the player's own avatar (the default character, `server/Round/SurvivorBody.luau`). Their health, damage reduction, speed, stamina, perks and consumables come from the equipped loadout: values in `ArmoryConfig`, code in `server/Round/SurvivorKit.luau` and `Items.luau`.
+- **The Survivor's own movement** (crouch, slide, vault, wall run) and the state guns will read are in `SURVIVOR_MOVEMENT.md`.
 - **Sides.** The Survivor and the Saviors can't hurt each other while a round runs (`RoundConfig.FriendlyFire`). Outside rounds nothing changed. `TargetRoles` still applies on top.
 - **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried. Each hit's feedback is described under Hit feedback below.
-- **Items.** With an item in the hand, left click uses it instead of punching (`server/Round/Items.luau`, `client/Survivor`).
-- **`/char survivor`** (developers) gives you your own avatar with your equipped loadout, from any character, in or out of a round. Like every `/char` it changes the body, not your role in the round.
+- **Items.** Holding an item's key uses it. With an item in the hand there's no punching (`server/Round/Items.luau`, `client/Survivor`).
+- **`/char survivor`** (developers) gives you the Survivor's R6 body with your equipped loadout, from any character, in or out of a round. Like every `/char` it changes the body, not your role in the round.
 
 ## Ability fields
 

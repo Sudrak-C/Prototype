@@ -119,7 +119,7 @@ local function onRequest(player: Player, seq: any, look: any)
 		return
 	end
 	if player:GetAttribute("HeldItem") ~= nil then
-		return -- the click uses the item in the hand (server/Round/Items)
+		return -- an item is in the hand (server/Round/Items)
 	end
 
 	-- Pick the combo step. Too slow -> restart; after the finisher -> restart.

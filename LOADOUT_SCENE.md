@@ -71,8 +71,8 @@ right) under `Scene`.
 - **Opening:** the camera switches to Scriptable and flies to `SceneCamera` in
   0.6 s (Sine InOut).
 - **The character:**
-  - A copy of the player's own character appears on `SceneStand`, playing the
-    character's own idle animation.
+  - A copy of the player as the Survivor, an R6 version of their avatar, appears on
+    `SceneStand`, playing the Survivor's idle animation.
   - The copy exists only on that player's screen, so players opening the menu
     at the same time never see each other's copies.
   - The real character is never moved.
@@ -90,7 +90,7 @@ Settings are in `src/shared/LoadoutSceneConfig.luau`:
 | `ModelName`, `CameraPart`, `StandPart` | the names the menu looks for |
 | `CameraTime`, `CameraStyle`, `CameraDirection` | the camera's flight |
 | `FieldOfView` | 0 keeps the player's own |
-| `IdleAnimation` | `""` uses the character's own idle |
+| `IdleAnimation` | `""` uses the Survivor's idle (`SurvivorMovementConfig`) |
 | `DragSpeed` | degrees per pixel of dragging |
 | `Placeholder` | everything `/scene` builds: room and colours, crates, the lamp and the fill light, marker positions |
 

@@ -40,7 +40,7 @@ local function blockedBy(char: Model): string?
 		return blocked
 	end
 	if LocalState.heldItem ~= nil then
-		return "the click uses the item in hand"
+		return "an item is in the hand"
 	end
 	local wait = ((player:GetAttribute("M1ReadyAt") :: number?) or 0) - LocalState.now()
 	if wait > 0 then

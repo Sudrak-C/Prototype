@@ -21,8 +21,8 @@ local Overhead = require(script.Parent.Overhead)
 
 local CharacterService = {}
 
--- Set by the round (server/Round), which knows the loadout: gives the player their
--- own avatar with it on, where they stand.
+-- Set by the round (server/Round), which knows the loadout: gives the player the
+-- Survivor's body with it on, where they stand.
 CharacterService.becomeSurvivor = nil :: ((player: Player) -> ())?
 
 local ABILITY_KEYS = { "Q", "E", "R" }

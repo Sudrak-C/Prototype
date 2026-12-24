@@ -1,12 +1,12 @@
 --!strict
 -- The loadout menu in a real place, when Workspace has a LoadoutScene
 -- (LoadoutSceneConfig, LOADOUT_SCENE.md): the camera flies to the scene's
--- SceneCamera part and back, and a copy of the player's own character stands on
+-- SceneCamera part and back, and a copy of the player as the Survivor (R6) stands on
 -- its SceneStand, idling. Drag across the middle to turn it.
 -- The copy is made on this client only, so nobody else sees it and players
 -- opening the menu at once don't stand on each other; the real character
--- stays where it is and is never moved. Without a character (yet), the
--- server's copy of the avatar is used (Store.avatar).
+-- stays where it is and is never moved. Unless they are the Survivor now, it's
+-- the server's copy of the avatar (Store.avatar).
 -- The camera goes back to where it was, then to Roblox's own type (Custom), so
 -- the camera lock carries on as before.
 
@@ -19,6 +19,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("LoadoutSceneConfig"))
+local MoveRules = require(Shared:WaitForChild("MoveRules"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Store = require(script.Parent.Store)
@@ -269,12 +270,13 @@ function WorldStage.new(area: GuiObject, parts: Parts): WorldStage
 		end
 	end
 
+	-- As the Survivor: in the lobby their body is still the normal avatar.
 	local character = Players.LocalPlayer.Character
-	if character then
+	if character and MoveRules.isSurvivorBody(character) then
 		place(character)
 	else
 		task.spawn(function()
-			local avatar = Store.avatar()
+			local avatar = Store.avatar() or Players.LocalPlayer.Character
 			if alive and avatar then
 				place(avatar)
 			end

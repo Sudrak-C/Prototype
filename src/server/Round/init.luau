@@ -11,7 +11,9 @@
 --   "Results" (data)           the results screen
 -- and from a client: "Continue", to leave the results for the lobby early.
 -- Parts: Roster (who's who, stats), Spawner (bodies), Map (markers), Levers,
--- Exits (the gates), Heli, SurvivorKit and Items (the loadout), MapTest (/maptest).
+-- Exits (the gates), Heli, SurvivorKit and Items (the loadout), SurvivorBody and
+-- SurvivorMoves (the Survivor's R6 body and parkour), MapTest (/maptest),
+-- ParkourTest (/parkour).
 -- Without a Workspace.Map no round starts and the place works as it did before.
 
 local Players = game:GetService("Players")
@@ -21,7 +23,7 @@ local RunService = game:GetService("RunService")
 local CombatConfig = require(ReplicatedStorage.Shared.CombatConfig)
 local Config = require(ReplicatedStorage.Shared.RoundConfig)
 local Registry = require(ReplicatedStorage.Shared.CharacterRegistry)
-local CharacterRig = require(script.Parent.CharacterRig)
+local SurvivorMovementConfig = require(ReplicatedStorage.Shared.SurvivorMovementConfig)
 local CharacterService = require(script.Parent.CharacterService)
 local Commands = require(script.Parent.Commands)
 local Damage = require(script.Parent.Combat.Damage)
@@ -35,6 +37,7 @@ local Heli = require(script.Heli)
 local Levers = require(script.Levers)
 local Map = require(script.Map)
 local MapTest = require(script.MapTest)
+local ParkourTest = require(script.ParkourTest)
 local Pings = require(script.Pings)
 local Roster = require(script.Roster)
 local Spawner = require(script.Spawner)
@@ -135,7 +138,9 @@ local function enter(member: Roster.Member, spot: BasePart)
 		id = if def then def.Id else nil
 	end
 	local round = roundId
-	local char = Spawner.spawn(player, id, spot)
+	local char = if member.role == "Survivor"
+		then Spawner.spawnSurvivor(player, spot)
+		else Spawner.spawn(player, id, spot)
 	if not char or round ~= roundId or not PLAYING[phase] then
 		return
 	end
@@ -485,7 +490,7 @@ local function run()
 	end
 end
 
--- /char survivor: their own avatar with the loadout on, where they stand. Like any
+-- /char survivor: the R6 body with the loadout on, where they stand. Like any
 -- /char it changes the body, not the role they have in a round.
 local becoming: { [Player]: boolean } = {}
 
@@ -497,14 +502,11 @@ local function becomeSurvivor(player: Player)
 	local ok, problem = pcall(function()
 		local char = player.Character
 		local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-		local floor = if char and humanoid and humanoid.Health > 0 then CharacterRig.floorUnder(char) else nil
+		local alive = humanoid ~= nil and humanoid.Health > 0
 		Levers.stop(player)
 		SurvivorKit.prepare(player)
-		local body = Spawner.spawn(player, nil, if floor then nil else Map.lobbySpawn())
+		local body = Spawner.spawnSurvivor(player, if alive then nil else Map.lobbySpawn())
 		if body then
-			if floor then
-				CharacterRig.standOn(body, floor)
-			end
 			SurvivorKit.apply(player, body)
 		end
 	end)
@@ -552,6 +554,9 @@ local function registerCommands()
 			local id = other:GetAttribute("Character") :: string?
 			task.spawn(Spawner.spawn, other, id, Map.lobbySpawn())
 		end
+	end)
+	Commands.register(SurvivorMovementConfig.Course.Command, function(player)
+		print(`[Round] {ParkourTest.toggle(player)}`)
 	end)
 	Commands.register(names.SkillCheck, function(player)
 		Levers.test(player)

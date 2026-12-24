@@ -1,6 +1,6 @@
 --!strict
 -- The Survivor's consumables: up to three slots, one use each. An item is taken in
--- the hand, and used by holding the click for its UseSeconds. The client only says
+-- the hand, and used by holding its key for its UseSeconds. The client only says
 -- what it wants; what's in the hand, the time and the effect are decided here.
 -- Letting go, being hit or stunned, another item, dying, a lever or the heli stop
 -- it, and then the item isn't used up. What each does is its `Use` in ArmoryConfig.

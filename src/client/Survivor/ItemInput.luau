@@ -1,43 +1,60 @@
 --!strict
--- Taking an item in the hand and using it. A key takes it, the same key puts it
--- away; the click uses it for as long as it's held. Fingers: tap a slot to take
--- the item, hold the slot to use it. The server decides (Round/Items). The mouse
--- wheel is left to the camera.
+-- The Survivor's hotbar: weapon slots 1 and 2, item slots 3 to 5, picked with their
+-- keys. Holding an item's key takes it in the hand and uses it at once; a quick tap
+-- only takes it, or puts it away again. Fingers: tap a slot to take the item, hold the
+-- slot to use it. The server decides (Round/Items). Weapon slots are only selected;
+-- there are no guns yet.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SurvivorUiConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("SurvivorUiConfig"))
+local MoveRules = require(Shared:WaitForChild("MoveRules"))
 local LocalState = require(script.Parent.Parent.LocalState)
 local ItemInfo = require(script.Parent.ItemInfo)
 local Slots = require(script.Parent.Slots)
 
 local ItemInput = {}
 
+local WEAPONS = #Config.Keys.Weapons
+
 local player = Players.LocalPlayer
 local remote: RemoteEvent
 
 local guessUntil = 0 -- until then our own choice is shown, not the server's
-local using = false -- the click or the finger is down on an item
+-- What's being held down to use the item: a key or a finger. `answered` once the
+-- server has started it.
+local using: { by: any, answered: boolean }? = nil
+local tap: { key: Enum.KeyCode, slot: number, since: number }? = nil -- on the item in the hand
 local finger: { input: InputObject, slot: number, since: number }? = nil
 
 -- Not while typing or in a menu.
 local function listening(): boolean
-	return LocalState.role() == "Survivor"
-		and not LocalState.menuOpen
-		and UserInputService:GetFocusedTextBox() == nil
-		and LocalState.character() ~= nil
+	return MoveRules.isSurvivorBody((LocalState.character())) and not LocalState.menuOpen and not LocalState.isTyping()
+end
+
+-- Whether another slot can be selected now: not at a lever, in the heli, while using
+-- an item, stunned or grabbed either.
+local function canSwitch(): boolean
+	local char = LocalState.character()
+	return listening() and not using and char ~= nil and not MoveRules.isBlocked(player, char)
+end
+
+local function forgetUse()
+	using = nil
+	LocalState.usingItem = false
 end
 
 local function stop()
 	if using then
-		using = false
+		forgetUse()
 		remote:FireServer("Stop")
 	end
 end
 
-local function start()
+local function start(by: any)
 	local slot = LocalState.heldItem
 	if not slot or using then
 		return
@@ -51,33 +68,66 @@ local function start()
 		Slots.refuse(slot)
 		return
 	end
-	using = true
+	using = { by = by, answered = false }
+	LocalState.usingItem = true -- ends a slide or wall run at once
 	remote:FireServer("Start", slot)
 end
 
-local function hold(slot: number?)
+-- `slot` counts weapons first, then items; nil = nothing.
+local function pick(slot: number?)
 	stop()
-	LocalState.heldItem = slot
-	guessUntil = os.clock() + Config.AnswerTime
-	remote:FireServer("Hold", slot)
+	LocalState.selectedSlot = slot
+	local item = if slot and slot > WEAPONS then slot - WEAPONS else nil
+	if item ~= LocalState.heldItem then
+		LocalState.heldItem = item
+		guessUntil = os.clock() + Config.AnswerTime
+		remote:FireServer("Hold", item)
+	end
 end
 
-local function canHold(slot: number): boolean
-	return player:GetAttribute("Item" .. slot) ~= nil and player:GetAttribute("ItemUsed" .. slot) ~= true
+local function canHold(item: number): boolean
+	return player:GetAttribute("Item" .. item) ~= nil and player:GetAttribute("ItemUsed" .. item) ~= true
 end
 
-local function toggle(slot: number)
-	if LocalState.heldItem == slot then
-		hold(nil)
-	elseif canHold(slot) then
-		hold(slot)
+local function pressItem(item: number, key: Enum.KeyCode)
+	if not canSwitch() or not canHold(item) then
+		return
+	end
+	if LocalState.heldItem == item then
+		tap = { key = key, slot = item, since = os.clock() }
+	else
+		pick(WEAPONS + item)
+	end
+	start(key)
+end
+
+local function toggle(item: number)
+	if LocalState.heldItem == item then
+		pick(nil)
+	elseif canHold(item) then
+		pick(WEAPONS + item)
+	end
+end
+
+-- The server has the last word on what's in the hand.
+local function follow()
+	if os.clock() < guessUntil then
+		return
+	end
+	local held = player:GetAttribute("HeldItem") :: number?
+	LocalState.heldItem = held
+	if held then
+		LocalState.selectedSlot = WEAPONS + held
+	elseif LocalState.selectedSlot and LocalState.selectedSlot > WEAPONS then
+		LocalState.selectedSlot = nil -- used up, or taken away
 	end
 end
 
 -- Every frame.
 function ItemInput.update()
-	if os.clock() >= guessUntil then
-		LocalState.heldItem = player:GetAttribute("HeldItem") :: number?
+	follow()
+	if not MoveRules.isSurvivorBody((LocalState.character())) then
+		LocalState.selectedSlot = nil
 	end
 	if (using or finger) and not listening() then
 		stop()
@@ -86,13 +136,18 @@ function ItemInput.update()
 	local current = finger
 	if current and not using and os.clock() - current.since >= Config.Touch.HoldSeconds then
 		current.since = math.huge -- once per finger
-		if LocalState.heldItem ~= current.slot and canHold(current.slot) then
-			hold(current.slot)
-		end
-		if LocalState.heldItem == current.slot then
-			start()
+		if canSwitch() and canHold(current.slot) then
+			if LocalState.heldItem ~= current.slot then
+				pick(WEAPONS + current.slot)
+			end
+			start(current.input)
 		end
 	end
+end
+
+-- The server wouldn't start it, or it was pointless by the end.
+function ItemInput.refused()
+	forgetUse()
 end
 
 function ItemInput.init(itemRemote: RemoteEvent)
@@ -108,40 +163,58 @@ function ItemInput.init(itemRemote: RemoteEvent)
 			if slot then
 				finger = { input = input, slot = slot, since = os.clock() }
 			end
-		elseif gameProcessed then
-			return
-		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-			start()
-		else
-			for slot, key in Config.Keys.Items do
+		elseif not gameProcessed then
+			for slot, key in Config.Keys.Weapons do
+				if input.KeyCode == key.Key and canSwitch() then
+					pick(slot)
+				end
+			end
+			for item, key in Config.Keys.Items do
 				if input.KeyCode == key.Key then
-					toggle(slot)
+					pressItem(item, key.Key)
 				end
 			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			stop()
-		elseif finger and input == finger.input then
+		local by = using and using.by
+		if by and (by == input or by == input.KeyCode) then
+			stop() -- only letting go of what started it
+		end
+		if finger and input == finger.input then
 			local tapped = finger.since ~= math.huge
 			local slot = finger.slot
 			finger = nil
-			if tapped then
+			if tapped and canSwitch() then
 				toggle(slot)
-			else
-				stop()
+			end
+		elseif tap and input.KeyCode == tap.key then
+			local quick = os.clock() - tap.since < Config.Touch.HoldSeconds
+			local slot = tap.slot
+			tap = nil
+			if quick and listening() and LocalState.heldItem == slot then
+				pick(nil)
 			end
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(function()
-		finger = nil
+		finger, tap = nil, nil
 		stop()
 	end)
 
 	player:GetAttributeChangedSignal("HeldItem"):Connect(function()
 		if player:GetAttribute("HeldItem") == LocalState.heldItem then
 			guessUntil = 0 -- the server agrees; from here on it leads
+		end
+	end)
+	player:GetAttributeChangedSignal("UseEndsAt"):Connect(function()
+		local current = using
+		if not current then
+			return
+		elseif player:GetAttribute("UseEndsAt") ~= nil then
+			current.answered = true
+		elseif current.answered then
+			stop() -- done, or interrupted: needs a new press
 		end
 	end)
 end

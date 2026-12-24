@@ -1,6 +1,8 @@
 --!strict
 -- All combat tuning numbers live here. Shared so the client can read them too.
 
+local SurvivorMovementConfig = require(script.Parent.SurvivorMovementConfig)
+
 local CombatConfig = {
 	-- Validation for client-reported melee hits.
 	Melee = {
@@ -110,7 +112,7 @@ local CombatConfig = {
 		Id = "default",
 		DisplayName = "Default",
 		Role = "Survivor",
-		Stats = { MaxHealth = 100, WalkSpeed = 16 },
+		Stats = { MaxHealth = 100, WalkSpeed = SurvivorMovementConfig.Walk.Speed },
 		Abilities = {},
 	},
 
@@ -153,7 +155,7 @@ local CombatConfig = {
 			Hitboxes = "/hitboxes",
 			HunterDummy = "/hunterdummy",
 			DummyAttack = "/dummyattack",
-			Char = "/char", -- /char <id>, e.g. /char rake; /char survivor = your own avatar with your loadout
+			Char = "/char", -- /char <id>, e.g. /char rake; /char survivor = the Survivor's R6 body with your loadout
 			Anim = "/anim", -- /anim idle|walk|run|strafel|strafer|back|off
 			Speed = "/speed", -- shows your real speed on screen
 			LockSide = "/lockside", -- locked camera over your other shoulder

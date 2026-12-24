@@ -1,7 +1,7 @@
 --!strict
 -- The slots beside the health bar: weapons on its left, items on its right. The
--- item in the hand is bigger and brighter, a used one dark with a line through it,
--- an empty slot faint. If they'd touch the teammate cards, the perk rings or the
+-- selected one is a bit bigger with a hard white outline, a used item dark with a line
+-- through it, an empty slot faint. If they'd touch the teammate cards, the perk rings or the
 -- edge of the screen, they shrink; nothing else on the HUD moves for them.
 
 local Players = game:GetService("Players")
@@ -26,12 +26,14 @@ type View = {
 	frame: Frame,
 	scale: UIScale,
 	border: ImageLabel,
+	outline: UIStroke,
 	icon: ImageLabel,
 	letter: TextLabel,
 	key: TextLabel,
 	line: Frame,
 	look: string,
 	goal: number, -- the scale it's at or on its way to
+	outlineGoal: number, -- the same for the outline's thickness
 }
 
 -- A box on the canvas, in its pixels: left, top, right, bottom.
@@ -85,6 +87,12 @@ local function makeSlot(label: string): View
 		BorderSizePixel = 0,
 	}, holder)
 	local scale = Rough.new("UIScale", {}, frame)
+	local outline = Rough.new("UIStroke", {
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		LineJoinMode = Enum.LineJoinMode.Miter,
+		Color = S.OutlineColor,
+		Thickness = 0,
+	}, frame)
 	local border = Widgets.texture(frame, S.Border, S.Looks.Empty.Border, Widgets.Z.Border)
 	local icon = Rough.new("ImageLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -116,12 +124,14 @@ local function makeSlot(label: string): View
 		frame = frame,
 		scale = scale,
 		border = border,
+		outline = outline,
 		icon = icon,
 		letter = letter,
 		key = key,
 		line = line,
 		look = "",
 		goal = 0,
+		outlineGoal = 0,
 	}
 end
 
@@ -132,7 +142,6 @@ local function setLook(view: View, name: string)
 	view.look = name
 	local look = (S.Looks :: any)[name]
 	view.frame.BackgroundTransparency = look.FillTransparency
-	view.frame.ZIndex = if name == "Held" then 2 else 1
 	view.border.ImageColor3 = look.Border
 	view.border.ImageTransparency = look.Fade
 	view.icon.ImageColor3 = look.Text
@@ -142,6 +151,17 @@ local function setLook(view: View, name: string)
 	view.key.TextColor3 = look.Text
 	view.key.TextTransparency = look.Fade
 	view.line.Visible = name == "Used"
+end
+
+local function setSelected(view: View, on: boolean)
+	view.frame.ZIndex = if on then 2 else 1
+	local thickness = if on then S.OutlineThickness else 0
+	if view.outlineGoal ~= thickness then
+		view.outlineGoal = thickness
+		Motion.tween(view.outline, S.SelectTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Thickness = thickness,
+		})
+	end
 end
 
 local function setScale(view: View, goal: number, atOnce: boolean)
@@ -204,18 +224,19 @@ function Slots.update()
 	end
 	local resized = layout()
 	local base = size / S.Size
-	local weapon = player:GetAttribute("HeldWeapon")
 	for i, view in weapons do
-		local held = weapon == i
-		setLook(view, if held then "Held" else "Empty")
-		setScale(view, base * (if held then S.SelectedScale else 1), resized)
+		local selected = LocalState.selectedSlot == i
+		setLook(view, if selected then "Held" else "Empty")
+		setSelected(view, selected)
+		setScale(view, base * (if selected then S.SelectedScale else 1), resized)
 	end
-	ammo.Visible = weapon ~= nil
+	ammo.Visible = player:GetAttribute("HeldWeapon") ~= nil
 	for i, view in items do
 		local item = ItemInfo.get(player:GetAttribute("Item" .. i))
 		local used = player:GetAttribute("ItemUsed" .. i) == true
 		local held = item ~= nil and not used and LocalState.heldItem == i
 		ItemInfo.show(item, view.icon, view.letter)
+		setSelected(view, held)
 		setLook(view, if not item then "Empty" elseif used then "Used" elseif held then "Held" else "Ready")
 		setScale(view, base * (if held then S.SelectedScale else 1), resized)
 	end

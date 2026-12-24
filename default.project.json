@@ -33,6 +33,7 @@
         "LoadoutGridColumns": { "$className": "RemoteEvent" },
         "LeverRequest": { "$className": "RemoteEvent" },
         "ItemRequest": { "$className": "RemoteEvent" },
+        "MoveRequest": { "$className": "RemoteEvent" },
         "RoundEvent": { "$className": "RemoteEvent" }
       }
     },

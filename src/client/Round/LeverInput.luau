@@ -57,6 +57,7 @@ local function bindPress(on: boolean)
 		return
 	end
 	bound = on
+	LocalState.jumpTaken = on
 	if on then
 		ContextActionService:BindActionAtPriority(ACTION, function(_, inputState)
 			if inputState == Enum.UserInputState.Begin then

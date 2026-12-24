@@ -26,6 +26,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
 local ShopUi = require(Shared:WaitForChild("ShopUiConfig"))
+local SurvivorUiConfig = require(Shared:WaitForChild("SurvivorUiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Motion = require(script.Parent.Parent.Shop.Motion)
 local Preview = require(script.Parent.Parent.Shop.Preview)
@@ -264,13 +265,21 @@ function Window.new(onClose: () -> ()): Window
 		end
 	end
 
+	local itemKeys = 0
 	for _, slot in Config.Slots do
 		slotsById[slot.Id] = slot
+		local key: string? = nil
+		if slot.Type == "Consumable" then
+			itemKeys += 1
+			local found = SurvivorUiConfig.Keys.Items[itemKeys]
+			key = if found then found.Label else nil
+		end
 		local widget = Slot.new(body, {
 			shape = if Layout.isRing(slot.Type) then "Ring" else "Box",
 			caption = slot.Type == "Consumable",
 			plusSize = if slot.Type == "Weapon" then L.WeaponPlusTextSize else L.SlotPlusTextSize,
 			splats = body,
+			key = key,
 		}, function()
 			onSlot(slot)
 		end)

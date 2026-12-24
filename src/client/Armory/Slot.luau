@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
+local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Motion = require(script.Parent.Parent.Shop.Motion)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
@@ -30,6 +31,7 @@ export type Options = {
 	plusSize: number, -- text size of the "+"
 	splats: Instance?, -- where its splat goes, behind it; nil = no splat
 	nameBelow: number?, -- the item's name under it, this share of its width wide (grid tiles)
+	key: string?, -- the key that uses it in a round, over the top left corner (ITEMS)
 }
 
 export type Slot = {
@@ -108,6 +110,17 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		label.Position = UDim2.new(0, pad, 1, -pad / 2)
 		label.Size = UDim2.new(1, -pad * 2, L.ItemNameHeight, -pad / 2)
 		caption = label
+	end
+
+	if options.key then
+		local tag = Rough.panel(frame, Vector2.new(L.KeyTagSize, L.KeyTagSize), {
+			transparency = 0,
+			outline = UiConfig.Colors.TextDim,
+		})
+		tag.Name = "Key"
+		tag.Position = UDim2.fromOffset(-L.KeyTagOffset, -L.KeyTagOffset)
+		tag.ZIndex = Widgets.Z.Content + 2
+		Rough.text(tag, options.key, L.KeyTagTextSize)
 	end
 
 	-- Under it, outside its box: the grid's tiles.

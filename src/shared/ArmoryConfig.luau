@@ -28,7 +28,7 @@ export type PerkDef = {
 }
 
 -- What a consumable does (server/Round/Items). It happens, and the item is used
--- up, once the click has been held for UseSeconds.
+-- up, once its key has been held for UseSeconds.
 export type UseDef = {
 	Kind: "Heal" | "Boost" | "Decoy",
 	UseSeconds: number,
@@ -113,9 +113,10 @@ local ArmoryConfig = {
 	-- While an item is being used. Sprinting is off as well.
 	UsingWalkMultiplier = 0.6, -- x walk speed
 
-	-- The avatar in the middle of the menu, built on the server.
+	-- The avatar in the middle of the menu, built on the server. R6 like the
+	-- Survivor's body in a round (server/Round/SurvivorBody).
 	Avatar = {
-		RigType = Enum.HumanoidRigType.R15,
+		RigType = Enum.HumanoidRigType.R6,
 	},
 
 	-- In the order they are listed.
