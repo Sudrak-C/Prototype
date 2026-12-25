@@ -95,7 +95,8 @@ local function copy(template: Model, settings: Types.RigDef): Model?
 	return rig
 end
 
-local function build(template: Model, settings: Types.RigDef, old: Model): Model?
+-- `old` is the body it replaces, if it's for a player.
+local function build(template: Model, settings: Types.RigDef, old: Model?): Model?
 	local rig = copy(template, settings)
 	local root = rig and rig:FindFirstChild("HumanoidRootPart")
 	if not (rig and root and root:IsA("BasePart")) then
@@ -122,10 +123,10 @@ local function build(template: Model, settings: Types.RigDef, old: Model): Model
 	headWeld.Parent = head
 	head.Parent = rig
 
-	makeHumanoid(rig, settings, old:FindFirstChildOfClass("Humanoid"))
+	makeHumanoid(rig, settings, if old then old:FindFirstChildOfClass("Humanoid") else nil)
 
 	-- Roblox's health regeneration script, like every other character has.
-	local regen = old:FindFirstChild("Health")
+	local regen = old and old:FindFirstChild("Health")
 	if regen and regen:IsA("Script") then
 		regen:Clone().Parent = rig
 	end
@@ -161,6 +162,12 @@ function CharacterRig.makeStatue(def: Types.CharacterDef): (Model?, AnimationCon
 		Instance.new("Animator").Parent = controller
 	end
 	return rig, controller
+end
+
+-- This character's body with nobody in it, to be hit (/range).
+function CharacterRig.makeDummy(def: Types.CharacterDef): Model?
+	local template = def.Rig and findTemplate(def.Rig.Model)
+	return if template and def.Rig then build(template, def.Rig, nil) else nil
 end
 
 -- Switches the player to the body `def` needs. CharacterAdded fires again for

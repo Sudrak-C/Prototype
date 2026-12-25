@@ -15,7 +15,16 @@ local function remember(model: Model, humanoid: Humanoid)
 end
 
 -- Each of these multiplies the speed while it's set.
-local SLOWS = { "SlowMultiplier", "CastSlow", "HitSlow", "ItemSlow", "CrouchSlow" }
+local SLOWS = {
+	"SlowMultiplier",
+	"CastSlow",
+	"HitSlow",
+	"ItemSlow",
+	"CrouchSlow",
+	"GunHold",
+	"GunAim",
+	"GunReload",
+}
 
 local lockCounts: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -44,7 +53,8 @@ end
 
 -- Slows walking to a fraction of normal until called again with nil. `name` is
 -- one of SLOWS: being grabbed (default), its own cast, being hit by a slow,
--- using an item (server/Round/Items) or crouching (server/Round/SurvivorMoves).
+-- using an item (server/Round/Items), crouching (server/Round/SurvivorMoves), or
+-- carrying, aiming or reloading a gun (server/Round/Guns).
 function Movement.slow(model: Model, multiplier: number?, name: string?)
 	model:SetAttribute(name or "SlowMultiplier", multiplier)
 	Movement.refresh(model)

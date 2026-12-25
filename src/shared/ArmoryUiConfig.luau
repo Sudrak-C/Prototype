@@ -170,7 +170,6 @@ local ArmoryUiConfig = {
 		TagTextSize = 27, -- the price (or OWNED / EQUIPPED) right of the name, bold
 		TagGap = 12, -- at least this between the name and it
 		LineGap = 6,
-		ComingSoonTime = 2, -- seconds a weapon slot's "Coming soon" stays after a click
 	},
 
 	-- "Buy <name> for $X?" with YES and NO, on the same torn paper, in the
@@ -241,6 +240,7 @@ local ArmoryUiConfig = {
 		GridNameHeight = 20, -- the name under a tile
 		GridNameTextSize = 17,
 		TallAspect = 1.35,
+		WeaponTileAspect = 0.7, -- height / width of a weapon's tile
 		GridFade = 0.3, -- share of the grid's height fading out at the bottom while there's more below
 		ScrollbarWidth = 3, -- in the grid's right padding
 		ScrollbarFadeTime = 0.2, -- in and out as the mouse comes and goes
@@ -341,7 +341,7 @@ local ArmoryUiConfig = {
 		Title = "ARMORY",
 		Headings = { Armour = "ARMOUR", Perk = "PERKS", Consumable = "ITEMS", Weapon = "WEAPONS" },
 		-- Over the grid: the category, then the hint in grey.
-		GridTitles = { Armour = "ARMOUR", Perk = "PERKS", Consumable = "ITEMS" },
+		GridTitles = { Armour = "ARMOUR", Perk = "PERKS", Consumable = "ITEMS", Weapon = "WEAPONS" },
 		GridHint = "— pick one",
 		Plus = "+",
 		Return = "< RETURN",
@@ -359,8 +359,6 @@ local ArmoryUiConfig = {
 		Yes = "YES",
 		No = "NO",
 		Buying = "...", -- on YES while the purchase is on its way
-		ComingSoonTitle = "Coming soon",
-		ComingSoonBody = "Weapons aren't ready yet.",
 	},
 
 	-- Dev command: /gridcols 4 or /gridcols 5 sets Layout.GridColumns on that

@@ -39,6 +39,12 @@ local function create(_player: Player): Config.State
 			table.insert(state.Owned, item.Id)
 		end
 	end
+	for slotId, itemId in Config.StartLoadout do
+		local slot, item = slots[slotId], items[itemId]
+		if slot and item and item.Type == slot.Type and table.find(state.Owned, itemId) then
+			state.Loadout[slotId] = itemId
+		end
+	end
 	return state
 end
 

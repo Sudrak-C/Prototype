@@ -9,7 +9,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("SurvivorUiConfig"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local GunMath = require(Shared:WaitForChild("GunMath"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local GunPicture = require(script.Parent.Parent.Gun.Picture)
 local LocalState = require(script.Parent.Parent.LocalState)
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local TeamCards = require(script.Parent.Parent.Hud.TeamCards)
@@ -28,6 +31,7 @@ type View = {
 	border: ImageLabel,
 	outline: UIStroke,
 	icon: ImageLabel,
+	gun: ViewportFrame?, -- weapon slots
 	letter: TextLabel,
 	key: TextLabel,
 	line: Frame,
@@ -45,6 +49,7 @@ local player = Players.LocalPlayer
 local canvas: Frame
 local holder: Frame
 local ammo: Frame
+local ammoText: TextLabel
 local weapons: { View } = {}
 local items: { View } = {}
 
@@ -126,6 +131,7 @@ local function makeSlot(label: string): View
 		border = border,
 		outline = outline,
 		icon = icon,
+		gun = nil,
 		letter = letter,
 		key = key,
 		line = line,
@@ -146,6 +152,10 @@ local function setLook(view: View, name: string)
 	view.border.ImageTransparency = look.Fade
 	view.icon.ImageColor3 = look.Text
 	view.icon.ImageTransparency = look.Fade
+	if view.gun then
+		view.gun.ImageColor3 = look.Text
+		view.gun.ImageTransparency = look.Fade
+	end
 	view.letter.TextColor3 = look.Text
 	view.letter.TextTransparency = look.Fade
 	view.key.TextColor3 = look.Text
@@ -225,12 +235,23 @@ function Slots.update()
 	local resized = layout()
 	local base = size / S.Size
 	for i, view in weapons do
-		local selected = LocalState.selectedSlot == i
-		setLook(view, if selected then "Held" else "Empty")
-		setSelected(view, selected)
-		setScale(view, base * (if selected then S.SelectedScale else 1), resized)
+		local id = player:GetAttribute("Gun" .. i)
+		local held = id ~= nil and LocalState.heldWeapon == i
+		GunPicture.show(view.gun :: ViewportFrame, id)
+		setLook(view, if not id then "Empty" elseif held then "Held" else "Ready")
+		setSelected(view, held)
+		setScale(view, base * (if held then S.SelectedScale else 1), resized)
 	end
-	ammo.Visible = player:GetAttribute("HeldWeapon") ~= nil
+	local slot = LocalState.heldWeapon
+	local mag = if slot then player:GetAttribute("GunMag" .. slot) :: number? else nil
+	ammo.Visible = mag ~= nil
+	if slot and mag then
+		local gun = GunMath.get(player:GetAttribute("Gun" .. slot))
+		local left = math.max(mag - LocalState.shotsWaiting, 0)
+		ammoText.Text = string.format(A.Format, left, (player:GetAttribute("GunSpare" .. slot) :: number?) or 0)
+		local low = gun ~= nil and left <= gun.Mag * GunConfig.Hud.LowAmmo
+		ammoText.TextColor3 = if low then GunConfig.Hud.LowColor else UiConfig.Colors.Text
+	end
 	for i, view in items do
 		local item = ItemInfo.get(player:GetAttribute("Item" .. i))
 		local used = player:GetAttribute("ItemUsed" .. i) == true
@@ -242,12 +263,12 @@ function Slots.update()
 	end
 end
 
--- The item slot under a finger (InputObject.Position), if any.
-function Slots.itemAt(point: Vector3): number?
+-- The slot under a finger (InputObject.Position), weapons first, then items; if any.
+function Slots.at(point: Vector3): number?
 	if not holder.Visible then
 		return nil
 	end
-	for i, view in items do
+	for i, view in table.move(items, 1, #items, #weapons + 1, table.clone(weapons)) do
 		local at = Vector2.new(point.X, point.Y) - view.frame.AbsolutePosition
 		local area = view.frame.AbsoluteSize
 		if at.X >= 0 and at.Y >= 0 and at.X <= area.X and at.Y <= area.Y then
@@ -274,22 +295,23 @@ function Slots.init(parent: Frame)
 	holder = Rough.holder(parent, UDim2.fromScale(1, 1))
 	holder.Name = "SurvivorSlots"
 	for _, key in Config.Keys.Weapons do
-		table.insert(weapons, makeSlot(key.Label))
+		local view = makeSlot(key.Label)
+		view.frame.Active = true -- a finger on it doesn't turn the camera
+		local share = GunConfig.Picture.SlotShare
+		view.gun = GunPicture.new(view.frame, UDim2.fromScale(share, share), Widgets.Z.Content)
+		table.insert(weapons, view)
 	end
 	for _, key in Config.Keys.Items do
 		local view = makeSlot(key.Label)
-		view.frame.Active = true -- a finger on it doesn't turn the camera
+		view.frame.Active = true
 		table.insert(items, view)
 	end
 
 	ammo = Rough.panel(holder, Vector2.new(A.Width, A.Height), { outline = UiConfig.Colors.TextDim, grunge = true })
 	ammo.AnchorPoint = Vector2.new(0.5, 1)
 	ammo.Visible = false
-	local caption = Rough.text(ammo, A.Caption, A.CaptionTextSize, UiConfig.Colors.TextDim)
-	caption.Size = UDim2.fromScale(1, 0.4)
-	local count = Rough.text(ammo, A.Empty, A.TextSize)
-	count.Position = UDim2.fromScale(0, 0.38)
-	count.Size = UDim2.fromScale(1, 0.56)
+	ammoText = Rough.text(ammo, A.Empty, A.TextSize)
+	ammoText.Name = "Count"
 end
 
 return Slots

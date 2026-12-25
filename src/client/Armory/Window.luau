@@ -61,7 +61,11 @@ local WINDOW_ORDER = 53
 
 -- The order the slots drop in.
 local DROP_ORDER: { Config.SlotType } = { "Armour", "Perk", "Consumable", "Weapon" }
-local GRID_TYPES: { [string]: boolean } = { Armour = true, Perk = true, Consumable = true }
+-- The keys of the slots in a round, over their corners.
+local SLOT_KEYS: { [string]: { SurvivorUiConfig.Key } } = {
+	Consumable = SurvivorUiConfig.Keys.Items,
+	Weapon = SurvivorUiConfig.Keys.Weapons,
+}
 
 local function put(object: GuiObject, r: Layout.Rect)
 	object.Position, object.Size = Layout.udim(r)
@@ -249,34 +253,20 @@ function Window.new(onClose: () -> ()): Window
 		removeButton.Visible = false
 	end
 
-	-- The weapons' note: they aren't ready.
-	local comingSoonId = 0
-	local function comingSoon(frame: GuiObject, stay: boolean)
-		note.show(frame, Ui.Text.ComingSoonTitle, Ui.Text.ComingSoonBody, "", weaponNotes)
-		hovered = nil
-		if stay then
-			comingSoonId += 1
-			local id = comingSoonId
-			task.delay(Ui.Note.ComingSoonTime, function()
-				if alive and comingSoonId == id and note.anchor() == frame then
-					closeNote()
-				end
-			end)
-		end
-	end
-
-	local itemKeys = 0
+	local counts: { [string]: number } = {}
 	for _, slot in Config.Slots do
 		slotsById[slot.Id] = slot
 		local key: string? = nil
-		if slot.Type == "Consumable" then
-			itemKeys += 1
-			local found = SurvivorUiConfig.Keys.Items[itemKeys]
+		local keys = SLOT_KEYS[slot.Type]
+		if keys then
+			local number = (counts[slot.Type] or 0) + 1
+			counts[slot.Type] = number
+			local found = keys[number]
 			key = if found then found.Label else nil
 		end
 		local widget = Slot.new(body, {
 			shape = if Layout.isRing(slot.Type) then "Ring" else "Box",
-			caption = slot.Type == "Consumable",
+			caption = keys ~= nil,
 			plusSize = if slot.Type == "Weapon" then L.WeaponPlusTextSize else L.SlotPlusTextSize,
 			splats = body,
 			key = key,
@@ -286,32 +276,21 @@ function Window.new(onClose: () -> ()): Window
 		widget.frame.Name = slot.Id
 		widget.frame.Visible = false -- until it drops in
 		slots[slot.Id] = widget
-		if slot.Type == "Weapon" then
-			local frame = widget.frame
-			frame.MouseEnter:Connect(function()
-				comingSoon(frame, false)
-			end)
-			frame.MouseLeave:Connect(function()
-				if note.anchor() == frame then
-					closeNote()
-				end
-			end)
-		else
-			-- A filled slot: its item's note, which lets clicks through.
-			local frame = widget.frame
-			frame.MouseEnter:Connect(function()
-				local item = Store.equipped(slot.Id)
-				if item then
-					hovered = nil
-					note.show(frame, item.Name, item.Description, Ui.Text.Equipped, slotNotes)
-				end
-			end)
-			frame.MouseLeave:Connect(function()
-				if note.anchor() == frame then
-					closeNote()
-				end
-			end)
-		end
+		-- A filled slot: its item's note, which lets clicks through.
+		local frame = widget.frame
+		frame.MouseEnter:Connect(function()
+			local item = Store.equipped(slot.Id)
+			if item then
+				hovered = nil
+				local limits = if slot.Type == "Weapon" then weaponNotes else slotNotes
+				note.show(frame, item.Name, item.Description, Ui.Text.Equipped, limits)
+			end
+		end)
+		frame.MouseLeave:Connect(function()
+			if note.anchor() == frame then
+				closeNote()
+			end
+		end)
 	end
 
 	local showNote: (item: Config.Item, frame: GuiObject) -> ()
@@ -514,10 +493,6 @@ function Window.new(onClose: () -> ()): Window
 	onSlot = function(slot)
 		Sounds.play("Click")
 		closeNote()
-		if slot.Type == "Weapon" then
-			comingSoon(slots[slot.Id].frame, true)
-			return
-		end
 		local again = selected == slot.Id
 		hideRemove()
 		if again then
@@ -530,7 +505,7 @@ function Window.new(onClose: () -> ()): Window
 				placeRemove()
 			end
 		end
-		if GRID_TYPES[slot.Type] and slot.Type ~= category then
+		if slot.Type ~= category then
 			showCategory(slot.Type, true)
 		end
 		paintSlots()

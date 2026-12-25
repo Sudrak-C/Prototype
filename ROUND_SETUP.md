@@ -85,8 +85,7 @@ looks are in `src/shared/SurvivorUiConfig.luau`.
 - The perk rings are bottom left. A ring lights up when its perk does something: Field
   Medic at the start of a heal, Greased Hands at a timing check, Second Wind at a hit,
   Echo Sense after a lever. Deep Lungs and Soft Step always work, so theirs stay faint.
-- Slots 1 and 2 are for the weapons later. The ammo box shows while the player attribute
-  `HeldWeapon` is set; nothing sets it yet.
+- Slots 1 and 2 are the guns (`GUNS.md`). Only a gun or an item is in the hands at a time.
 
 ## Build the real map
 

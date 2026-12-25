@@ -16,7 +16,8 @@
 --   HeldItem                          the slot in the hand; nil = nothing
 --   UseStartsAt, UseEndsAt            server times, while an item is being used
 --   Perk1, Perk2, Perk3               the equipped perks' ids
---   HeldWeapon                        for the guns later; nothing sets it yet
+--   HeldWeapon                        the weapon slot in the hands (Round/Guns)
+--   Gun1, GunMag1, GunSpare1, Gun2... the gun in each weapon slot and its ammo
 
 export type Key = { Key: Enum.KeyCode, Label: string }
 
@@ -96,8 +97,9 @@ local SurvivorUiConfig = {
 		ShakeSteps = 5,
 	},
 
-	-- Over the weapon slots, only while a weapon is in the hand.
-	Ammo = { Width = 135, Height = 46, Gap = 16, CaptionTextSize = 13, TextSize = 22, Caption = "ammo", Empty = "- / -" },
+	-- "30 / 90" over the weapon slots, only while a gun is in the hands. Red when low
+	-- (GunConfig.Hud).
+	Ammo = { Width = 135, Height = 34, Gap = 16, TextSize = 24, Format = "%d / %d", Empty = "- / -" },
 
 	-- While an item is being used, over the health bar.
 	UseBar = {

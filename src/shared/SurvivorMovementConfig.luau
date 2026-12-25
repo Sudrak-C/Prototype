@@ -198,6 +198,7 @@ local SurvivorMovementConfig = {
 		Idle = "rbxassetid://132035919924509",
 		Walk = "rbxassetid://83921043896901",
 		SprintStart = "rbxassetid://103257304134112",
+		-- The kit's SprintStop clip (rbxassetid://107185739784942) was taken out on purpose.
 		Sprint = "rbxassetid://138345375971151",
 		CrouchIdle = "rbxassetid://132511067279609",
 		CrouchWalk = "rbxassetid://102690788848622",

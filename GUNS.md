@@ -1,0 +1,90 @@
+# The Survivor's guns
+
+Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS), in slots 1 and
+2 of the hotbar. They hurt Hunters and dummies. Bullets fly through Saviors.
+
+## Try it
+
+1. `/char survivor` in the chat, also outside a round.
+2. `/range` builds dummies with a Hunter's 400 health and walls in front of you. Again removes it.
+3. `/gun <name> [1 or 2]` puts a gun in a slot, `/guns` lists them, `/ammo` fills both.
+
+| Key | |
+|---|---|
+| 1, 2 | take the gun; the same key again puts it away |
+| Left mouse button | fire; hold it with an automatic gun |
+| Right mouse button | hold to aim |
+| R | reload; firing on empty does it too |
+
+| Name | Model | |
+|---|---|---|
+| Warden | USP | reliable sidearm |
+| Wasp | MP7A1 | fast, short range |
+| Shrike | Kriss Vector .45 | even faster, even shorter |
+| Kodiak | AKM | all-round, hits and kicks hard |
+| Ranger | M4A1 | all-round, accurate |
+| Mule | Mossberg | slow pump shotgun, big damage up close |
+| Breaker | Spas 12 | quicker, weaker shotgun |
+| Hail | M249 | huge magazine, slow to carry, 5 seconds to reload |
+
+## Where things are
+
+| File | |
+|---|---|
+| `shared/GunConfig.luau` | every number, name, pose and sound id |
+| `shared/GunMath.luau`, `GunRay.luau`, `GunModel.luau` | spread and damage, what a shot hits, the model |
+| `server/Round/Guns.luau` | decides everything: ammo, fire rate, reloads, hits |
+| `server/Round/GunDev.luau` | the commands and the range |
+| `client/Gun/` | keys, poses, effects, crosshair, pictures |
+| `client/CameraLock.luau` | the camera with a gun: shoulder, aiming, recoil |
+
+The models are in the place, not in the repo: **ReplicatedStorage.GunPack**. Rojo leaves that
+folder alone. Without it, or without one of the models, there's a warning in the output and a
+plain block takes the gun's place.
+
+## Add or swap a gun
+
+1. Put a Model in `GunPack`, built like this:
+   - `PrimaryPart` is a small invisible part named `Root`, where the right hand holds the grip.
+     Its front looks along the barrel.
+   - Every other part is welded to `Root` or to a part that is. Nothing anchored.
+   - What moves hangs on a `Motor6D` inside `Root` named `Mag`, `Bolt` or `Pump`, its `C0`
+     without a rotation. All three are optional.
+   - Attachments in `Root`: `Muzzle`, `Eject`, `RightGrip`, `LeftGrip`.
+   - The right size for an R6 body: a rifle is about 3.5 studs long, a pistol 1.3.
+2. Add an entry to `Guns` in `GunConfig`, with the model's name as `Model`. The menu, the
+   hotbar, its picture and the commands follow by themselves.
+3. `Reload = "Mag"` needs a `Mag`. Without one use `"Tilt"`. `"Shell"` loads one at a time.
+
+To change a gun's model only, change `Model`. Never rename an `Id` that's in use.
+
+## Balance
+
+Both Hunters have 400 health. Someone who lands 70% of all the ammo of two guns does about 240,
+60% of that. So `Damage x Pellets x (Mag + Spare)` should stay around 170 for every gun.
+Headshots do more, long distances less. Guns never stun, push or slow, so they don't fill the
+Overload meter at all.
+
+The ammo is full again with every new Survivor body, so in every round. All guns are free for
+now (the end of `ArmoryConfig`), and `StartLoadout` there is what a new player begins with.
+
+## Sounds
+
+The models had none. Every id in `Sounds` of each gun is empty; paste yours there. All empty
+ones are simply silent.
+
+| | When |
+|---|---|
+| `Fire`, `Empty`, `Equip` | every gun |
+| `MagOut`, `MagIn`, `Bolt` | guns with a magazine |
+| `Shell`, `Pump` | the two shotguns |
+
+The sound of a bullet hitting a Hunter is the `Gun` profile in `HitFeedbackConfig`.
+
+## What the server checks
+
+That the gun is theirs and in the hands, the ammo, the fire rate, the reload, their `MoveState`,
+that the shot starts near the body, that no wall is in the way, the range, and that it could
+really hit that target where it is now or was up to 0.35 seconds ago. The allowances are in
+`GunConfig.Server`. Skinned monsters are hit along their bones; how thick they are is
+`GunConfig.Bodies`.

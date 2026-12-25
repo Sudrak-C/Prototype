@@ -2,9 +2,10 @@
 -- One ring or box with an item in it: a loadout slot, or a tile in the grid.
 --   Ring  the stamp ring (perks)
 --   Box   panel C's sketchy border (armour, items, weapons)
--- It shows the item's icon (ArmoryConfig Icon), or until there is one its first
--- letter, or a "+" when empty. ITEMS slots also have the item's name at the
--- bottom, and grid tiles have it under them. Its state (ArmoryUiConfig.Colors.Looks)
+-- It shows the item's icon (ArmoryConfig Icon), a gun without one its model
+-- (Gun/Picture), or until there is one its first letter, or a "+" when empty. ITEMS and
+-- WEAPONS slots also have the item's name at the bottom, and grid tiles have it under
+-- them. Its state (ArmoryUiConfig.Colors.Looks)
 -- sets colours and opacity; set it before fading it in (Motion.fadeIn).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +13,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("ArmoryConfig"))
 local Ui = require(Shared:WaitForChild("ArmoryUiConfig"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
+local GunPicture = require(script.Parent.Parent.Gun.Picture)
 local Rough = require(script.Parent.Parent.Hud.Rough)
 local Motion = require(script.Parent.Parent.Shop.Motion)
 local Widgets = require(script.Parent.Parent.Shop.Widgets)
@@ -27,11 +30,11 @@ export type Look = "Empty" | "Dim" | "Owned" | "Filled" | "Equipped" | "Selected
 
 export type Options = {
 	shape: Shape,
-	caption: boolean, -- the item's name at the bottom (ITEMS)
+	caption: boolean, -- the item's name at the bottom (ITEMS, WEAPONS)
 	plusSize: number, -- text size of the "+"
 	splats: Instance?, -- where its splat goes, behind it; nil = no splat
 	nameBelow: number?, -- the item's name under it, this share of its width wide (grid tiles)
-	key: string?, -- the key that uses it in a round, over the top left corner (ITEMS)
+	key: string?, -- the key that uses it in a round, over the top left corner (the same)
 }
 
 export type Slot = {
@@ -100,6 +103,8 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		ScaleType = Enum.ScaleType.Fit,
 		ZIndex = Widgets.Z.Content,
 	}, content)
+	local share3d = GunConfig.Picture.MenuShare
+	local gunPicture = GunPicture.new(content, UDim2.fromScale(share3d, share3d), Widgets.Z.Content)
 	local plus = Widgets.text(content, Ui.Text.Plus, options.plusSize)
 
 	local caption: TextLabel? = nil
@@ -170,6 +175,7 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 		outline.ImageTransparency = clear
 		letter.TextTransparency = clear
 		picture.ImageTransparency = clear
+		gunPicture.ImageTransparency = clear
 		if below then
 			below.TextColor3 = colors.Text
 			below.TextTransparency = clear
@@ -190,8 +196,9 @@ function Slot.new(parent: Instance, options: Options, onClick: () -> ()): Slot
 	local function set(item: Config.Item?, newLook: Look)
 		look = newLook
 		local hasPicture = item ~= nil and item.Icon ~= ""
+		local hasModel = GunPicture.show(gunPicture, if item and not hasPicture then item.Id else nil)
 		plus.Visible = item == nil
-		letter.Visible = item ~= nil and not hasPicture
+		letter.Visible = item ~= nil and not hasPicture and not hasModel
 		picture.Visible = hasPicture
 		picture.Image = if item then item.Icon else ""
 		letter.Text = if item then string.upper(string.sub(item.Name, 1, 1)) else ""

@@ -1,29 +1,45 @@
 --!strict
 -- Hold Shift to sprint; on phones a "Sprint" button toggles it.
 -- Only tells the server what we want; the server owns stamina and speed.
+-- The guns stop a sprint with pause().
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
-local SprintInput = {}
+local SprintInput = {
+	pressedAt = -math.huge, -- os.clock() of the last time they asked to sprint
+}
 
 local ACTION = "Sprint"
 
-function SprintInput.init()
-	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SprintRequest") :: RemoteEvent
+local remote: RemoteEvent
+local keyHeld = false
+local touchOn = false
+local sent = false
+local pausedUntil = 0
 
-	local keyHeld = false
-	local touchOn = false
-	local sent = false
-
-	local function push()
-		local want = keyHeld or touchOn
-		if want ~= sent then
-			sent = want
-			remote:FireServer(want)
-		end
+local function push()
+	local want = (keyHeld or touchOn) and os.clock() >= pausedUntil
+	if want ~= sent then
+		sent = want
+		remote:FireServer(want)
 	end
+end
+
+-- No sprinting for this long. A key still held then works again.
+function SprintInput.pause(seconds: number)
+	pausedUntil = math.max(pausedUntil, os.clock() + seconds)
+	push()
+end
+
+function SprintInput.isPaused(): boolean
+	return os.clock() < pausedUntil
+end
+
+function SprintInput.init()
+	remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SprintRequest") :: RemoteEvent
 
 	ContextActionService:BindAction(ACTION, function(_, state, input)
 		if input.UserInputType == Enum.UserInputType.Touch then
@@ -33,6 +49,9 @@ function SprintInput.init()
 			end
 		else
 			keyHeld = state == Enum.UserInputState.Begin
+		end
+		if state == Enum.UserInputState.Begin and (keyHeld or touchOn) then
+			SprintInput.pressedAt = os.clock()
 		end
 		push()
 		return Enum.ContextActionResult.Sink
@@ -45,6 +64,7 @@ function SprintInput.init()
 		ContextActionService:SetTitle(ACTION, "Sprint")
 		push()
 	end)
+	RunService.Heartbeat:Connect(push) -- for when a pause is over
 end
 
 return SprintInput

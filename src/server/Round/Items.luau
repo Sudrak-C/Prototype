@@ -40,6 +40,8 @@ local Items = {}
 
 -- Set by SurvivorKit: a perk with this PerkDef field did something.
 Items.onPerk = nil :: ((player: Player, field: string) -> ())?
+-- Also set there: an item was taken in the hand.
+Items.onHold = nil :: ((player: Player) -> ())?
 
 local SLOTS = #UiConfig.Keys.Items
 local HANDS = { "RightHand", "Right Arm" } -- R15, R6
@@ -195,6 +197,9 @@ local function hold(bag: Bag, slot: number?)
 	bag.player:SetAttribute("HeldItem", slot)
 	if slot then
 		bag.model = putInHand(bag.char, bag.items[slot])
+		if Items.onHold then
+			Items.onHold(bag.player)
+		end
 	end
 end
 
@@ -244,7 +249,8 @@ local function takeEffect(bag: Bag, item: ArmoryConfig.Item, def: ArmoryConfig.U
 		local effects = ReplicatedStorage.Remotes.Effects :: RemoteEvent
 		effects:FireAllClients("Healed", char, item.Id)
 	elseif def.Kind == "Boost" then
-		Buffs.add(char, item.Id, { Speed = def.Speed or 1 }, def.Seconds or 0)
+		local mods = { Speed = def.Speed or 1, FireRate = def.FireRateMultiplier or 1 }
+		Buffs.add(char, item.Id, mods, def.Seconds or 0)
 		Sprint.give(bag.player, def.Stamina or 0)
 	elseif def.Kind == "Decoy" and root and root:IsA("BasePart") then
 		task.spawn(throwDecoy, char, root, def)
@@ -276,6 +282,14 @@ local function step()
 				complete(bag)
 			end
 		end
+	end
+end
+
+-- Puts the item away, for something else in the hand (Guns).
+function Items.putAway(player: Player)
+	local bag = bags[player]
+	if bag and bag.held then
+		hold(bag, nil)
 	end
 end
 

@@ -169,7 +169,13 @@ export type ComboDef = {
 -- Buff modifiers: multipliers, combined by multiplying.
 --   Speed: WalkSpeed   Damage: damage dealt   AttackCooldown: M1 cooldowns
 --   AttackSpeed: M1 animations, hit times, cooldowns and combo reset (2 = twice as fast)
-export type BuffMods = { Speed: number?, Damage: number?, AttackCooldown: number?, AttackSpeed: number? }
+export type BuffMods = {
+	Speed: number?,
+	Damage: number?,
+	AttackCooldown: number?,
+	AttackSpeed: number?,
+	FireRate: number?, -- the Survivor's guns
+}
 
 -- Passed to an ability's Server function (runs after the server validated
 -- key, cooldown, alive and not stunned).

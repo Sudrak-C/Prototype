@@ -7,6 +7,8 @@
 -- In free mode attacks go where the body faces, unless FaceCameraOnM1 or
 -- FaceCameraOnAbility is on in CameraConfig. A click can also turn the body to
 -- its target for a moment (turnTo).
+-- With a gun out (client/Gun: setGun) it's always locked, whatever they chose, with
+-- GunConfig.Camera's shoulder; aiming also moves the camera closer, and shots kick it.
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
 local GuiService = game:GetService("GuiService")
@@ -18,11 +20,13 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("CameraConfig"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
 local CameraShake = require(script.Parent.CameraShake)
 local LocalState = require(script.Parent.LocalState)
+local PlayerCamera = require(script.Parent.PlayerCamera)
 
 type Body = {
 	humanoid: Humanoid,
@@ -37,7 +41,7 @@ local FLAT = Vector3.new(1, 0, 1)
 
 local body: Body? = nil
 local wanted = false -- what the player chose
-local locked = false -- wanted, and nothing is pausing it
+local locked = false -- wanted (or a gun is out), and nothing is pausing it
 local firstPerson = false
 local holdingMouse = false
 local hidingCursor = false
@@ -53,6 +57,11 @@ local shift = Vector3.zero -- in the world, as last given to the camera
 local focusFromRoot: Vector3? = nil -- what the camera orbits without it
 local attackUntil = 0
 local bodyFree = false -- something else turns the body (client/SurvivorMovement)
+-- With a gun. The blends go from 0 to 1.
+local gunOut, gunAiming = false, false
+local gunBlend, aimBlend = 0, 0
+local kickGoal, kickShown = Vector2.zero, Vector2.zero -- degrees up and right
+local zoomedFov: { before: number, set: number }? = nil
 -- Turning to a target, in free mode.
 local aimTurn: {
 	target: BasePart,
@@ -140,6 +149,25 @@ end
 -- Call when a menu opens or closes. The lock comes back once all are closed.
 function CameraLock.setMenuOpen(name: string, isOpen: boolean)
 	openMenus[name] = if isOpen then true else nil
+end
+
+-- Whether the mouse is held in the centre right now: not while a menu is open.
+function CameraLock.isLocked(): boolean
+	return locked
+end
+
+function CameraLock.setGun(out: boolean, aiming: boolean)
+	gunOut, gunAiming = out, out and aiming
+end
+
+-- How far the camera has moved in to aim, 0 to 1.
+function CameraLock.aimed(): number
+	return aimBlend
+end
+
+-- One shot, in degrees. It settles back by itself.
+function CameraLock.kick(up: number, right: number)
+	kickGoal += Vector2.new(up, right)
 end
 
 -- Lets go of the body while a move turns it (a slide, vault or wall run). Afterwards
@@ -312,6 +340,52 @@ local function smooth(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
+local function mix(a: number, b: number, t: number): number
+	return a + (b - a) * t
+end
+
+-- The gun's part of the camera, just after Roblox's script: a shot's kick, and closer
+-- and with a narrower view while aiming.
+local function updateGun(dt: number)
+	local camera = workspace.CurrentCamera
+	if not camera or camera.CameraType ~= Enum.CameraType.Custom then
+		kickGoal, kickShown = Vector2.zero, Vector2.zero
+		zoomedFov = nil -- whoever has the camera now also has its view
+		return
+	end
+	kickGoal *= math.exp(-GunConfig.RecoilSettle * dt)
+	local shown = kickShown:Lerp(kickGoal, 1 - math.exp(-GunConfig.RecoilSnap * dt))
+	local turn = shown - kickShown
+	kickShown = shown
+
+	-- Roblox's camera goes on from where it's turned to, so only the change is added.
+	local focus = camera.Focus.Position
+	local distance = (camera.CFrame.Position - focus).Magnitude
+	PlayerCamera.measure(distance)
+	local look = camera.CFrame.LookVector
+	local closer = mix(distance, math.min(distance, GunConfig.Camera.AimDistance), smooth(aimBlend))
+	if turn.Magnitude > 1e-4 or closer < distance then
+		local pitch = math.asin(math.clamp(look.Y, -1, 1))
+		local newPitch = math.clamp(pitch + math.rad(turn.X), -1.35, 1.35)
+		local newYaw = math.atan2(-look.X, -look.Z) - math.rad(turn.Y)
+		look = (CFrame.Angles(0, newYaw, 0) * CFrame.Angles(newPitch, 0, 0)).LookVector
+		camera.CFrame = CFrame.lookAlong(focus - look * closer, look)
+		lastLook = look
+	end
+
+	if aimBlend > 0 then
+		local view = zoomedFov
+		local before = if view then view.before else camera.FieldOfView
+		camera.FieldOfView = mix(before, math.min(before, GunConfig.Camera.AimFov), smooth(aimBlend))
+		zoomedFov = { before = before, set = camera.FieldOfView }
+	elseif zoomedFov then
+		if math.abs(camera.FieldOfView - zoomedFov.set) < 0.01 then
+			camera.FieldOfView = zoomedFov.before
+		end
+		zoomedFov = nil
+	end
+end
+
 -- 1 = right, -1 = left. /lockside (server/LockSideDev) sets the attribute.
 local function wantedSide(): number
 	local name = Players.LocalPlayer:GetAttribute("LockSide") or Config.Lock.LockShoulderSide
@@ -347,6 +421,8 @@ local function updateOffset(dt: number)
 	local newSide = approach(side or wantedSide(), wantedSide(), step * 2)
 	side = newSide
 	blend = approach(blend, if locked and not firstPerson then 1 else 0, step)
+	gunBlend = approach(gunBlend, if gunOut then 1 else 0, step)
+	aimBlend = approach(aimBlend, if gunAiming and locked then 1 else 0, dt / math.max(GunConfig.AimSeconds, 0.001))
 	if blend == 0 then
 		if shift ~= Vector3.zero then
 			shift, room = Vector3.zero, 1
@@ -357,9 +433,12 @@ local function updateOffset(dt: number)
 
 	local scale = Registry.get(Players.LocalPlayer:GetAttribute("Character")).LockOffsetScale or 1
 	local sideways = smooth((newSide + 1) / 2) * 2 - 1
-	local move = camera.CFrame:VectorToWorldSpace(
-		Vector3.new(settings.LockShoulderOffsetX * sideways, settings.LockShoulderOffsetY, 0)
-	) * scale * smooth(blend)
+	local plain = Vector3.new(settings.LockShoulderOffsetX * sideways, settings.LockShoulderOffsetY, 0) * scale
+	local gun = GunConfig.Camera
+	local aim = smooth(aimBlend)
+	-- Always over the right shoulder, where the gun is.
+	local withGun = Vector3.new(mix(gun.ShoulderX, gun.AimShoulderX, aim), mix(gun.ShoulderY, gun.AimShoulderY, aim), 0)
+	local move = camera.CFrame:VectorToWorldSpace(plain:Lerp(withGun, smooth(gunBlend))) * smooth(blend)
 	if move.Magnitude > 0.01 then
 		-- Gives way to a wall at once, and comes back smoothly.
 		local free = roomFor(b, move)
@@ -403,16 +482,17 @@ end
 local function update(dt: number)
 	local b = body
 	local wasLocked = locked
-	locked = wanted and b ~= nil and b.humanoid.Health > 0 and not uiOpen()
+	locked = (wanted or gunOut) and b ~= nil and b.humanoid.Health > 0 and not uiOpen()
 	firstPerson = isFirstPerson()
 	if locked ~= wasLocked then
 		easeStart = os.clock()
 	end
 
 	easeCamera()
+	updateGun(dt)
 	updateMouse()
 
-	crosshair.Visible = locked
+	crosshair.Visible = locked and not gunOut -- a gun has its own
 	button.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	button.Text = if wanted then Config.TouchButton.TextOn else Config.TouchButton.TextOff
 
@@ -429,6 +509,7 @@ local function onCharacter(char: Model)
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0
 	blend, room, shift, focusFromRoot = 0, 1, Vector3.zero, nil
+	gunOut, gunAiming = false, false
 	local humanoid = char:WaitForChild("Humanoid", 10)
 	local root = char:WaitForChild("HumanoidRootPart", 10)
 	if not (humanoid and humanoid:IsA("Humanoid") and root and root:IsA("BasePart")) then

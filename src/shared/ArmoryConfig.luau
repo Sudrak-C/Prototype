@@ -1,11 +1,14 @@
 --!strict
 -- The survivor armory's data: the loadout slots, the items, their prices, their
 -- stats, what they do in a round and what a new player owns. How the menu looks
--- is in ArmoryUiConfig; money is the shop's (ShopConfig).
+-- is in ArmoryUiConfig; money is the shop's (ShopConfig). The weapons are the guns of
+-- GunConfig, added by themselves at the end of this file.
 --   shared/ArmoryStats     a loadout's totals (health, speed...)
---   server/Round/SurvivorKit, Items   what armour, perks and consumables do
+--   server/Round/SurvivorKit, Items, Guns   what armour, perks, consumables and guns do
 --   server/ArmoryService   owned items and the equipped loadout, checked there
 --   client/Armory          the menu
+
+local GunConfig = require(script.Parent.GunConfig)
 
 export type SlotType = "Weapon" | "Armour" | "Perk" | "Consumable"
 
@@ -37,7 +40,7 @@ export type UseDef = {
 	Seconds: number?, -- how long it lasts
 	Speed: number?, -- x speed during that
 	Stamina: number?, -- given at once
-	FireRateMultiplier: number?, -- x fire rate during that. For the guns later: nothing reads it yet
+	FireRateMultiplier: number?, -- x the guns' fire rate during that
 	-- Decoy: how it's thrown, studs/second, and the longest it may fly.
 	ThrowSpeed: number?,
 	ThrowUp: number?,
@@ -55,7 +58,7 @@ export type Item = {
 	OwnedByDefault: boolean,
 	ComingSoon: boolean, -- listed, but can't be bought or equipped
 	-- "rbxassetid://..." for a picture, or "" for a dim box with the item's
-	-- first letter until there is one.
+	-- first letter until there is one. A gun without one shows its model.
 	Icon: string,
 	Stats: ItemStats?,
 	Perk: PerkDef?,
@@ -94,8 +97,7 @@ local ArmoryConfig = {
 	Slots = {
 		{ Id = "Weapon1", Type = "Weapon" },
 		{ Id = "Weapon2", Type = "Weapon" },
-		{ Id = "Weapon3", Type = "Weapon" },
-		{ Id = "Weapon4", Type = "Weapon" },
+
 		{ Id = "Armour", Type = "Armour" },
 		{ Id = "Perk1", Type = "Perk" },
 		{ Id = "Perk2", Type = "Perk" },
@@ -104,6 +106,12 @@ local ArmoryConfig = {
 		{ Id = "Consumable2", Type = "Consumable" },
 		{ Id = "Consumable3", Type = "Consumable" },
 	} :: { Slot },
+
+	-- What a new player starts with, by slot. They have to own it (OwnedByDefault).
+	StartLoadout = {
+		Weapon1 = "Ranger",
+		Weapon2 = "Warden",
+	} :: { [string]: string },
 
 	-- A survivor's stats before any item; health, speed and stamina come from the
 	-- default character and MatchConfig.Sprint (see ArmoryStats).
@@ -119,54 +127,8 @@ local ArmoryConfig = {
 		RigType = Enum.HumanoidRigType.R6,
 	},
 
-	-- In the order they are listed.
+	-- In the order they are listed, after the guns.
 	Items = {
-		-- Weapons: not designed yet.
-		{
-			Id = "PlaceholderWeapon1",
-			Name = "Weapon 1",
-			Type = "Weapon",
-			Description = "Coming soon.",
-			Effect = "coming soon",
-			Price = 0,
-			OwnedByDefault = false,
-			ComingSoon = true,
-			Icon = "",
-		},
-		{
-			Id = "PlaceholderWeapon2",
-			Name = "Weapon 2",
-			Type = "Weapon",
-			Description = "Coming soon.",
-			Effect = "coming soon",
-			Price = 0,
-			OwnedByDefault = false,
-			ComingSoon = true,
-			Icon = "",
-		},
-		{
-			Id = "PlaceholderWeapon3",
-			Name = "Weapon 3",
-			Type = "Weapon",
-			Description = "Coming soon.",
-			Effect = "coming soon",
-			Price = 0,
-			OwnedByDefault = false,
-			ComingSoon = true,
-			Icon = "",
-		},
-		{
-			Id = "PlaceholderWeapon4",
-			Name = "Weapon 4",
-			Type = "Weapon",
-			Description = "Coming soon.",
-			Effect = "coming soon",
-			Price = 0,
-			OwnedByDefault = false,
-			ComingSoon = true,
-			Icon = "",
-		},
-
 		-- Armour
 		{
 			Id = "LightVest",
@@ -318,5 +280,20 @@ local ArmoryConfig = {
 		},
 	} :: { Item },
 }
+
+-- Everyone has every gun for now. To sell one, give its entry here a price.
+for i, gun in GunConfig.Guns do
+	table.insert(ArmoryConfig.Items, i, {
+		Id = gun.Id,
+		Name = gun.Name,
+		Type = "Weapon",
+		Description = gun.Description,
+		Effect = `{gun.Mag} / {gun.Spare}`,
+		Price = 0,
+		OwnedByDefault = true,
+		ComingSoon = false,
+		Icon = "",
+	})
+end
 
 return ArmoryConfig

@@ -84,9 +84,8 @@ local state = character:GetAttribute("MoveState")
   wrong state. Always refuse `Blocked`.
 - To change what counts as blocked, change `MoveRules.isBlocked`; both sides follow.
 
-**The slots.** 1 and 2 are only selected for now: `LocalState.selectedSlot` is 1 or 2 on the
-client. The HUD is ready for player attributes set by the server: `HeldWeapon` shows the ammo
-box. The left mouse button is free for shooting, R for reloading; Q is free too.
+The guns themselves are in `GUNS.md`. They stop a sprint with `SprintInput.pause`, and slow the
+walk with `Movement.slow`. Q is still free.
 
 ## Changing things
 

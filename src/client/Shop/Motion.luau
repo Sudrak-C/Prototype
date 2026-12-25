@@ -28,10 +28,11 @@ function Motion.tween(
 	return tween
 end
 
--- What fades, by class. ViewportFrames are left out: the preview fades its own.
+-- What fades, by class. Of the ViewportFrames only a gun's picture (client/Gun/Picture):
+-- the preview fades its own.
 local function fadedProperties(object: Instance): { string }?
 	if object:IsA("ViewportFrame") then
-		return nil
+		return if object.Name == "GunPicture" then { "ImageTransparency" } else nil
 	elseif object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
 		return { "BackgroundTransparency", "TextTransparency" }
 	elseif object:IsA("ImageLabel") or object:IsA("ImageButton") then

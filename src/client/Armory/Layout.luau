@@ -200,12 +200,13 @@ end
 -- The tiles of a grid of `size` (tiles plus GridPadding all round) for items
 -- of `slotType`: GridColumns across, packed from the left GridGap apart, each
 -- with its name under it. Armour tiles are tall (and smaller, to keep GridRows
--- rows); perk rings are GridRingScale of a tile. `width` is what they need.
+-- rows), weapons' are wide; perk rings are GridRingScale of a tile. `width` is what they
+-- need.
 function Layout.grid(size: Vector2, slotType: Config.SlotType): Grid
 	local columns = math.max(L.GridColumns, 1)
 	local rows = math.max(L.GridRows, 1)
 	local pad, name, gap, rowGap = L.GridPadding, L.GridNameHeight, L.GridGap, L.GridRowGap
-	local aspect = if slotType == "Armour" then L.TallAspect else 1
+	local aspect = if slotType == "Armour" then L.TallAspect elseif slotType == "Weapon" then L.WeaponTileAspect else 1
 	local square = Layout.tileSize(Vector2.new(size.X - pad * 2, size.Y - pad * 2))
 	local byHeight = ((size.Y - pad * 2 - (rows - 1) * rowGap) / rows - name) / aspect
 	local w = math.max(math.min(square, byHeight), 1)

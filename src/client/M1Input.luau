@@ -41,6 +41,8 @@ local function blockedBy(char: Model): string?
 	end
 	if LocalState.heldItem ~= nil then
 		return "an item is in the hand"
+	elseif LocalState.heldWeapon ~= nil then
+		return "a gun is in the hand"
 	end
 	local wait = ((player:GetAttribute("M1ReadyAt") :: number?) or 0) - LocalState.now()
 	if wait > 0 then

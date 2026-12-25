@@ -1,8 +1,8 @@
 --!strict
 -- Shows every hit (server/Combat/HitFeedback says when, over the Effects remote):
 -- the target's flash, the hit sound at the target, a camera kick for the attacker
--- and for the target, hit-stop on the victim when a Hunter hits, and damage numbers if they're
--- on. Parried hits get their own: a flash on the parrier and a strong kick for the
+-- and for the target, hit-stop on the victim when a Hunter hits, damage numbers if they're
+-- on, and the guns' hit marker. Parried hits get their own: a flash on the parrier and a strong kick for the
 -- attacker. Everything here only looks; the numbers are in shared/HitFeedbackConfig.
 -- The shake goes through client/CameraShake (on top of CameraLock, never in its
 -- way) and is skipped with Roblox's "Reduce Motion" setting on.
@@ -25,9 +25,17 @@ type Profile = {
 	TargetShake: Shake | false,
 	Sound: Sound | false,
 	HitStop: number,
+	Number: DamageNumbers.Small?,
+	Marker: boolean?,
+	-- Only from the guns:
+	Headshot: boolean?,
+	At: Vector3?,
 }
 
 local HitFeedback = {}
+
+-- Set by client/Gun: draws the hit marker.
+HitFeedback.onMarker = nil :: ((head: boolean) -> ())?
 
 -- Only these ever cause hit-stop; never Saviors, the Survivor or the Dummy.
 local HIT_STOP_ROLE = "Hunter"
@@ -120,6 +128,9 @@ local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any,
 	playSound(target, profile.Sound)
 	if mine and attacker == mine then
 		kick(profile.AttackerShake)
+		if profile.Marker and HitFeedback.onMarker then
+			HitFeedback.onMarker(profile.Headshot == true)
+		end
 	end
 	if mine and target == mine then
 		kick(profile.TargetShake)
@@ -128,8 +139,14 @@ local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any,
 	if type(stop) == "number" and stop > 0 and attacker and attacker:GetAttribute("Role") == HIT_STOP_ROLE then
 		HitStop.freeze({ target }, stop) -- only the victim: the Hunter's own combo never stalls
 	end
-	if Config.DamageNumbers and type(dealt) == "number" and dealt > 0 and showsNumber(attacker, target, mine) then
-		DamageNumbers.show(target, dealt)
+	local small = profile.Number
+	if
+		(Config.DamageNumbers or small)
+		and type(dealt) == "number"
+		and dealt > 0
+		and showsNumber(attacker, target, mine)
+	then
+		DamageNumbers.show(target, dealt, small, profile.At, profile.Headshot)
 	end
 end
 

@@ -121,6 +121,9 @@ local function onRequest(player: Player, seq: any, look: any)
 	if player:GetAttribute("HeldItem") ~= nil then
 		return -- an item is in the hand (server/Round/Items)
 	end
+	if player:GetAttribute("HeldWeapon") ~= nil then
+		return -- a gun is (server/Round/Guns)
+	end
 
 	-- Pick the combo step. Too slow -> restart; after the finisher -> restart.
 	local combo = Registry.get(player:GetAttribute("Character")).Combo

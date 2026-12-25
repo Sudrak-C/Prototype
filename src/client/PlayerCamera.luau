@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
 local WorldStage = require(script.Parent.Armory.WorldStage)
@@ -19,6 +20,12 @@ local fieldOfView = 70 -- these three as the game started with them
 local minZoom, maxZoom = 0.5, 128
 local zoomLimits: { Min: number, Max: number }? = nil -- instead of those two
 local zoomChanges = 0
+-- How far away they want it. Walls bring the camera closer, so a shorter distance only
+-- counts as wanted when they've just zoomed.
+local wantedZoom = Config.DefaultZoom
+local zoomingUntil = 0
+local ZOOM_SECONDS = 0.6 -- Roblox's own zooming is smooth and takes this long
+local zoomHeld = false
 
 local function follow()
 	local camera = workspace.CurrentCamera
@@ -37,14 +44,21 @@ local function follow()
 	end
 end
 
+local function limits(): (number, number)
+	if zoomLimits then
+		return zoomLimits.Min, zoomLimits.Max
+	end
+	return minZoom, maxZoom
+end
+
 -- The zoom can't be set, only its limits: they meet at the wanted distance until
 -- Roblox's camera script has seen it.
 local function resetZoom()
 	zoomChanges += 1
 	local change = zoomChanges
-	local closest = if zoomLimits then zoomLimits.Min else minZoom
-	local furthest = if zoomLimits then zoomLimits.Max else maxZoom
+	local closest, furthest = limits()
 	local distance = math.clamp(Config.DefaultZoom, closest, furthest)
+	wantedZoom, zoomHeld = distance, false
 	player.CameraMinZoomDistance = minZoom
 	player.CameraMaxZoomDistance = distance
 	player.CameraMinZoomDistance = distance
@@ -58,10 +72,36 @@ end
 
 -- How close and how far this player can zoom; nil = as the game started. Goes back
 -- to the normal distance first.
-function PlayerCamera.limitZoom(limits: { Min: number, Max: number }?)
-	if limits ~= zoomLimits then
-		zoomLimits = limits
+function PlayerCamera.limitZoom(new: { Min: number, Max: number }?)
+	if new ~= zoomLimits then
+		zoomLimits = new
 		task.spawn(resetZoom)
+	end
+end
+
+-- CameraLock says each frame how far away Roblox's camera is.
+function PlayerCamera.measure(distance: number)
+	if not zoomHeld and (distance > wantedZoom or os.clock() < zoomingUntil) then
+		wantedZoom = distance
+	end
+end
+
+-- Keeps the zoom as it is, whatever the mouse wheel does (while aiming a gun).
+function PlayerCamera.holdZoom(on: boolean)
+	if on == zoomHeld then
+		return
+	end
+	zoomHeld = on
+	zoomChanges += 1 -- a reset that's still waiting has nothing to do any more
+	local closest, furthest = limits()
+	if on then
+		local distance = math.clamp(wantedZoom, closest, furthest)
+		player.CameraMinZoomDistance = closest
+		player.CameraMaxZoomDistance = distance
+		player.CameraMinZoomDistance = distance
+	else
+		player.CameraMaxZoomDistance = furthest
+		player.CameraMinZoomDistance = closest
 	end
 end
 
@@ -91,6 +131,14 @@ function PlayerCamera.init()
 		fieldOfView = camera.FieldOfView
 	end
 	minZoom, maxZoom = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
+	UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseWheel then
+			zoomingUntil = os.clock() + ZOOM_SECONDS
+		end
+	end)
+	UserInputService.TouchPinch:Connect(function()
+		zoomingUntil = os.clock() + ZOOM_SECONDS
+	end)
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then
 		task.spawn(onCharacter, player.Character)

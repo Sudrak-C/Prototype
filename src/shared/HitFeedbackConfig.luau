@@ -38,6 +38,10 @@
 --                  Saviors, the Survivor or the Dummy never freeze anything,
 --                  whatever this says. Only the animations stop, never the
 --                  movement or the server. 0 = none.
+--   Number         damage numbers for this profile even with DamageNumbers off:
+--                  { TextSize, HeadTextSize }, small and at the place that was hit
+--   Marker         true: a hit marker on the attacker's crosshair (client/Gun)
+-- A gun's hit also says Headshot (true / false) and At (where it hit).
 --
 -- Camera shake never happens with Roblox's "Reduce Motion" setting on, and goes
 -- through client/CameraShake, so it never fights the camera lock or the aim.
@@ -45,7 +49,7 @@
 local WHITE = Color3.fromRGB(255, 255, 255)
 
 local HitFeedbackConfig = {
-	-- Floating numbers above the target with the damage dealt.
+	-- Floating numbers above the target with the damage dealt, for every profile.
 	DamageNumbers = false,
 	-- Who sees them: "Attacker", "Involved" (attacker and target) or "Everyone".
 	DamageNumberViewers = "Attacker",
@@ -97,14 +101,17 @@ local HitFeedbackConfig = {
 			Sound = { SoundId = "", Volume = 1, PlaybackSpeed = 0.9, PitchVary = 0.06, MaxDistance = 100 },
 			HitStop = 0.1,
 		},
-		-- Weapons (none yet). A small shake for the shooter and the target and a
-		-- sound; no flash and never any hit-stop, also from a Hunter.
+		-- The Survivor's guns: the target only flinches a tiny bit, also from a gun that
+		-- hits 17 times a second. The shooter has the recoil already. No flash and never
+		-- any hit-stop.
 		Gun = {
 			Flash = false,
-			AttackerShake = { Amount = 0.12, Turn = 0.3, Fov = 0 },
-			TargetShake = { Amount = 0.25, Turn = 0.4, Fov = 0 },
+			AttackerShake = false,
+			TargetShake = { Amount = 0.05, Turn = 0.4, Fov = 0 },
 			Sound = { SoundId = "", Volume = 0.7, PlaybackSpeed = 1, PitchVary = 0.1, MaxDistance = 90 },
 			HitStop = 0,
+			Number = { TextSize = 16, HeadTextSize = 21 },
+			Marker = true,
 		},
 	},
 

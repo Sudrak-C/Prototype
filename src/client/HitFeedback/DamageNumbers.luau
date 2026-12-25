@@ -1,6 +1,7 @@
 --!strict
 -- A number above the body that was hit: pops in big, floats up and fades out.
--- Only with HitFeedbackConfig.DamageNumbers on; its DamageNumber has the look.
+-- Only with HitFeedbackConfig.DamageNumbers on, or for a profile with a Number of its
+-- own, which is smaller and starts where the shot hit. DamageNumber has the look.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -9,6 +10,8 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Hi
 
 local N = Config.DamageNumber
 
+export type Small = { TextSize: number, HeadTextSize: number }
+
 local DamageNumbers = {}
 
 local function text(amount: number): string
@@ -16,7 +19,7 @@ local function text(amount: number): string
 	return if rounded == math.floor(rounded) then tostring(math.floor(rounded)) else string.format("%.1f", rounded)
 end
 
-function DamageNumbers.show(target: Model, amount: number)
+function DamageNumbers.show(target: Model, amount: number, small: Small?, at: Vector3?, head: boolean?)
 	local part = target:FindFirstChild("Head") or target.PrimaryPart or target:FindFirstChild("HumanoidRootPart")
 	if not (part and part:IsA("BasePart")) then
 		return
@@ -25,11 +28,18 @@ function DamageNumbers.show(target: Model, amount: number)
 	local angle = math.random() * math.pi * 2
 	local side = math.random() * N.Spread
 	local start = Vector3.new(math.cos(angle) * side, N.Height, math.sin(angle) * side)
+	local textSize = N.TextSize
+	if small then
+		textSize = if head then small.HeadTextSize else small.TextSize
+		if at then
+			start = at - part.Position + start * Vector3.new(1, 0.4, 1)
+		end
+	end
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "DamageNumber"
 	gui.Adornee = part
-	gui.Size = UDim2.fromOffset(N.TextSize * 4, N.TextSize * 2)
+	gui.Size = UDim2.fromOffset(textSize * 4, textSize * 2)
 	gui.StudsOffsetWorldSpace = start
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
@@ -40,7 +50,7 @@ function DamageNumbers.show(target: Model, amount: number)
 	label.Size = UDim2.fromScale(1, 1)
 	label.FontFace = Font.new(N.Font.Family, N.Weight)
 	label.Text = text(amount)
-	label.TextSize = N.TextSize
+	label.TextSize = textSize
 	label.TextColor3 = N.Color
 	label.TextStrokeColor3 = N.StrokeColor
 	label.TextStrokeTransparency = N.StrokeTransparency

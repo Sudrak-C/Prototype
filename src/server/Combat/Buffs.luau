@@ -1,7 +1,8 @@
 --!strict
 -- Timed buffs on a character. The combined multipliers are mirrored to
--- attributes (Buff_Speed, Buff_Damage, Buff_AttackCooldown, Buff_AttackSpeed)
--- which Movement, Damage, M1 and the client read. Each running buff also sets Active_<id>.
+-- attributes (Buff_Speed, Buff_Damage, Buff_AttackCooldown, Buff_AttackSpeed,
+-- Buff_FireRate) which Movement, Damage, M1, the guns and the client read. Each
+-- running buff also sets Active_<id>.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -12,7 +13,7 @@ type Buff = { mods: Types.BuffMods }
 
 local Buffs = {}
 
-local KEYS = { "Speed", "Damage", "AttackCooldown", "AttackSpeed" }
+local KEYS = { "Speed", "Damage", "AttackCooldown", "AttackSpeed", "FireRate" }
 
 local active: { [Model]: { [string]: Buff } } = setmetatable({}, { __mode = "k" }) :: any
 

@@ -1,10 +1,10 @@
 --!strict
--- The grid of one category's items (armour, perks or items) under the loadout's
+-- The grid of one category's items (armour, perks, items or weapons) under the loadout's
 -- top row, each with its name under it: GridColumns across, packed from the
 -- left, as many rows as it needs, scrolling down. A thin scroll bar shows at its right
 -- edge only while there's more than fits and the mouse is over it.
 -- While there's more below, its bottom edge fades out (a gradient over the whole grid, in a CanvasGroup).
--- Perks are rings, armour tall boxes and items squares. Items not owned are dim.
+-- Perks are rings, armour tall boxes, items squares and weapons wide boxes. Items not owned are dim.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

@@ -13,11 +13,13 @@ local AnimationPreload = require(script.Parent.AnimationPreload)
 local LocalState = {
 	menuOpen = false, -- a full-screen menu (Shop, Armory) is open: no attacks or parry. Set by MenuChrome.
 	-- The Survivor's hotbar, set by Survivor/ItemInput: the selected slot (weapons
-	-- first, then items; nil = none), the slot of the item in the hand, and whether
-	-- it's being used.
+	-- first, then items; nil = none), the slot of the gun or the item in the hand, and
+	-- whether the item is being used.
 	selectedSlot = nil :: number?,
+	heldWeapon = nil :: number?,
 	heldItem = nil :: number?,
 	usingItem = false,
+	shotsWaiting = 0, -- fired, but not taken off the ammo by the server yet. Set by Gun.
 	jumpTaken = false, -- Space is for a lever or the heli now. Set by Round/LeverInput.
 }
 

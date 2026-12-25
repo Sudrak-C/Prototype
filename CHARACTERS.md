@@ -79,7 +79,7 @@ Everything is in `src/shared/VfxConfig.luau`: the texture ids, the tint, the lim
 
 - **Which character someone gets.** The roll picks an entity by its shop name, and the round looks up its character with `Registry.findByName`: "Siren Head" is the character with the `Id` `sirenhead`, or with that `DisplayName`. So a new character is used in rounds as soon as its name matches the one in `ShopConfig`. Entities without a character aren't picked for real players; if none in their list has one, they get `RoundConfig.FallbackEntities`.
 - **The Survivor** is always an R6 version of the player's own avatar (the default character, `server/Round/SurvivorBody.luau`). Their health, damage reduction, speed, stamina, perks and consumables come from the equipped loadout: values in `ArmoryConfig`, code in `server/Round/SurvivorKit.luau` and `Items.luau`.
-- **The Survivor's own movement** (crouch, slide, vault, wall run) and the state guns will read are in `SURVIVOR_MOVEMENT.md`.
+- **The Survivor's own movement** (crouch, slide, vault, wall run) and the state the guns read are in `SURVIVOR_MOVEMENT.md`, the guns in `GUNS.md`.
 - **Sides.** The Survivor and the Saviors can't hurt each other while a round runs (`RoundConfig.FriendlyFire`). Outside rounds nothing changed. `TargetRoles` still applies on top.
 - **Damage.** `Damage.apply` also reads two attributes on the target's model: `Invulnerable` (nothing happens to it; the held Hunter has it) and `DamageReduction` (0.25 = 25% less). `Damage.onHit(fn)` calls `fn(info, target, dealt)` after every hit that wasn't parried. Each hit's feedback is described under Hit feedback below.
 - **Items.** Holding an item's key uses it. With an item in the hand there's no punching (`server/Round/Items.luau`, `client/Survivor`).
@@ -135,7 +135,7 @@ To pick a profile, add a `Feedback` field to the attack table, next to `Damage`:
 | left out (`nil`) | `Default`: melee, punchy. |
 | `"Light"` | Smaller flash and shake (the Rake's claws). |
 | `"Heavy"` | Stronger shake and a wider view for a moment (Smash, Headbutt, Siren Head's swings). |
-| `"Gun"` | For weapons: a small shake for the shooter and the target, a sound, no flash, never hit-stop. |
+| `"Gun"` | The Survivor's guns: a tiny shake for the target, a sound, small damage numbers and a hit marker for the shooter, no flash, never hit-stop. |
 | `{ Profile = "Heavy", HitStop = 0.12, TargetShake = { Amount = 1 } }` | A profile with some numbers changed. A table inside only changes the fields it names. `Flash = false` (or `AttackerShake`, `TargetShake`, `Sound`) turns that part off. |
 | `false` | No feedback at all. Sonic Blast and Deafening Cry use it, because their waves already have their own. |
 
@@ -147,7 +147,7 @@ Where the field goes:
 Rules that always apply:
 - **Hit-stop only comes from Hunters.** When the attacker's `Role` is `"Hunter"`, the target's animations also freeze for the profile's `HitStop` seconds (Default 0.06, Light 0.04, Heavy 0.1, Gun 0). The Hunter itself never freezes, so its own combo and abilities flow on. Hits by Saviors, the Survivor or the Dummy never freeze anything. Only the animations stop: movement and the server go on as normal. Many hits at once only make the freeze last longer, never past `HitStop.MaxTotal`, and every track always gets its speed back, also if its clip changes or the body dies.
 - **Parried hits** don't use the attack's profile. They use `HitFeedbackConfig.Parried`: a short flash on the parrier and a strong kick for the attacker who was parried. The parrier gets no damage feedback.
-- **Damage numbers** above the target are off. Turn them on with `DamageNumbers = true`. `DamageNumberViewers` says who sees them, and `DamageNumber` sets how they look.
+- **Damage numbers** above the target are off, except for guns. Turn them on for everything with `DamageNumbers = true`. `DamageNumberViewers` says who sees them, and `DamageNumber` sets how they look.
 - **Shake** goes through `client/CameraShake.luau`, so it never fights the camera lock, and does nothing with Roblox's "Reduce Motion" setting on.
 - **Sounds:** every `SoundId` is `""` for now. Put an `rbxassetid://` in a profile's `Sound` to hear it.
 
