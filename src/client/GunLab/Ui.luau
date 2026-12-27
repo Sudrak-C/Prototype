@@ -157,7 +157,7 @@ function Ui.choice(
 end
 
 local function shown(value: number, step: number): string
-	return string.format(if step >= 1 then "%d" elseif step >= 0.1 then "%.1f" else "%.2f", value)
+	return string.format(if step >= 1 then "%d" elseif step >= 0.1 then "%.1f" elseif step >= 0.01 then "%.2f" else "%.3f", value)
 end
 
 -- `read` gives the value to show; `write` gets every new one.

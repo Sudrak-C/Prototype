@@ -68,6 +68,11 @@ function LiveNumbers.short(value: number): string
 	return (string.gsub(string.gsub(string.format("%.3f", value), "0+$", ""), "%.$", ""))
 end
 
+-- By more than what's lost in counting.
+function LiveNumbers.differs(new: number, old: number): boolean
+	return math.abs(new - old) > 1e-6
+end
+
 function LiveNumbers.change(key: string, new: number, old: number): string
 	return `  {key} = {LiveNumbers.short(new)}  (was {LiveNumbers.short(old)})`
 end
@@ -103,7 +108,7 @@ function LiveNumbers.of(root: any, fields: { Field }): Set
 			local lines = {}
 			for key, old in originals do
 				local new = LiveNumbers.read(root, key)
-				if new ~= old then
+				if LiveNumbers.differs(new, old) then
 					table.insert(lines, LiveNumbers.change(key, new, old))
 				end
 			end

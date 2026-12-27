@@ -4,7 +4,6 @@
 -- this only says what they're doing (stance, reload, shots) and plays the Survivor's own
 -- movement clips under it. Slider changes show at once, since they change the same gun.
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -13,10 +12,10 @@ local GunMath = require(Shared:WaitForChild("GunMath"))
 local GunModel = require(Shared:WaitForChild("GunModel"))
 local GunTuning = require(Shared:WaitForChild("GunTuning"))
 local LabConfig = require(Shared:WaitForChild("GunLabConfig"))
-local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local Loop = require(script.Parent.Parent.Gun.Loop)
 local View = require(script.Parent.Parent.Gun.View)
 local Anims = require(script.Parent.Parent.SurvivorMovement.Anims)
+local Props = require(script.Parent.Props)
 
 local D = LabConfig.Display
 
@@ -35,7 +34,7 @@ type Stand = { gun: GunConfig.Gun, root: BasePart, place: CFrame }
 export type Item = { name: string, kind: string, at: () -> CFrame?, hands: () -> CFrame? }
 
 local Display = {
-	stance = "Hold", -- "Hold", "Aim", "Walk", "Sprint" or "Crouch"
+	stance = "Hold", -- one of LOOPS
 	firing = false,
 	looped = false, -- the last single move over and over
 	paused = false,
@@ -45,9 +44,21 @@ local Display = {
 	heldReload = nil :: number?, -- 0 to 1: all of them stay at this share of a reload
 }
 
-local CLIPS = { "Idle", "Walk", "Sprint", "CrouchIdle" }
-local LOOPS = { Hold = "Idle", Aim = "Idle", Walk = "Walk", Sprint = "Sprint", Crouch = "CrouchIdle" }
-local STATES = { Hold = "Walk", Aim = "Walk", Walk = "Walk", Sprint = "Sprint", Crouch = "Crouch" }
+-- Their clips...
+local LOOPS = {
+	Hold = "Idle",
+	Aim = "Idle",
+	Walk = "Walk",
+	Sprint = "Sprint",
+	Crouch = "CrouchIdle",
+	CrawlIdle = "CrawlIdle",
+	Crawl = "Crawl",
+}
+local LANDINGS = { "LandSoft", "LandShort", "LandLong" } -- ...these play once...
+local CLIPS = { "Idle", "Walk", "Sprint", "CrouchIdle", "CrawlIdle", "Crawl", "LandSoft", "LandShort", "LandLong" }
+-- ...and the MoveState their gun sees.
+local STATES = { Sprint = "Sprint", Crouch = "Crouch", CrawlIdle = "Crawl", Crawl = "Crawl" }
+local FADE = 0.25
 local FRAME = 1 / 60
 
 local folder: Folder? = nil
@@ -59,80 +70,7 @@ local clock = 0
 local rate = 1 -- of this frame, for everything
 local stepOnce = false
 local lastMove: string? = nil
-local clipRate = -1
 local turned = 0
-
-local function part(size: Vector3, place: CFrame, color: Color3): Part
-	local new = Instance.new("Part")
-	new.Anchored = true
-	new.CanTouch = false
-	new.CastShadow = false
-	new.Material = Enum.Material.SmoothPlastic
-	new.TopSurface = Enum.SurfaceType.Smooth
-	new.Color = color
-	new.Size = size
-	new.CFrame = place
-	new.Parent = folder
-	return new
-end
-
-local function label(at: BasePart, height: number, text: string)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(130, 24)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, height, 0)
-	gui.MaxDistance = 90
-	gui.LightInfluence = 0
-	gui.Adornee = at
-	local words = Instance.new("TextLabel")
-	words.BackgroundTransparency = 1
-	words.Size = UDim2.fromScale(1, 1)
-	words.Font = UiConfig.Fonts.Body
-	words.TextSize = 19
-	words.TextColor3 = UiConfig.Colors.Text
-	words.TextStrokeColor3 = Color3.new(0, 0, 0)
-	words.TextStrokeTransparency = 0
-	words.Text = text
-	words.Parent = gui
-	gui.Parent = at
-end
-
--- A plain R6 body; our own copied if Roblox won't make one.
-local function makeBody(): Model?
-	local ok, made = pcall(function()
-		return Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
-	end)
-	local body: Model? = if ok then made else nil
-	local own = Players.LocalPlayer.Character
-	if not body and own and own:FindFirstChild("Torso") then
-		local could = own.Archivable
-		own.Archivable = true
-		body = own:Clone()
-		own.Archivable = could
-		local held = body and body:FindFirstChild("HeldGun")
-		if held then
-			held:Destroy()
-		end
-	end
-	if not body then
-		return nil
-	end
-	for name in body:GetAttributes() do
-		body:SetAttribute(name, nil)
-	end
-	for _, object in body:GetDescendants() do
-		if object:IsA("LuaSourceContainer") then
-			object:Destroy()
-		elseif object:IsA("BasePart") then
-			object.CanCollide = false
-			object.CanTouch = false
-			object.CastShadow = false
-			if ok then
-				object.Color = D.Body
-			end
-		end
-	end
-	return body
-end
 
 local function reloadSeconds(gun: GunConfig.Gun): number
 	return GunMath.reloadSeconds(gun, math.min(gun.Mag, 3))
@@ -142,8 +80,8 @@ local function readFor(dummy: Dummy): (aim: View.Aim) -> ()
 	return function(aim)
 		aim.pitch, aim.yaw = 0, 0
 		aim.aiming = Display.stance == "Aim"
-		aim.state = (STATES :: any)[Display.stance]
-		aim.still = true
+		aim.state = (STATES :: any)[Display.stance] or "Walk"
+		aim.still = Display.stance ~= "Crawl"
 		aim.reload = if Display.heldReload
 			then Display.heldReload * reloadSeconds(dummy.gun)
 			elseif dummy.reloadAt then clock - dummy.reloadAt
@@ -161,45 +99,37 @@ local function give(dummy: Dummy)
 end
 
 local function addDummy(gun: GunConfig.Gun, place: CFrame, build: number)
-	local body = makeBody()
-	local humanoid = body and body:FindFirstChildOfClass("Humanoid")
-	local root = body and body:FindFirstChild("HumanoidRootPart")
-	if not (body and humanoid and root and root:IsA("BasePart")) or build ~= building then
-		if body then
-			body:Destroy()
+	local made = Props.body(place)
+	local into = folder
+	if not made or not into or build ~= building then
+		if made then
+			made.model:Destroy()
 		end
 		return
 	end
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	humanoid.EvaluateStateMachine = false -- stands where it's put
+	local body, root = made.model, made.root
 	body.Name = "Dummy" .. gun.Id
-	root.Anchored = true
-	body:PivotTo(place * CFrame.new(0, 3, 0) * root.CFrame:ToObjectSpace(body:GetPivot()))
-	body.Parent = folder
-	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
-	animator.Parent = humanoid
+	body.Parent = into
 	local dummy: Dummy = {
 		gun = gun,
 		body = body,
 		root = root,
-		anims = Anims.new(animator :: Animator, CLIPS),
+		anims = Anims.new(made.animator, CLIPS),
 		place = place,
 		reloadAt = nil,
 		reloads = 0,
 		shotAt = 0,
 		againAt = nil,
 	}
-	dummy.anims:setLoop((LOOPS :: any)[Display.stance])
-	label(root, 4, gun.Name)
+	dummy.anims:setLoop((LOOPS :: any)[Display.stance], 0)
+	Props.label(root, 4, gun.Name)
 	table.insert(dummies, dummy)
-	clipRate = -1
 	give(dummy)
 end
 
-local function addStand(gun: GunConfig.Gun, place: CFrame)
-	part(Vector3.new(0.35, D.GunHeight - 0.5, 0.35), place * CFrame.new(0, (D.GunHeight - 0.5) / 2, 0), D.Stand)
-	part(Vector3.new(1.6, 0.2, 1.6), place * CFrame.new(0, 0.1, 0), D.Stand)
+local function addStand(into: Folder, gun: GunConfig.Gun, place: CFrame)
+	Props.part(into, Vector3.new(0.35, D.GunHeight - 0.5, 0.35), place * CFrame.new(0, (D.GunHeight - 0.5) / 2, 0), D.Stand)
+	Props.part(into, Vector3.new(1.6, 0.2, 1.6), place * CFrame.new(0, 0.1, 0), D.Stand)
 	local model = GunModel.make(gun)
 	local root = model.PrimaryPart
 	if not root then
@@ -209,8 +139,8 @@ local function addStand(gun: GunConfig.Gun, place: CFrame)
 	-- Side on: the barrel to the right as you see it.
 	local at = place * CFrame.new(0, D.GunHeight, 0) * CFrame.Angles(0, math.rad(-90), 0)
 	model:PivotTo(at * root.CFrame:ToObjectSpace(model:GetPivot()))
-	model.Parent = folder
-	label(root, 1.6, gun.Name)
+	model.Parent = into
+	Props.label(root, 1.6, gun.Name)
 	table.insert(stands, { gun = gun, root = root, place = at })
 end
 
@@ -227,27 +157,12 @@ local function clear()
 	end
 end
 
--- The top of the ground under all of it, so nothing sticks out of the floor.
-local function height(size: Vector2): number
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: Instance, folder :: Instance }
-	params.RespectCanCollide = true
-	local top = floor.Position.Y
-	for x = -1, 1 do
-		for z = -1, 1 do
-			local at = (floor * CFrame.new(x * size.X / 2, 12, z * size.Y / 2)).Position
-			local hit = workspace:Raycast(at, Vector3.new(0, -30, 0), params)
-			if hit then
-				top = math.max(top, hit.Position.Y)
-			end
-		end
-	end
-	return top
-end
-
 local function build()
 	clear()
+	local into = folder
+	if not into then
+		return
+	end
 	local build = building
 	local list: { GunConfig.Gun } = {}
 	for i, gun in GunConfig.Guns do
@@ -256,33 +171,30 @@ local function build()
 		end
 	end
 	local wide = math.max(#list * D.Spacing + 4, 16)
-	local deep = D.RowGap + 10
-	local top = height(Vector2.new(wide, deep))
+	local size = Vector2.new(wide, D.RowGap + 10)
+	local top = Props.height(floor, size, into)
 	local base = floor.Rotation + Vector3.new(floor.X, top + 0.5, floor.Z)
-	local ground = part(Vector3.new(wide, 0.5, deep), base * CFrame.new(0, -0.25, 0), D.Floor)
-	ground.Name = "Floor"
-	for i = 1, math.max(math.ceil(wide / 20), 1) do
-		local lamp = part(Vector3.one * 0.2, base * CFrame.new((i - 0.5) * 20 - math.ceil(wide / 20) * 10, 13, 7), D.Floor)
-		lamp.Transparency = 1
-		lamp.CanCollide = false
-		lamp.CanQuery = false
-		local light = Instance.new("PointLight")
-		light.Range = D.LightRange
-		light.Brightness = D.LightBrightness
-		light.Parent = lamp
+	Props.floor(into, size, base)
+	-- In front of the dummies and over the guns.
+	local lamps = math.max(math.ceil(wide / D.LampSpacing), 1)
+	for i = 1, lamps do
+		Props.lamp(into, base * CFrame.new((i - (lamps + 1) / 2) * D.LampSpacing, 12, 7))
 	end
 	for i, gun in list do
 		local x = (i - (#list + 1) / 2) * D.Spacing
-		addStand(gun, base * CFrame.new(x, 0, D.RowGap / 2))
+		addStand(into, gun, base * CFrame.new(x, 0, D.RowGap / 2))
 		-- They face you.
 		task.spawn(addDummy, gun, base * CFrame.new(x, 0, -D.RowGap / 2) * CFrame.Angles(0, math.pi, 0), build)
 	end
 end
 
 -- How long a single move takes, before a repeated one starts again.
-local function secondsOf(move: string, gun: GunConfig.Gun): number
-	if move == "Reload" then
-		return reloadSeconds(gun)
+local function secondsOf(move: string, dummy: Dummy): number
+	local clip = dummy.anims.tracks[move]
+	if clip then
+		return clip.Length
+	elseif move == "Reload" then
+		return reloadSeconds(dummy.gun)
 	elseif move == "Equip" then
 		return GunConfig.EquipSeconds
 	end
@@ -301,8 +213,10 @@ local function start(dummy: Dummy, move: string)
 		dummy.reloadAt = nil
 		View.drop(dummy.body)
 		give(dummy)
+	elseif table.find(LANDINGS, move) then
+		dummy.anims:play(move, 0.1, rate)
 	end
-	dummy.againAt = if Display.looped then clock + secondsOf(move, dummy.gun) + D.LoopPause else nil
+	dummy.againAt = if Display.looped then clock + secondsOf(move, dummy) + D.LoopPause else nil
 end
 
 -- Every frame while it's shown.
@@ -315,7 +229,7 @@ local function update(dt: number)
 			for _, name in CLIPS do
 				local track = dummy.anims.tracks[name]
 				if track and track.IsPlaying then
-					track.TimePosition += FRAME * GunTuning.slow
+					track.TimePosition += FRAME * GunTuning.slow * Props.rateOf(name)
 				end
 			end
 		end
@@ -324,12 +238,10 @@ local function update(dt: number)
 	local clips = if Display.paused then 0 else GunTuning.slow
 	for _, dummy in dummies do
 		dummy.anims:update()
-		if clips ~= clipRate then
-			for _, name in CLIPS do
-				local track = dummy.anims.tracks[name]
-				if track then
-					track:AdjustSpeed(clips)
-				end
+		for _, name in CLIPS do
+			local track = dummy.anims.tracks[name]
+			if track and track.WeightTarget > 0 then -- (one that's going stands still)
+				dummy.anims:setSpeed(name, clips * Props.rateOf(name))
 			end
 		end
 		local gun = dummy.gun
@@ -344,7 +256,6 @@ local function update(dt: number)
 			start(dummy, lastMove)
 		end
 	end
-	clipRate = clips
 	if Display.turning then
 		turned += D.TurnSpeed * dt
 		for _, stand in stands do
@@ -360,18 +271,15 @@ end
 -- Builds it in front of the player.
 function Display.show()
 	Display.remove()
-	local char = Players.LocalPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not (root and root:IsA("BasePart")) then
+	local place = Props.before(D.Forward)
+	if not place then
 		return
 	end
 	local new = Instance.new("Folder")
 	new.Name = "GunLabDisplay"
 	new.Parent = workspace
 	folder = new
-	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-	look = if look.Magnitude > 0.01 then look.Unit else -Vector3.zAxis
-	floor = CFrame.lookAlong(root.Position - Vector3.new(0, 3, 0), look) * CFrame.new(0, 0, -D.Forward)
+	floor = place
 	build()
 	Loop.add("Render", "GunLabDisplay", update)
 end
@@ -398,13 +306,12 @@ end
 
 function Display.setStance(stance: string)
 	Display.stance = stance
-	clipRate = -1
 	for _, dummy in dummies do
-		dummy.anims:setLoop((LOOPS :: any)[stance])
+		dummy.anims:setLoop((LOOPS :: any)[stance], FADE)
 	end
 end
 
--- "Fire", "Reload", "Pump" or "Equip", on all of them.
+-- "Fire", "Reload", "Pump", "Equip" or one of LANDINGS, on all of them.
 function Display.play(move: string)
 	lastMove = move
 	for _, dummy in dummies do

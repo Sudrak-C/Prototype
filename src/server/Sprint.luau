@@ -93,6 +93,17 @@ local function reset(player: Player)
 	end
 end
 
+-- The sprint's speed was changed while they play (the test panel).
+function Sprint.refresh(player: Player)
+	local s = states[player]
+	local char = player.Character
+	if s and char then
+		s.settings = settingsFor(player)
+		char:SetAttribute("SprintMultiplier", if s.sprinting then s.settings.SpeedMultiplier else nil)
+		Movement.refresh(char)
+	end
+end
+
 -- Gives stamina at once (an Adrenaline Shot), up to the maximum.
 function Sprint.give(player: Player, amount: number)
 	local s = states[player]

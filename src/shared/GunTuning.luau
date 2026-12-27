@@ -195,7 +195,7 @@ function GunTuning.text(): string
 		if original then
 			for key in byKey do
 				local new, old = Live.read(gun, key), Live.read(original, key)
-				if new ~= old and type(new) == "number" then
+				if type(new) == "number" and Live.differs(new, old or 0) then
 					table.insert(changes, Live.change(key, new, old or 0))
 				end
 			end

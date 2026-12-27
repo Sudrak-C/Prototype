@@ -58,19 +58,59 @@ local GunLabConfig = {
 		{ Use = "fire", Words = { "fire", "echo", "supressor", "shoot", "shot", "gun", "bang", "blast" } },
 	},
 
-	-- The gun display, only on the tester's screen. Studs.
+	-- The gun display, only on the tester's screen. Studs. The game's own Lighting (its sun
+	-- and its Bloom) stays on in it, so nothing here may be near white or lit strongly:
+	-- together that glows.
 	Display = {
 		Forward = 26, -- from the player to its middle
 		Spacing = 7,
 		RowGap = 11,
 		GunHeight = 3.4,
 		TurnSpeed = 40, -- degrees per second
-		Floor = Color3.fromRGB(116, 113, 108),
+		Material = Enum.Material.Concrete, -- of the floor and the stands: matte
+		Floor = Color3.fromRGB(70, 69, 66),
 		Stand = Color3.fromRGB(38, 37, 36),
-		Body = Color3.fromRGB(196, 192, 184),
+		Body = Color3.fromRGB(114, 112, 108), -- of the dummies
 		LoopPause = 0.6, -- seconds between two rounds of a repeated move
-		LightRange = 34,
-		LightBrightness = 1.4,
+		LampSpacing = 20,
+		LightRange = 24,
+		LightBrightness = 0.3,
+	},
+
+	-- The dummy of the MOVEMENT section. It uses the colours and the light of Display.
+	MoveDummy = {
+		Forward = 11, -- from the player
+		Floor = 14, -- studs wide
+		Marks = 6, -- in a row, on the floor under it...
+		MarkGap = 2, -- ...and how far apart. They pass at the speed it goes.
+		Pause = 0.6, -- seconds between two rounds of a clip that plays once
+		Clips = {
+			{ "Idle", "idle" },
+			{ "Walk", "walk" },
+			{ "Sprint", "sprint" },
+			{ "Jump", "jump" },
+			{ "Fall", "fall" },
+			{ "Climb", "ladder" },
+			{ "LandSoft", "land soft" },
+			{ "LandShort", "land short" },
+			{ "LandLong", "land long" },
+			{ "CrouchIdle", "crouch idle" },
+			{ "CrouchWalk", "crouch walk" },
+			{ "CrouchToCrawl", "into crawl" },
+			{ "CrawlIdle", "crawl idle" },
+			{ "Crawl", "crawl" },
+			{ "CrawlToCrouch", "out of crawl" },
+			{ "SlideStart", "slide start" },
+			{ "SlideLoop", "slide" },
+			{ "SlideJump", "slide jump" },
+			{ "VaultLow1", "vault low 1" },
+			{ "VaultLow2", "vault low 2" },
+			{ "VaultMedium", "vault high" },
+			{ "WallRunLeft", "wall run left" },
+			{ "WallRunRight", "wall run right" },
+			{ "WallJumpLeft", "wall jump left" },
+			{ "WallJumpRight", "wall jump right" },
+		} :: { { any } },
 	},
 
 	-- The monster line-up. Built by the server from every character with a rig.

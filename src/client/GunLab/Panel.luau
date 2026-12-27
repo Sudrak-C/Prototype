@@ -10,7 +10,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunMath = require(Shared:WaitForChild("GunMath"))
 local GunTuning = require(Shared:WaitForChild("GunTuning"))
+local MovementTuning = require(Shared:WaitForChild("MovementTuning"))
 local LabConfig = require(Shared:WaitForChild("GunLabConfig"))
+local Live = require(Shared:WaitForChild("LiveNumbers"))
 local Quality = require(Shared:WaitForChild("GunQuality"))
 local Gun = require(script.Parent.Parent.Gun)
 local LocalState = require(script.Parent.Parent.LocalState)
@@ -21,6 +23,7 @@ local FreeCamera = require(script.Parent.FreeCamera)
 local LagCheck = require(script.Parent.LagCheck)
 local MatchView = require(script.Parent.MatchView)
 local Monsters = require(script.Parent.Monsters)
+local MoveDummy = require(script.Parent.MoveDummy)
 local Ui = require(script.Parent.Ui)
 
 local Panel = {}
@@ -50,7 +53,7 @@ local monsterText: TextLabel? = nil
 local markOnly: ((value: any) -> ())? = nil
 local monsterNames: Frame? = nil
 local monstersOn: Ui.Toggle? = nil
-local waitingToSend: { [string]: { gun: GunConfig.Gun, key: string, value: number } } = {}
+local waitingToSend: { [string]: { any } } = {}
 local sending = false
 local flying: Ui.Toggle? = nil
 
@@ -80,9 +83,9 @@ local function sendDev()
 	try("Dev", dev.infinite, dev.noReload, dev.slow)
 end
 
--- The newest value of each slider, a few times a second.
-local function send(gun: GunConfig.Gun, key: string, value: number)
-	waitingToSend[gun.Id .. key] = { gun = gun, key = key, value = value }
+-- The newest value of each slider (`what`), a few times a second.
+local function send(what: string, action: string, ...: any)
+	waitingToSend[what] = table.pack(action, ...) :: any
 	if sending then
 		return
 	end
@@ -92,7 +95,9 @@ local function send(gun: GunConfig.Gun, key: string, value: number)
 		local all = waitingToSend
 		waitingToSend = {}
 		for _, change in all do
-			task.spawn(ask, "Tune", change.gun.Id, change.key, change.value)
+			task.spawn(function()
+				ask(table.unpack(change :: any))
+			end)
 		end
 	end)
 end
@@ -259,7 +264,7 @@ local function fillTuning(body: Frame)
 			GunTuning.set(gun, field.Key, value)
 			-- The looks are only this screen's; the server has to know the rest.
 			if not (string.find(field.Key, "^Pose%.") or string.find(field.Key, "^Fx%.")) then
-				send(gun, field.Key, value)
+				send(gun.Id .. field.Key, "Tune", gun.Id, field.Key, value)
 			end
 		end)
 		table.insert(sliders, { slider = slider, gun = gun })
@@ -403,9 +408,21 @@ local function fillDisplay(body: Frame)
 		{ "Walk", "walk" },
 		{ "Sprint", "sprint" },
 		{ "Crouch", "crouch" },
+		{ "CrawlIdle", "crawl idle" },
+		{ "Crawl", "crawl" },
 	}, Display.stance, Display.setStance)
 	local moves = Ui.grid(body, 3)
-	for _, entry in { { "Fire", "fire once" }, { "Reload", "reload" }, { "Pump", "pump / bolt" }, { "Equip", "equip" } } do
+	for _, entry in
+		{
+			{ "Fire", "fire once" },
+			{ "Reload", "reload" },
+			{ "Pump", "pump / bolt" },
+			{ "Equip", "equip" },
+			{ "LandSoft", "land soft" },
+			{ "LandShort", "land short" },
+			{ "LandLong", "land long" },
+		}
+	do
 		Ui.button(moves, entry[2], function()
 			Display.play(entry[1])
 		end)
@@ -451,6 +468,92 @@ local function fillDisplay(body: Frame)
 	Ui.choice(body, 3, names, Display.only or 0, function(value)
 		Display.setOnly(if value == 0 then nil else value)
 	end)
+end
+
+local moveSliders: { Ui.Slider } = {}
+
+local function fillMovement(body: Frame)
+	local shown: Ui.Toggle
+	local function show(on: boolean)
+		if not on then
+			FreeCamera.stop()
+			MoveDummy.remove()
+		elseif not MoveDummy.show() then
+			say("you have no body to put it in front of")
+		end
+		shown.set(MoveDummy.isShown())
+	end
+	local top = Ui.grid(body, 2)
+	shown = Ui.toggle(top, "SHOW DUMMY", MoveDummy.isShown(), show)
+	Ui.toggle(top, "over and over", MoveDummy.looped, function(on)
+		MoveDummy.looped = on
+	end)
+	Ui.text(body, "plays", true)
+	Ui.choice(body, 3, LabConfig.MoveDummy.Clips, MoveDummy.now(), function(name)
+		MoveDummy.play(name)
+		if not MoveDummy.isShown() then
+			show(true)
+		end
+	end)
+	Ui.text(body, "and goes", true)
+	Ui.choice(body, 4, {
+		{ "Forward", "forward" },
+		{ "Back", "back" },
+		{ "Left", "left" },
+		{ "Right", "right" },
+	}, MoveDummy.way, function(way)
+		MoveDummy.way = way
+	end)
+	Ui.slider(body, "speed of the dummy, %", 0, 200, 5, function()
+		return math.round(MoveDummy.rate * 100)
+	end, function(value)
+		MoveDummy.rate = value / 100
+	end)
+	local views = Ui.grid(body, 4)
+	for _, entry in { { "front", 180 }, { "side", 90 }, { "back", 0 } } :: { any } do
+		Ui.button(views, entry[1], function()
+			if MoveDummy.at() then
+				FreeCamera.look({ at = MoveDummy.at, distance = 9 })
+				FreeCamera.from(entry[2])
+			end
+		end)
+	end
+	Ui.button(views, "BACK", FreeCamera.stop)
+
+	Ui.text(body, "The numbers, for the dummy and for yourself. The four speeds count for every Survivor here, the rest only on your screen.", true)
+	local buttons = Ui.grid(body, 2)
+	local leaning: Ui.Toggle
+	local box: TextBox
+	Ui.button(buttons, "RESET THESE", function()
+		MovementTuning.reset()
+		try("SpeedReset")
+		for _, slider in moveSliders do
+			slider.refresh()
+		end
+		leaning.set(MovementTuning.leans())
+		say("the movement is as in SurvivorMovementConfig")
+	end)
+	Ui.button(buttons, "COPY VALUES", function()
+		Ui.showCopy(box, MovementTuning.text())
+		say("selected: press Ctrl+C")
+	end)
+	box = Ui.copyBox(body)
+	local function add(set: Live.Set, server: boolean)
+		for _, field in set.Fields do
+			table.insert(moveSliders, Ui.slider(body, field.Label, field.Min, field.Max, field.Step, function()
+				return set.get(field.Key)
+			end, function(value)
+				set.set(field.Key, value)
+				if server then
+					send(field.Key, "Speed", field.Key, value)
+				end
+			end))
+		end
+	end
+	add(MovementTuning.Speeds, true)
+	add(MovementTuning.Clips, false)
+	leaning = Ui.toggle(body, "LEAN", MovementTuning.leans(), MovementTuning.setLeans)
+	add(MovementTuning.Lean, false)
 end
 
 local function fillMonsters(body: Frame)
@@ -652,6 +755,7 @@ function Panel.open(askServer: Ask, onClose: () -> ())
 	Ui.section(scroll, "CAMERA AND SHOT", fillView)
 	Ui.section(scroll, "SLIDERS", fillTuning)
 	Ui.section(scroll, "GUN DISPLAY", fillDisplay)
+	Ui.section(scroll, "MOVEMENT", fillMovement)
 	Ui.section(scroll, "MONSTERS", fillMonsters)
 	Ui.section(scroll, "SOUNDS", fillSounds)
 	guns.open()
@@ -670,7 +774,7 @@ function Panel.open(askServer: Ask, onClose: () -> ())
 	end)
 end
 
--- Takes away everything the panel made or switched, but for changed gun numbers.
+-- Takes away everything the panel made or switched, but for changed numbers.
 function Panel.close()
 	local window = gui
 	if not window then
@@ -683,6 +787,8 @@ function Panel.close()
 	FreeCamera.stop()
 	MatchView.stop()
 	Display.remove()
+	MoveDummy.remove()
+	MoveDummy.way, MoveDummy.rate, MoveDummy.looped = "Forward", 1, false
 	for what in Display.hidden do
 		Display.hidden[what] = false
 	end
@@ -699,6 +805,7 @@ function Panel.close()
 	table.clear(sliders)
 	table.clear(soundRows)
 	table.clear(viewSliders)
+	table.clear(moveSliders)
 	table.clear(slowMarks)
 	table.clear(waitingToSend)
 	refill, tunedText, lagText, lagSection, statsText, monsterText = nil, nil, nil, nil, nil, nil

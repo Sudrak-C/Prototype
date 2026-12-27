@@ -12,13 +12,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage.Shared
+local CombatConfig = require(Shared.CombatConfig)
 local GunConfig = require(Shared.GunConfig)
 local GunTuning = require(Shared.GunTuning)
 local LabConfig = require(Shared.GunLabConfig)
 local MoveRules = require(Shared.MoveRules)
+local MovementConfig = require(Shared.SurvivorMovementConfig)
+local MovementTuning = require(Shared.MovementTuning)
 local CharacterService = require(script.Parent.CharacterService)
 local Commands = require(script.Parent.Commands)
+local Sprint = require(script.Parent.Sprint)
 local Guns = require(script.Parent.Round.Guns)
+local SurvivorMoves = require(script.Parent.Round.SurvivorMoves)
 local Monsters = require(script.Monsters)
 
 local GunLab = {}
@@ -112,6 +117,22 @@ local function findSounds(): { any }
 	return list
 end
 
+-- Gives every Survivor the speeds that are in SurvivorMovementConfig now.
+local function useSpeeds()
+	local stats = CombatConfig.DefaultCharacter.Stats -- for bodies that come later
+	local more = MovementConfig.Walk.Speed - stats.WalkSpeed
+	stats.WalkSpeed = MovementConfig.Walk.Speed
+	for _, player in Players:GetPlayers() do
+		local char = player.Character
+		local base = char and char:GetAttribute("BaseWalkSpeed")
+		if char and type(base) == "number" and MoveRules.isSurvivorBody(char) then
+			char:SetAttribute("BaseWalkSpeed", base + more) -- (what their items add stays)
+			SurvivorMoves.refresh(player)
+			Sprint.refresh(player)
+		end
+	end
+end
+
 local actions: { [string]: (player: Player, ...any) -> (boolean, any) } = {}
 
 function actions.Open(player)
@@ -119,7 +140,7 @@ function actions.Open(player)
 	return true
 end
 
--- Everything as it was, but for the numbers of the guns: those stay until they're reset.
+-- Everything as it was, but for changed numbers: those stay until they're reset.
 function actions.Close(player)
 	testers[player] = nil
 	Guns.setDev(player, nil)
@@ -171,6 +192,21 @@ function actions.Reset(_, id)
 	return gun ~= nil, nil
 end
 
+function actions.Speed(player, key, value)
+	tuners[player] = true
+	local ok = MovementTuning.Speeds.set(key, value)
+	if ok then
+		useSpeeds()
+	end
+	return ok, nil
+end
+
+function actions.SpeedReset()
+	MovementTuning.Speeds.reset()
+	useSpeeds()
+	return true
+end
+
 function actions.Sounds()
 	return true, findSounds()
 end
@@ -195,10 +231,12 @@ local function leave(player: Player)
 	local tuned = tuners[player]
 	testers[player], allowed[player], tuners[player] = nil, nil, nil
 	if tuned and next(tuners) == nil then
-		-- The last one gone: the guns are as in GunConfig again.
+		-- The last one gone: the guns and the speeds are as in their configs again.
 		for _, gun in GunConfig.Guns do
 			GunTuning.reset(gun)
 		end
+		MovementTuning.Speeds.reset()
+		useSpeeds()
 	end
 end
 

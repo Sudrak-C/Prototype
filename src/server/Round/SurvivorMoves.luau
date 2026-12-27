@@ -144,6 +144,14 @@ local function setPosture(mover: Mover, posture: MoveRules.Posture)
 	slowDown(mover)
 end
 
+-- The speeds were changed while they play (the test panel).
+function SurvivorMoves.refresh(player: Player)
+	local mover = movers[player]
+	if mover then
+		slowDown(mover)
+	end
+end
+
 local function finish(mover: Mover)
 	if mover.move then
 		mover.last = mover.move

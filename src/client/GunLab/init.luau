@@ -7,7 +7,10 @@
 --   Panel        the sections and buttons, made of Ui
 --   LagCheck     measuring, and RUN TEST
 --   FreeCamera   flying, and turning around something
+--   MatchView    holds you and the camera in one moment, to put next to a picture
 --   Display      the guns on stands and the dummies holding them
+--   MoveDummy    one dummy for the movement clips and the lean
+--   Props        what those two are made of
 --   Monsters     hitboxes and hit marks of the monster line-up
 
 local GuiService = game:GetService("GuiService")
