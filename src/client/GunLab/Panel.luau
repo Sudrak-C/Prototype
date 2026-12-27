@@ -197,19 +197,20 @@ local function fillLag(body: Frame)
 			return
 		end
 		task.spawn(function()
+			local window = gui
 			local before = table.clone(dev)
 			if not player.Character or not LocalState.heldWeapon then
 				takeGun(gunNow())
 				task.wait(1)
 			end
-			if not LocalState.heldWeapon then
+			if gui ~= window or not LocalState.heldWeapon then
 				return
 			end
 			dev.infinite, dev.noReload = true, true
 			sendDev()
 			run.Text = "STOP TEST"
 			local rows = LagCheck.run(say)
-			if not gui then
+			if gui ~= window then
 				return
 			end
 			run.Text = "RUN TEST"
@@ -304,8 +305,12 @@ local function fillMatch(body: Frame)
 		Ui.button(grid, view.Name, function()
 			FreeCamera.stop()
 			if not LocalState.heldWeapon then
+				local window = gui
 				takeGun(gunNow())
 				task.wait(0.6)
+				if gui ~= window then
+					return -- closed meanwhile
+				end
 			end
 			say(if MatchView.show(i) then view.Name else "take a gun first")
 			slider.refresh()

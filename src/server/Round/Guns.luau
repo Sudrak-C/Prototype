@@ -129,6 +129,7 @@ local function updateAiming(holder: Holder)
 	local state = stateOf(holder)
 	local on = holder.wantsAim
 		and weapon ~= nil
+		and holder.reloadAt == nil
 		and (AIM_STATES[state] == true or isLyingStill(holder, state))
 		and not isBlocked(holder)
 	if on == holder.aiming then

@@ -113,8 +113,8 @@ local ArmoryConfig = {
 		Weapon2 = "Warden",
 	} :: { [string]: string },
 
-	-- A survivor's stats before any item; health, speed and stamina come from the
-	-- default character and MatchConfig.Sprint (see ArmoryStats).
+	-- A survivor's stats before any item; health, speed and stamina come from the default
+	-- character, SurvivorMovementConfig and MatchConfig.Sprint (see ArmoryStats).
 	BaseDamageReduction = 0,
 	MaxDamageReduction = 0.6, -- however much armour adds up to
 

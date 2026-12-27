@@ -85,7 +85,8 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
 
 ## What keeps them cheap
 
-- One loop (`client/Gun/Loop`) runs everything, only while someone has a gun out.
+- One loop (`client/Gun/Loop`) runs everything: the guns that are out, and the lean of the
+  Survivors nearby. With neither it stops.
 - Each client builds the gun in the hands from `GunPack` itself, without shadows or collision.
   The server only says which gun it is (the attribute `HeldGun`).
 - The shooter sees a shot at once. Others get one small message (`GunShot`), a few shots
@@ -163,8 +164,8 @@ missing one is simply silent.
 | `Shell`, `Pump`, `PumpHome` | the two shotguns |
 
 None of the old guns had a shotgun's shot, so the Mule and the Breaker use the Kodiak's, slower.
-A fire sound that belongs to another gun gets `BorrowedFire` with that gun's name. The sounds of
-a bullet hitting (`Sound`, `HeadSound`, `KillSound`) are in the `Gun` profile in `HitFeedbackConfig`.
+The sounds of a bullet hitting (`Sound`, `HeadSound`, `KillSound`) are in the `Gun` profile in
+`HitFeedbackConfig`.
 
 ## What the server checks
 

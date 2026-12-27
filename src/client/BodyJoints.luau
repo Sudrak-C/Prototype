@@ -28,6 +28,8 @@ local PLACES: { [Name]: { string } } = {
 	leftLeg = { "Torso", "Left Hip" },
 }
 
+local SAME = 1e-5 -- a joint may keep what it's given a little less exactly
+
 local bodies: { [Model]: Body } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Nil while a part of it is still missing, or if it isn't R6.
@@ -71,7 +73,8 @@ function BodyJoints.read(body: Body): { [Name]: Joint }
 		body.frame = Loop.frame
 		for name, joint in body.joints do
 			local transform = joint.Transform
-			if transform ~= body.wrote[name] then
+			local ours = body.wrote[name]
+			if not (ours and transform:FuzzyEq(ours, SAME)) then
 				body.clip[name] = transform
 			end
 			body.now[name].Transform = body.clip[name]

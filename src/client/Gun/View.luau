@@ -422,7 +422,8 @@ local function update(rig: Rig, dt: number)
 	local lying = aim.state == "Crawl"
 	rig.lowered = approach(rig.lowered, if LOWERED[aim.state] then 1 else 0, raise)
 	rig.prone = approach(rig.prone, if lying then 1 else 0, dt / PRONE_SECONDS)
-	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, raise)
+	-- Getting up it comes back as slowly as the body, or it would whip around.
+	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, if lying then raise else dt / PRONE_SECONDS)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
 	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / Config.AimSeconds)
 	-- The others' come a few times a second.

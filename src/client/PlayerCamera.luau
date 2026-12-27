@@ -160,6 +160,7 @@ function PlayerCamera.init()
 	local camera = workspace.CurrentCamera
 	if camera then
 		fieldOfView = camera.FieldOfView
+		WorldStage.gameFieldOfView = fieldOfView
 	end
 	minZoom, maxZoom = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
 	UserInputService.InputChanged:Connect(function(input, processed)

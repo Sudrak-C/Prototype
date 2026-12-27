@@ -112,7 +112,6 @@ export type Gun = {
 	ReloadWalk: number,
 	Pose: Pose,
 	Sounds: Sounds,
-	BorrowedFire: string?, -- the Id of the gun whose Fire sound this really is
 }
 
 -- How each kind of gun is held. Found with a search for the poses that show the most of the
@@ -603,7 +602,7 @@ local GunConfig = {
 			Spare = 80,
 			Reload = "Mag",
 			ReloadSeconds = 1.8,
-			ReloadTurn = 70,
+			ReloadTurn = 75,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
@@ -639,7 +638,7 @@ local GunConfig = {
 			Spare = 75,
 			Reload = "Mag",
 			ReloadSeconds = 1.9,
-			ReloadTurn = 70,
+			ReloadTurn = 75,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
@@ -675,7 +674,7 @@ local GunConfig = {
 			Spare = 45,
 			Reload = "Mag",
 			ReloadSeconds = 2.4,
-			ReloadTurn = 70,
+			ReloadTurn = 75,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
@@ -710,7 +709,7 @@ local GunConfig = {
 			Spare = 60,
 			Reload = "Mag",
 			ReloadSeconds = 3.7,
-			ReloadTurn = 70,
+			ReloadTurn = 75,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
@@ -757,7 +756,6 @@ local GunConfig = {
 				Pump = SOUND.PumpBack,
 				PumpHome = SOUND.PumpHome,
 			}),
-			BorrowedFire = "Kodiak",
 		},
 		{
 			Id = "Breaker",
@@ -793,7 +791,6 @@ local GunConfig = {
 				Pump = SOUND.PumpBack,
 				PumpHome = SOUND.PumpHome,
 			}),
-			BorrowedFire = "Kodiak",
 		},
 		{
 			Id = "Hail",

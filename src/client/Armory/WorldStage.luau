@@ -34,6 +34,10 @@ export type WorldStage = {
 
 local WorldStage = {}
 
+-- The game's own field of view (PlayerCamera sets it): the camera's may have a gun's or a
+-- shake's part in it.
+WorldStage.gameFieldOfView = nil :: number?
+
 -- What a copy of a character mustn't keep: scripts, anything that pushes or
 -- turns it, name tags and sounds.
 local REMOVED = {
@@ -186,7 +190,7 @@ end
 function WorldStage.takeCamera(parts: Parts, goal: CFrame?): () -> ()
 	local camera = Workspace.CurrentCamera
 	if not saved then
-		saved = { cframe = camera.CFrame, fieldOfView = camera.FieldOfView }
+		saved = { cframe = camera.CFrame, fieldOfView = WorldStage.gameFieldOfView or camera.FieldOfView }
 	end
 	local from = saved :: Saved
 	local fieldOfView = WorldStage.fieldOfView(parts)

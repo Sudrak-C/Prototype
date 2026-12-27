@@ -1,11 +1,12 @@
 --!strict
--- A survivor's stats with a loadout on: the default character's health and
--- speed and the sprint stamina (the same values the round uses), plus what the
+-- A survivor's stats with a loadout on: the default character's health, the Survivor's
+-- walk speed and the sprint stamina (the same values the round uses), plus what the
 -- equipped items add (ArmoryConfig Stats). Applied to the Survivor at the start
 -- of a round (server/Round/SurvivorKit).
 
 local CombatConfig = require(script.Parent.CombatConfig)
 local MatchConfig = require(script.Parent.MatchConfig)
+local MovementConfig = require(script.Parent.SurvivorMovementConfig)
 local Config = require(script.Parent.ArmoryConfig)
 
 export type Totals = {
@@ -18,11 +19,10 @@ export type Totals = {
 local ArmoryStats = {}
 
 function ArmoryStats.base(): Totals
-	local default = CombatConfig.DefaultCharacter
 	return {
-		Health = default.Stats.MaxHealth,
+		Health = CombatConfig.DefaultCharacter.Stats.MaxHealth,
 		DamageReduction = Config.BaseDamageReduction,
-		MoveSpeed = default.Stats.WalkSpeed,
+		MoveSpeed = MovementConfig.Walk.Speed,
 		Stamina = MatchConfig.Sprint.MaxStamina,
 	}
 end

@@ -4,6 +4,7 @@
 -- real camera, pose and effects are what's held, so what it shows is what the game does.
 -- hold() is only the reload; everything else goes on.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -17,10 +18,12 @@ local View = require(script.Parent.Parent.Gun.View)
 
 local MatchView = {}
 
+local player = Players.LocalPlayer
+
 local SETTLE = 0.5 -- seconds until the pose and the camera are there
 local TARGET = 24 -- studs to what the shot hits, or to a wall before that
 
-type Held = { char: Model, root: BasePart, look: Vector3 }
+type Held = { char: Model, root: BasePart, look: Vector3, watch: { RBXScriptConnection } }
 
 local held: Held? = nil
 local reload: number? = nil -- 0 to 1
@@ -32,12 +35,14 @@ local function letGoOfBody()
 	if not last then
 		return
 	end
+	for _, connection in last.watch do
+		connection:Disconnect()
+	end
 	last.root.Anchored = false
 	View.still(last.char, nil)
 	CameraShake.holdPunch(nil, 0, 1)
 	CameraLock.holdLook(nil)
 end
-
 
 -- Shows one of GunLabConfig.Views. Needs a gun in the hands; false without one.
 function MatchView.show(index: number): boolean
@@ -55,6 +60,11 @@ function MatchView.show(index: number): boolean
 		char = char,
 		root = root,
 		look = if look.Magnitude > 0.01 then look.Unit else -Vector3.zAxis,
+		-- With another body the mouse and the gun are the player's again.
+		watch = {
+			player.CharacterRemoving:Connect(MatchView.stop),
+			player.CharacterAdded:Connect(MatchView.stop),
+		},
 	}
 	held, reload = body, view.Reload
 	root.Anchored = true
@@ -84,7 +94,12 @@ end
 -- Holds a reload at this share of it, 0 to 1; nil lets it go.
 function MatchView.hold(share: number?)
 	reload = share
-	if held then
+	local body = held
+	if body then
+		-- Nothing of a shot that was held, or is about to be.
+		turn += 1
+		View.still(body.char, nil)
+		CameraShake.holdPunch(nil, 0, 1)
 		Gun.held = { reload = share, still = true }
 	else
 		Gun.held = if share then { reload = share } else nil

@@ -12,7 +12,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage.Shared
-local CombatConfig = require(Shared.CombatConfig)
 local GunConfig = require(Shared.GunConfig)
 local GunTuning = require(Shared.GunTuning)
 local LabConfig = require(Shared.GunLabConfig)
@@ -117,11 +116,13 @@ local function findSounds(): { any }
 	return list
 end
 
--- Gives every Survivor the speeds that are in SurvivorMovementConfig now.
+local walkSpeed = MovementConfig.Walk.Speed -- what the bodies that are here have
+
+-- Gives every Survivor the speeds that are in SurvivorMovementConfig now. Bodies that
+-- come later get them by themselves (ArmoryStats).
 local function useSpeeds()
-	local stats = CombatConfig.DefaultCharacter.Stats -- for bodies that come later
-	local more = MovementConfig.Walk.Speed - stats.WalkSpeed
-	stats.WalkSpeed = MovementConfig.Walk.Speed
+	local more = MovementConfig.Walk.Speed - walkSpeed
+	walkSpeed = MovementConfig.Walk.Speed
 	for _, player in Players:GetPlayers() do
 		local char = player.Character
 		local base = char and char:GetAttribute("BaseWalkSpeed")

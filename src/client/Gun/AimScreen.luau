@@ -41,7 +41,7 @@ end
 
 -- `share` = how far into aiming, 0 to 1.
 function AimScreen.set(share: number)
-	if share == shown then
+	if share == 0 and shown == 0 then
 		return
 	end
 	shown = share
