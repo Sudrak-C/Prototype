@@ -7,8 +7,9 @@ Every number, key and animation is in `src/shared/SurvivorMovementConfig.luau`, 
 ## Try it
 
 `/char survivor` works in and out of a round. `/parkour` builds a small grey course in
-front of you: ledges of 4, 5.25 and 6.5 studs, two long walls, and a ramp up to a gap that
-only a slide jump clears. `/parkour` again removes it.
+front of you: ledges of 4, 5.25 and 6.5 studs, two long walls, a ramp up to a gap that
+only a slide jump clears, and on the left a thick block and a thin one to crawl under and a
+gap for a crouch. `/parkour` again removes it.
 
 | Key | Does |
 |---|---|
@@ -29,11 +30,15 @@ only a slide jump clears. `/parkour` again removes it.
 - The same wall can't be run twice, and there's one wall jump, until you land.
 - **Crawling** is slow (4) and flat: it fits under things a crouch doesn't. There's no jump, slide
   or sprint in it, and no getting up where there's no room. Z ends it back in whatever it began
-  from. Off the ground for half a second, they're upright again.
+  from. Off the ground for half a second, they're upright again. A gap needs 2.6 studs for a
+  crawl and 4.4 for a crouch.
+- While they crawl the torso goes through things, because the clips lay it a little into the
+  floor. A box of its own (`Crawl.Box`) and the head stop them at walls instead.
 - **Landings** only play a clip, by how far they fell (`Playback.Land`): no damage, no slowing,
   and moving cancels them.
 - A stun, a grab, a push, a move lock, a lever, the helicopter, using an item or dying ends
-  every move at once, and the crouch and crawl too.
+  every move at once, and the crouch and crawl too. Under something too low to stand up, the
+  slot shakes and the item isn't used.
 
 ## The body
 

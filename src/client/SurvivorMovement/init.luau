@@ -82,6 +82,11 @@ function SurvivorMovement.leanState(): string
 	return if move and move.name == "SlideJump" then "Leap" else SurvivorMovement.state()
 end
 
+-- False under something too low to stand up. Using an item stands them up at once.
+function SurvivorMovement.hasRoomToStand(): boolean
+	return posture == nil or posture:hasRoomToStand()
+end
+
 -- In a crawl: lying still, and not on the way down or up. A gun can only be used then.
 function SurvivorMovement.isLyingStill(): boolean
 	local b, p = body, posture

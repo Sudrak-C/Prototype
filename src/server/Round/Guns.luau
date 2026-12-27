@@ -334,9 +334,10 @@ end
 -- After every check but the hits themselves.
 local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector3, direction: Vector3, spread: number, hits: any)
 	local cast = GunRay.caster(holder.char)
-	local least = GunMath.leastSpread(gun, holder.wantsAim)
+	local state = stateOf(holder)
+	local least = GunMath.leastSpread(gun, holder.wantsAim, state)
 	local pellets = GunMath.pellets(gun, direction, math.clamp(spread, least, 45), id)
-	local chest = GunMath.chest(holder.root.Position, stateOf(holder))
+	local chest = GunMath.chest(holder.root.Position, state)
 	local covered = cast(chest, origin - chest) -- the muzzle is behind a wall
 	local claims = if covered then {} else readClaims(holder, gun, pellets, origin, direction, hits)
 

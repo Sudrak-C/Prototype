@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("SurvivorUiConfig"))
 local MoveRules = require(Shared:WaitForChild("MoveRules"))
 local LocalState = require(script.Parent.Parent.LocalState)
+local SurvivorMovement = require(script.Parent.Parent.SurvivorMovement)
 local ItemInfo = require(script.Parent.ItemInfo)
 local Slots = require(script.Parent.Slots)
 
@@ -68,6 +69,9 @@ local function start(by: any)
 	end
 	if item.Use.Kind == "Heal" and humanoid.Health >= humanoid.MaxHealth then
 		Slots.refuse(slot)
+		return
+	elseif not SurvivorMovement.hasRoomToStand() then
+		Slots.refuse(slot) -- it stands them up, and there's something right above
 		return
 	end
 	using = { by = by, answered = false }

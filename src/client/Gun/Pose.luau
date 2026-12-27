@@ -73,9 +73,10 @@ local HEAD_PITCH = 0.7 -- share of the looking up and down the head does...
 local LEAN = 0.45 -- ...and the upper body
 local HEAD_TURN = 0.5 -- share of the reload's turn the head goes along with
 local PIVOT = Vector3.new(0, 0.5, 0) -- the gun goes up and down around here
--- Lying down the chest comes up with the aim; further down the gun would be in the floor.
+-- Lying down the chest comes up with the aim. Further down the gun would be in the floor,
+-- further up the head in whatever they lie under.
 local PRONE_LEAN = 0.9
-local LOWEST_PRONE, HIGHEST_PRONE = math.rad(-6), math.rad(35)
+local LOWEST_PRONE, HIGHEST_PRONE = math.rad(-6), math.rad(15)
 -- Crawling along: flat on its side in the hand, beside the body.
 local CARRIED = CFrame.fromOrientation(math.rad(4), math.rad(50), math.rad(-80))
 local CARRIED_ON = Vector3.new(0.5, 0.03, -0.1) -- where on the end of the right arm

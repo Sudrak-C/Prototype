@@ -108,9 +108,10 @@ function GunMath.spread(gun: Config.Gun, state: string, aiming: boolean, moving:
 	return if state == "Crouch" then total * spread.Crouch elseif state == "Crawl" then total * spread.Crawl else total
 end
 
--- The least spread this gun can have.
-function GunMath.leastSpread(gun: Config.Gun, aiming: boolean): number
-	return (if aiming then gun.Spread.Aim else gun.Spread.Hip) * math.min(gun.Spread.Crouch, gun.Spread.Crawl, 1)
+-- The least spread this gun can have. (A crouch may have reached the server a bit late.)
+function GunMath.leastSpread(gun: Config.Gun, aiming: boolean, state: string): number
+	local low = if state == "Crawl" then math.min(gun.Spread.Crouch, gun.Spread.Crawl) else gun.Spread.Crouch
+	return (if aiming then gun.Spread.Aim else gun.Spread.Hip) * math.min(low, 1)
 end
 
 -- Where the gun is held, more or less: a wall between here and the muzzle stops a shot.

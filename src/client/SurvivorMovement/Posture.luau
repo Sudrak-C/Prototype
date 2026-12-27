@@ -33,6 +33,9 @@ export type Posture = typeof(setmetatable(
 		standAfter: boolean,
 		leftGroundAt: number?,
 		shown: Kind, -- what the camera is at
+		torso: BasePart?,
+		box: BasePart, -- collides instead of the torso while they're lying
+		solid: { [BasePart]: boolean }?, -- what did before; nil = not lying
 	},
 	Posture
 ))
@@ -50,7 +53,30 @@ local UPRIGHT = {
 	[Enum.HumanoidStateType.Seated] = true,
 }
 
+-- Only here, on their own client, which is the one that moves the body.
+local function makeBox(root: BasePart): BasePart
+	local settings = Config.Crawl.Box
+	local part = Instance.new("Part")
+	part.Name = "CrawlBox"
+	part.Size = settings.Size
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Massless = true
+	part.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0) -- slides along walls
+	local weld = Instance.new("Weld")
+	weld.Part0, weld.Part1 = root, part
+	weld.C0 = CFrame.new(0, settings.Up + settings.Size.Y / 2 - MoveRules.STAND_HEIGHT, 0)
+	part.CFrame = root.CFrame * weld.C0
+	weld.Parent = part
+	part.Parent = root
+	return part
+end
+
 function Posture.new(body: Moves.Body, send: (kind: Kind) -> ()): Posture
+	local torso = body.char:FindFirstChild("Torso")
 	return setmetatable({
 		body = body,
 		send = send,
@@ -65,7 +91,39 @@ function Posture.new(body: Moves.Body, send: (kind: Kind) -> ()): Posture
 		standAfter = false,
 		leftGroundAt = nil,
 		shown = "Stand" :: Kind,
+		torso = if torso and torso:IsA("BasePart") then torso else nil,
+		box = makeBox(body.root),
+		solid = nil,
 	}, Posture)
+end
+
+-- The clips lay the torso a little into the floor. It would shake there and catch on every
+-- kerb, so while they're lying it goes through things and the box stops them instead: as
+-- wide and deep as the torso is upright, so they never get up inside a wall. The head
+-- still collides. Every frame, because the Humanoid makes the torso solid again.
+local function updateSolid(self: Posture, lying: boolean)
+	if not lying then
+		if self.solid then
+			for part, was in self.solid do
+				part.CanCollide = was
+			end
+			self.solid = nil
+			self.box.CanCollide = false
+		end
+		return
+	end
+	local root, torso = self.body.root, self.torso
+	if not self.solid then
+		self.solid = { [root] = root.CanCollide }
+		if torso then
+			(self.solid :: any)[torso] = torso.CanCollide
+		end
+		self.box.CanCollide = true
+	end
+	root.CanCollide = false
+	if torso then
+		torso.CanCollide = false
+	end
 end
 
 function Posture.now(self: Posture): Kind
@@ -95,9 +153,14 @@ local function hasRoom(self: Posture, height: number): boolean
 	return MoveRules.hasRoom(self.cast, self.body.root.Position, height)
 end
 
+-- Whether nothing is in the way of standing upright here.
+function Posture.hasRoomToStand(self: Posture): boolean
+	return self:now() == "Stand" or hasRoom(self, Config.Posture.StandRoom)
+end
+
+-- ...and they could do it right now, in one go.
 function Posture.canStand(self: Posture): boolean
-	local now = self:now()
-	return now == "Stand" or (now == "Crouch" and not self.going and hasRoom(self, Config.Posture.StandRoom))
+	return self:now() ~= "Crawl" and not self.going and self:hasRoomToStand()
 end
 
 local function stopGoing(self: Posture)
@@ -210,6 +273,8 @@ function Posture.update(self: Posture, grounded: boolean)
 		self:drop()
 	end
 
+	updateSolid(self, self.going ~= nil or self:now() == "Crawl")
+
 	now = self:pose()
 	if now ~= self.shown then
 		CameraLock.setHeight(HEIGHTS[now], cameraSeconds(self.shown, now, falling))
@@ -220,6 +285,8 @@ end
 -- The body is gone.
 function Posture.stop(self: Posture)
 	stopGoing(self)
+	updateSolid(self, false)
+	self.box:Destroy()
 	CameraLock.setHeight(0, 0)
 end
 

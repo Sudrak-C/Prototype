@@ -23,6 +23,7 @@ MoveRules.LEAPING = "Leaping"
 
 local FLAT = Vector3.new(1, 0, 1)
 local STAND_HEIGHT = 3 -- from an R6 body's middle to the floor
+MoveRules.STAND_HEIGHT = STAND_HEIGHT
 
 local CHARACTER_BLOCKS = { "Stunned", "MoveLocked", "Busy", "Held", "UsingItem" }
 local PLAYER_BLOCKS = { "PullingLever", "BoardingHeli", "InHeli" }

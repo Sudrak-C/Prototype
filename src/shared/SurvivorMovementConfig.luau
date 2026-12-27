@@ -51,13 +51,17 @@ local SurvivorMovementConfig = {
 		UpSeconds = 0.45,
 		CameraDown = 2.8,
 		CameraSeconds = 0.35, -- also from the crawl back to the crouch
+		-- What stops them at walls instead of the torso, which lies in the floor a little.
+		-- `Up`: from the floor to its bottom, so kerbs and steps don't hold them up.
+		Box = { Size = Vector3.new(2, 1.1, 1), Up = 0.8 },
 	},
 	-- For both.
 	Posture = {
 		Cooldown = 0.2, -- between two of these keys
 		MaxAirTime = 0.5, -- off the ground this long: up again...
 		AirCameraSeconds = 0.2, -- ...and the camera with it
-		-- Room they need above the floor to get up into this. A crawl is 2.3 high.
+		-- Room they need above the floor to get up into this. A crawl is up to 2.5 high
+		-- (2.4, and a bit more with a gun aimed up).
 		StandRoom = 5.05,
 		CrouchRoom = 4.4,
 		RoomRadius = 0.4, -- how thick the look for that is
@@ -329,6 +333,11 @@ local SurvivorMovementConfig = {
 			-- Up the ramp, slide, and jump the gap.
 			{ Name = "RunUp", Size = Vector3.new(12, 6, 34), Right = -22, Up = 0, Forward = 39 },
 			{ Name = "FarSide", Size = Vector3.new(12, 6, 14), Right = -22, Up = 0, Forward = 79 },
+			-- To crawl under: a thick one, and one as thin as a bench.
+			{ Name = "CrawlThick", Size = Vector3.new(10, 3, 10), Right = -36, Up = 2.6, Forward = 20 },
+			{ Name = "CrawlThin", Size = Vector3.new(10, 0.4, 6), Right = -36, Up = 2.5, Forward = 38 },
+			-- Room for a crouch, but not to stand.
+			{ Name = "CrouchGap", Size = Vector3.new(10, 3, 8), Right = -36, Up = 4.6, Forward = 54 },
 		},
 		Ramp = { Size = Vector3.new(12, 6, 14), Right = -22, Up = 0, Forward = 15 },
 	},
