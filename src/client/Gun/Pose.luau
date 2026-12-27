@@ -27,6 +27,7 @@ export type Hold = {
 	leftFree: number, -- the left arm goes with the clip (vaults, wall runs)
 	twist: number, -- how much the upper body goes along with the aim
 	kick: number,
+	roll: number, -- radians a shot has twisted it
 	tilt: number, -- turned over a bit, for a reload
 	left: Vector3, -- where the left hand is on the gun, from its Root...
 	belt: number, -- ...and how far on its way from there to the belt
@@ -86,6 +87,28 @@ local function transformFor(joint: Joint, place: CFrame): CFrame
 	return joint.C0:Inverse() * place * joint.C1
 end
 
+-- The fine tuning of the pose (GunConfig's Offset): the gun's own, and both hands'.
+local function fineTuning(pose: Config.Pose, input: Hold): (CFrame, Vector3, Vector3)
+	local gun, right, left = CFrame.identity, Vector3.zero, Vector3.zero
+	local ready = 1 - input.lowered
+	for _, entry in
+		{
+			{ pose.Hold, ready * (1 - input.aim) },
+			{ pose.AimOffset, ready * input.aim },
+			{ pose.Sprint, input.lowered },
+		} :: { any }
+	do
+		local offset: Config.Offset?, share = entry[1], entry[2]
+		if offset and share > 0 then
+			local turn = offset.Turn * math.rad(share)
+			gun *= CFrame.new(offset.Move * share) * CFrame.Angles(turn.X, turn.Y, turn.Z)
+			right += offset.Right * share
+			left += offset.Left * share
+		end
+	end
+	return gun, right, left
+end
+
 function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local weight = input.hold
 	local steady = weight * (1 - input.lowered)
@@ -105,13 +128,21 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local ready = CFrame.new(middle + PIVOT)
 		* aim
 		* CFrame.new(at - PIVOT + Vector3.new(0, 0, input.kick * 0.5))
-		* CFrame.Angles(math.rad(6) * input.kick, 0, 0)
+		* CFrame.Angles(math.rad(6) * input.kick, 0, input.roll)
 	ready *= CFrame.identity:Lerp(TILT, input.tilt)
 	local low = torso * (if pose.Pistol then LOW_PISTOL else LOW)
 	local gun = torso:ToObjectSpace(ready:Lerp(low, input.lowered))
 
-	local leftGrip = (gun * CFrame.new(input.left)).Position:Lerp(BELT, input.belt)
-	local rightPlace, rightStretch = arm(1, gun.Position)
+	local rightGrip, left = gun.Position, input.left
+	if pose.Hold or pose.AimOffset or pose.Sprint then
+		local change, right, more = fineTuning(pose, input)
+		gun *= change
+		rightGrip = (gun * CFrame.new(right)).Position
+		left += more
+	end
+
+	local leftGrip = (gun * CFrame.new(left)).Position:Lerp(BELT, input.belt)
+	local rightPlace, rightStretch = arm(1, rightGrip)
 	local leftPlace, leftStretch = arm(-1, leftGrip)
 	rightPlace = played(joints.rightArm):Lerp(rightPlace, weight)
 	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - input.leftFree))

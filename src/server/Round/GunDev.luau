@@ -147,7 +147,7 @@ local function place(folder: Folder, floor: CFrame, spec: Spec)
 		root.Anchored = true
 		local def = if spec.Body then Registry.find(spec.Body) else nil
 		local set = if def and def.Rig then (AnimationConfig :: any)[def.Rig.Animations] else nil
-		loop(humanoid, if type(set) == "table" and type(set.Idle) == "table" then set.Idle.Id else nil)
+		loop(humanoid, if set then set.Clips.Idle.Id else nil)
 	end
 end
 

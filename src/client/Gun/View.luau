@@ -1,21 +1,27 @@
 --!strict
--- The gun in a Survivor's hands, on every screen: each frame, after the movement clips,
--- the body's joints are set so both hands hold it (Pose), and its magazine, bolt and
--- pump move (Moves). No animations are played, and the legs keep theirs.
--- For someone else it goes by what the server passes on: their GunPitch, GunYaw,
--- GunAiming, GunReloadAt and MoveState, and their shots (shot()). For ourselves client/Gun
--- fills in `View.mine`, so there's no delay.
+-- The gun in a Survivor's hands, on every screen. Each client builds the model of the gun
+-- that's out by itself (from GunPack) and hangs it on the body; nothing of it exists on
+-- the server, and only the gun that's held exists at all. Each frame, after the movement
+-- clips, the body's joints are set so both hands hold it (Pose), and its magazine, bolt
+-- and pump move (Moves). No animations are played, and the legs keep theirs.
+--   hold()    a body gets a gun, or none. How it's aimed comes from a function: for the
+--             other players what the server passes on (HeldGun, GunLook, GunAiming,
+--             GunReloadAt, MoveState), for ourselves client/Gun, for the test panel's
+--             dummies the panel.
+--   shot()    everything that happens when it fires
+-- Runs in client/Gun/Loop, and only while someone has a gun out.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GunConfig"))
 local GunMath = require(Shared:WaitForChild("GunMath"))
 local GunModel = require(Shared:WaitForChild("GunModel"))
 local MoveRules = require(Shared:WaitForChild("MoveRules"))
+local Quality = require(Shared:WaitForChild("GunQuality"))
 local Effects = require(script.Parent.Effects)
+local Loop = require(script.Parent.Loop)
 local Moves = require(script.Parent.Moves)
 local Pose = require(script.Parent.Pose)
 
@@ -24,57 +30,91 @@ export type Aim = {
 	yaw: number, -- degrees from where the body faces, left is +
 	aiming: boolean,
 	state: string, -- MoveState
-	reloadAt: number?, -- server time it began
+	reload: number?, -- seconds into it; nil = not reloading
+	reloadKey: any, -- another one for every reload
+}
+export type Options = {
+	own: boolean?, -- our own: follows the aim at once, and its sounds are everywhere
+	speed: (() -> number)?, -- of everything it does; nil = 1
+	hidden: { [string]: boolean }?, -- "Flash", "Casings" or "Sounds" = true: without them
 }
 
 type Rig = {
+	char: Model,
+	gun: Config.Gun,
+	read: (aim: Aim) -> (),
+	options: Options,
+	aim: Aim,
+	joints: { any }, -- as in NAMES
+	now: { [string]: Pose.Joint },
+	-- The gun. `out` = it's in the hands; otherwise only the arms go back.
+	out: boolean,
 	model: Model,
 	root: BasePart,
-	gun: Config.Gun,
+	barrel: Effects.Barrel?,
 	shape: Moves.Shape,
 	muzzle: Vector3,
 	eject: Vector3,
-	holder: Motor6D, -- GunJoint
+	holder: Motor6D,
 	mag: Motor6D?,
 	bolt: Motor6D?,
 	pump: Motor6D?,
 	magParts: { BasePart },
+	magHidden: boolean,
 	-- Eased from frame to frame.
 	hold: number,
-	aim: number,
+	aimed: number,
 	lowered: number,
 	leftFree: number,
 	pitch: number,
 	yaw: number,
-	kick: number,
 	left: Vector3,
 	belt: number,
 	tilt: number,
-	-- os.clock() times.
+	-- A shot throws these two; springs bring them back.
+	kick: number,
+	kickSpeed: number,
+	roll: number,
+	rollSpeed: number,
+	-- Its own clock, which slow motion slows down.
+	time: number,
 	shotAt: number,
+	burst: number, -- shots without a break
 	pumpAt: number,
-	reload: number?, -- its GunReloadAt; nil = not reloading
-	progress: number, -- how far the last frame was, for the sounds
+	pumped: number, -- how much of the pump has had its sound and casing
+	reload: any, -- the reloadKey of the last frame
+	progress: number, -- how far it was then, for the sounds
 }
 
-local View = {
-	mine = nil :: Aim?, -- while we have a gun out
-}
+local View = {}
 
 local LOWERED = { Sprint = true, Vault = true, WallRun = true, WallJump = true, Blocked = true }
 -- The movement clip needs the left hand itself (on the edge, or on the wall).
 local LEFT_FREE = { Vault = true, WallRun = true, WallJump = true }
 local BOLT_SECONDS = 0.09
 local FAST, SLOW = 26, 14 -- how fast the eased things follow
+local MOST_KICK = 0.9
+local SPRING_STEP = 1 / 120 -- seconds; longer frames are cut into these
 
-local rigs: { [Model]: Rig } = setmetatable({}, { __mode = "k" }) :: any
+local NAMES = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
+local JOINTS = {
+	{ "HumanoidRootPart", "RootJoint" },
+	{ "Torso", "Neck" },
+	{ "Torso", "Right Shoulder" },
+	{ "Torso", "Left Shoulder" },
+	{ "Torso", "Right Hip" },
+	{ "Torso", "Left Hip" },
+}
+
+local rigs: { [Model]: Rig } = {}
 
 -- What's fixed to this part and further down, with the part itself.
 local function attached(model: Model, first: BasePart): { BasePart }
 	local list = { first }
 	local i = 1
+	local all = model:GetDescendants()
 	while list[i] do
-		for _, joint in model:GetDescendants() do
+		for _, joint in all do
 			if (joint:IsA("Weld") or joint:IsA("Motor6D")) and joint.Part0 == list[i] and joint.Part1 then
 				table.insert(list, joint.Part1)
 			end
@@ -91,24 +131,98 @@ local function heightOf(part: BasePart, root: BasePart): number
 		+ math.abs(place.ZVector.Y * part.Size.Z)
 end
 
-local function newRig(model: Model): Rig?
-	local gun = GunMath.get(model:GetAttribute("Gun"))
+-- A Motor6D, or an AnimationConstraint on newer avatars.
+local function jointsOf(char: Model): { any }?
+	local list = {}
+	for i, path in JOINTS do
+		local parent = char:FindFirstChild(path[1])
+		local joint = parent and parent:FindFirstChild(path[2])
+		if not (joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint"))) then
+			return nil
+		end
+		list[i] = joint
+	end
+	return list
+end
+
+local function placesOf(joint: any): Pose.Joint
+	if joint:IsA("Motor6D") then
+		return { C0 = joint.C0, C1 = joint.C1, Transform = joint.Transform }
+	end
+	local first, second = joint.Attachment0, joint.Attachment1
+	return {
+		C0 = if first then first.CFrame else CFrame.identity,
+		C1 = if second then second.CFrame else CFrame.identity,
+		Transform = joint.Transform,
+	}
+end
+
+local function approach(value: number, goal: number, step: number): number
+	return if value < goal then math.min(value + step, goal) else math.max(value - step, goal)
+end
+
+local function smooth(t: number): number
+	return t * t * (3 - 2 * t)
+end
+
+local function hides(rig: Rig, what: string): boolean
+	local hidden = rig.options.hidden
+	return hidden ~= nil and hidden[what] == true
+end
+
+-- For the sounds: nil = our own, not in the world.
+local function placeOf(rig: Rig): Vector3?
+	return if rig.options.own then nil else rig.root.Position
+end
+
+local function sound(rig: Rig, id: string?)
+	if not hides(rig, "Sounds") then
+		Effects.sound(id, placeOf(rig))
+	end
+end
+
+local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), options: Options, last: Rig?): Rig?
+	local torso = char:FindFirstChild("Torso")
+	local joints = jointsOf(char)
+	if not (joints and torso and torso:IsA("BasePart")) then
+		return nil
+	end
+	local model = GunModel.make(gun)
 	local root = model.PrimaryPart
-	local holder = root and root:FindFirstChild("GunJoint")
-	local pieces = (model:GetAttribute("Pieces") :: number?) or 0
-	if not (gun and root and holder and holder:IsA("Motor6D")) or #model:GetDescendants() < pieces then
-		return nil -- still arriving
+	if not root then
+		return nil
+	end
+	model.Name = "HeldGun"
+	local holder = Instance.new("Motor6D")
+	holder.Name = "GunJoint"
+	holder.Part0 = torso
+	holder.Part1 = root
+	holder.Transform = CFrame.new(gun.Pose.Hip)
+	holder.Parent = root
+	model:PivotTo(torso.CFrame * holder.Transform)
+
+	local now: { [string]: Pose.Joint } = {}
+	for i, name in NAMES do
+		now[name] = placesOf(joints[i])
 	end
 	local mag = GunModel.joint(model, "Mag")
 	local bolt = GunModel.joint(model, "Bolt")
 	local pump = GunModel.joint(model, "Pump")
 	local magPart = if mag then mag.Part1 else nil
 	local left = GunModel.point(model, "LeftGrip")
-	Effects.sound(root, gun.Sounds.Equip, true)
+	local muzzle = root:FindFirstChild("Muzzle")
 	return {
+		char = char,
+		gun = gun,
+		read = read,
+		options = options,
+		aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", reload = nil, reloadKey = nil },
+		joints = joints,
+		now = now,
+		out = true,
 		model = model,
 		root = root,
-		gun = gun,
+		barrel = if muzzle then Effects.barrel(muzzle) else nil,
 		shape = {
 			left = left,
 			mag = if mag then mag.C0.Position else nil,
@@ -123,193 +237,216 @@ local function newRig(model: Model): Rig?
 		bolt = bolt,
 		pump = pump,
 		magParts = if magPart then attached(model, magPart) else {},
-		hold = 0,
-		aim = 0,
+		magHidden = false,
+		hold = if last then last.hold else 0, -- from one gun to the other
+		aimed = 0,
 		lowered = 1, -- comes up from below
 		leftFree = 0,
 		pitch = 0,
 		yaw = 0,
-		kick = 0,
 		left = left,
 		belt = 0,
 		tilt = 0,
+		kick = 0,
+		kickSpeed = 0,
+		roll = 0,
+		rollSpeed = 0,
+		time = 0,
 		shotAt = -math.huge,
+		burst = 0,
 		pumpAt = -math.huge,
+		pumped = 1,
 		reload = nil,
 		progress = 0,
 	}
 end
 
--- A Motor6D, or an AnimationConstraint on newer avatars.
-local function jointOf(parent: Instance?, name: string): any
-	local joint = parent and parent:FindFirstChild(name)
-	return if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then joint else nil
-end
-
-local function read(joint: any): Pose.Joint
-	if joint:IsA("Motor6D") then
-		return { C0 = joint.C0, C1 = joint.C1, Transform = joint.Transform }
+local function forget(char: Model)
+	local rig = rigs[char]
+	if rig then
+		rigs[char] = nil
+		rig.model:Destroy()
 	end
-	local first, second = joint.Attachment0, joint.Attachment1
-	return {
-		C0 = if first then first.CFrame else CFrame.identity,
-		C1 = if second then second.CFrame else CFrame.identity,
-		Transform = joint.Transform,
-	}
-end
-
-local function readAim(player: Player, char: Model): Aim
-	if player == Players.LocalPlayer and View.mine then
-		return View.mine
+	if next(rigs) == nil then
+		Loop.remove("Pose", "View")
+		Effects.clear()
 	end
-	return {
-		pitch = (char:GetAttribute("GunPitch") :: number?) or 0,
-		yaw = (char:GetAttribute("GunYaw") :: number?) or 0,
-		aiming = char:GetAttribute("GunAiming") == true,
-		state = (char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked",
-		reloadAt = char:GetAttribute("GunReloadAt") :: number?,
-	}
 end
 
-local function approach(value: number, goal: number, step: number): number
-	return if value < goal then math.min(value + step, goal) else math.max(value - step, goal)
-end
+-- Lets go of this body's gun at once, without putting it away first.
+View.drop = forget
 
 -- Plays a sound of the reload once its moment has passed.
 local function moment(rig: Rig, progress: number, at: number, id: string?)
 	if rig.progress < at and progress >= at then
-		Effects.sound(rig.root, id, true)
+		sound(rig, id)
 	end
+end
+
+local function casing(rig: Rig)
+	if not hides(rig, "Casings") and Effects.detail(rig.root.Position) == 2 then
+		Effects.casing(rig.root.CFrame * CFrame.new(rig.eject), rig.gun, rig.char)
+	end
+end
+
+-- Works the pump or the bolt once, after `delay` seconds.
+local function work(rig: Rig, delay: number)
+	rig.pumpAt, rig.pumped = rig.time + delay, 0
 end
 
 -- What the hands and the moving parts do this frame.
 local function handle(rig: Rig, aim: Aim): Moves.Step
-	local gun, shape = rig.gun, rig.shape
-	local now = os.clock()
+	local gun, shape, now = rig.gun, rig.shape, rig.time
 	local sounds = gun.Sounds
 	local moves: Moves.Step
-	if aim.reloadAt ~= rig.reload then
-		if rig.reload and not aim.reloadAt and gun.Mode == "Pump" and now - rig.shotAt > 0.3 and not LOWERED[aim.state] then
-			rig.pumpAt = now -- the last shell is in
+	local elapsed = aim.reload
+	local key = if elapsed then aim.reloadKey else nil
+	if key ~= rig.reload then
+		if rig.reload ~= nil and key == nil and gun.Mode == "Pump" and now - rig.shotAt > 0.3 and not LOWERED[aim.state] then
+			work(rig, 0) -- the last shell is in
 		end
-		rig.reload = aim.reloadAt
+		rig.reload = key
 		rig.progress = 0
 	end
-	local reloadAt = aim.reloadAt
-	if not reloadAt then
+	if not elapsed then
 		moves = Moves.rest(shape)
+	elseif gun.Reload == "Shell" then
+		local shells = math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1)
+		moves = Moves.shell(shape, shells % 1, elapsed / Config.ShellStart)
+		moment(rig, shells, math.floor(shells) + 0.6, sounds.Shell)
+		rig.progress = shells
 	else
-		local elapsed = math.max(workspace:GetServerTimeNow() - reloadAt, 0)
-		if gun.Reload == "Shell" then
-			local shells = math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1)
-			moves = Moves.shell(shape, shells % 1, elapsed / Config.ShellStart)
-			moment(rig, shells, math.floor(shells) + 0.6, sounds.Shell)
-			rig.progress = shells
-		else
-			local t = math.min(elapsed / gun.ReloadSeconds, 1)
-			moves = Moves.reload(shape, gun, t)
-			moment(rig, t, 0.18, sounds.MagOut)
-			moment(rig, t, 0.68, sounds.MagIn)
-			moment(rig, t, 0.84, sounds.Bolt)
-			rig.progress = t
-		end
+		local t = math.min(elapsed / gun.ReloadSeconds, 1)
+		moves = Moves.reload(shape, gun, t)
+		moment(rig, t, 0.18, sounds.MagOut)
+		moment(rig, t, 0.68, sounds.MagIn)
+		moment(rig, t, 0.84, sounds.Bolt)
+		rig.progress = t
 	end
 
 	local since = now - rig.shotAt
 	if gun.Mode ~= "Pump" and since < BOLT_SECONDS then
 		moves.bolt = math.max(moves.bolt, math.sin(since / BOLT_SECONDS * math.pi))
 	end
-	if rig.pumpAt > 0 and now >= rig.pumpAt then
+	if now >= rig.pumpAt and rig.pumped < 1 then
 		local t = (now - rig.pumpAt) / Config.PumpSeconds
-		if t < 1 then
+		if rig.pumped == 0 then
+			sound(rig, sounds.Pump or sounds.Bolt)
+			rig.pumped = 0.01
+		end
+		if t >= 0.45 and rig.pumped < 0.45 then
+			rig.pumped = 0.45
+			if gun.Mode == "Pump" and rig.burst > 0 then
+				casing(rig)
+			end
+		end
+		if t >= 1 then
+			rig.pumped = 1
+		elseif gun.Mode == "Pump" then
 			Moves.pump(moves, shape, gun, t)
 		else
-			rig.pumpAt = -math.huge
+			moves.bolt = math.max(moves.bolt, math.sin(t * math.pi))
 		end
+	end
+	if rig.burst > 0 and since > Config.Effects.Smoke.Delay and rig.pumped >= 0.45 then
+		if rig.burst >= gun.Fx.SmokeAfter and rig.barrel and Effects.detail(rig.root.Position) == 2 then
+			Effects.smoke(rig.barrel)
+		end
+		rig.burst = 0
 	end
 	return moves
 end
 
-local function update(player: Player, char: Model, dt: number)
-	local held = char:FindFirstChild("HeldGun") -- server/Round/Guns
-	local rig: Rig? = rigs[char]
-	if held and held:IsA("Model") and (not rig or rig.model ~= held) then
-		local new = newRig(held)
-		if new and rig then
-			new.hold = rig.hold -- from one gun to the other
-		end
-		rig = new
-		rigs[char] = new :: any
-	end
-	if not rig then
+-- A spring pulls the kick back to 0.
+local function settle(rig: Rig, dt: number)
+	local stiff, damp = rig.gun.Recoil.Stiff, rig.gun.Recoil.Damp
+	if math.abs(rig.kick) + math.abs(rig.kickSpeed) + math.abs(rig.roll) + math.abs(rig.rollSpeed) < 1e-3 then
+		rig.kick, rig.kickSpeed, rig.roll, rig.rollSpeed = 0, 0, 0, 0
 		return
 	end
-	local out = held == rig.model
-	local torso = char:FindFirstChild("Torso")
-	local joints: { [string]: any } = {
-		root = jointOf(char:FindFirstChild("HumanoidRootPart"), "RootJoint"),
-		neck = jointOf(torso, "Neck"),
-		rightArm = jointOf(torso, "Right Shoulder"),
-		leftArm = jointOf(torso, "Left Shoulder"),
-		rightLeg = jointOf(torso, "Right Hip"),
-		leftLeg = jointOf(torso, "Left Hip"),
-	}
-	local now: { [string]: Pose.Joint } = {}
-	for _, name in { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" } do
-		local joint = joints[name]
-		if not joint then
-			return -- came apart
-		end
-		now[name] = read(joint)
+	local left = math.min(dt, 0.25)
+	while left > 0 do
+		local step = math.min(left, SPRING_STEP)
+		left -= step
+		rig.kickSpeed += (-stiff * rig.kick - damp * rig.kickSpeed) * step
+		rig.kick += rig.kickSpeed * step
+		rig.rollSpeed += (-stiff * rig.roll - damp * rig.rollSpeed) * step
+		rig.roll += rig.rollSpeed * step
+	end
+end
+
+local function update(rig: Rig, dt: number)
+	local joints, now = rig.joints, rig.now
+	if not rig.char:IsDescendantOf(workspace) or not joints[1].Parent or not joints[2].Parent then
+		forget(rig.char) -- came apart, or went away
+		return
+	end
+	if rig.options.speed then
+		dt *= rig.options.speed()
+	end
+	rig.time += dt
+	local raise = dt / Config.RaiseSeconds
+	rig.hold = approach(rig.hold, if rig.out then 1 else 0, raise)
+	if rig.hold == 0 and not rig.out then
+		forget(rig.char)
+		return
 	end
 
-	local aim = readAim(player, char)
-	local fast, slow = 1 - math.exp(-FAST * dt), 1 - math.exp(-SLOW * dt)
-	local mine = player == Players.LocalPlayer
-	local raise = dt / Config.RaiseSeconds
-	rig.hold = approach(rig.hold, if out then 1 else 0, raise)
-	if rig.hold == 0 and not out then
-		rigs[char] = nil
+	local aim = rig.aim
+	if rig.out then
+		rig.read(aim)
+	else
+		aim.reload = nil
+	end
+	local moves = handle(rig, aim)
+	settle(rig, dt)
+	if not Quality.On.Poses or (not rig.options.own and Effects.detail(rig.root.Position) == 0) then
 		return
 	end
+
+	local fast, slow = 1 - math.exp(-FAST * dt), 1 - math.exp(-SLOW * dt)
 	rig.lowered = approach(rig.lowered, if LOWERED[aim.state] then 1 else 0, raise)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
-	rig.aim = approach(rig.aim, if aim.aiming then 1 else 0, dt / Config.AimSeconds)
+	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / Config.AimSeconds)
 	-- The others' come a few times a second.
-	local follow = if mine then 1 else slow
+	local follow = if rig.options.own then 1 else slow
 	rig.pitch += (math.clamp(aim.pitch, -Config.MaxPitch, Config.MaxPitch) - rig.pitch) * follow
 	rig.yaw += (math.clamp(aim.yaw, -Config.MaxYaw, Config.MaxYaw) - rig.yaw) * follow
-	rig.kick *= math.exp(-SLOW * dt)
-
-	local moves = handle(rig, aim)
 	rig.left = rig.left:Lerp(moves.left, fast)
 	rig.belt += (moves.belt - rig.belt) * fast
 	rig.tilt += (moves.tilt - rig.tilt) * fast
 
+	for i, name in NAMES do
+		now[name].Transform = joints[i].Transform
+	end
 	local result = Pose.solve(now :: any, rig.gun.Pose, {
 		pitch = math.rad(rig.pitch),
 		yaw = math.rad(rig.yaw),
 		hold = rig.hold,
-		aim = rig.aim * rig.aim * (3 - 2 * rig.aim),
-		lowered = rig.lowered * rig.lowered * (3 - 2 * rig.lowered),
+		aim = smooth(rig.aimed),
+		lowered = smooth(rig.lowered),
 		leftFree = rig.leftFree,
 		twist = 1,
 		kick = rig.kick,
+		roll = math.rad(rig.roll),
 		tilt = rig.tilt,
 		left = rig.left,
 		belt = rig.belt,
 	})
-	for name, joint in joints do
-		joint.Transform = (result :: any)[name]
+	for i, name in NAMES do
+		joints[i].Transform = (result :: any)[name]
 	end
-	if not out then
+	if not rig.out then
 		return -- only the arms still go back
 	end
-	rig.holder.Transform = rig.holder.C0:Inverse() * result.gun * rig.holder.C1
+	rig.holder.Transform = result.gun
 	if rig.mag then
 		rig.mag.Transform = CFrame.new(moves.mag)
-		for _, part in rig.magParts do
-			part.LocalTransparencyModifier = if moves.magHidden then 1 else 0
+		if moves.magHidden ~= rig.magHidden then
+			rig.magHidden = moves.magHidden
+			for _, part in rig.magParts do
+				part.LocalTransparencyModifier = if moves.magHidden then 1 else 0
+			end
 		end
 	end
 	if rig.bolt then
@@ -320,56 +457,155 @@ local function update(player: Player, char: Model, dt: number)
 	end
 end
 
+function View.step(dt: number)
+	for _, rig in rigs do
+		update(rig, dt)
+	end
+end
+
+-- Puts a gun in the hands of this body, or takes it away (nil). `read` fills in how it's
+-- held right now, once per frame. False if the body can't hold one (yet).
+function View.hold(char: Model, gun: Config.Gun?, read: ((aim: Aim) -> ())?, options: Options?): boolean
+	local last = rigs[char]
+	if not (gun and read) then
+		if last and last.out then
+			last.out = false
+			last.model:Destroy()
+		end
+		return true
+	end
+	local rig = newRig(char, gun, read, options or {}, last)
+	if not rig then
+		return false
+	end
+	if last then
+		last.model:Destroy()
+	end
+	rigs[char] = rig
+	rig.model.Parent = char
+	sound(rig, gun.Sounds.Equip)
+	Loop.add("Pose", "View", View.step)
+	return true
+end
+
 -- The gun jumps, its bolt moves, and it flashes, throws out the casing and bangs.
 function View.shot(char: Model)
 	local rig = rigs[char]
-	if not rig or not rig.root:IsDescendantOf(workspace) then
+	if not (rig and rig.out) then
 		return
 	end
 	local gun = rig.gun
-	rig.shotAt = os.clock()
-	rig.kick = math.min(rig.kick + gun.Recoil.Kick * 2, 0.9)
-	Effects.sound(rig.root, gun.Sounds.Fire, false)
-	Effects.flash(rig.root, rig.muzzle, gun)
-	local function eject()
-		if rig.root:IsDescendantOf(workspace) then
-			Effects.casing(rig.root.CFrame * CFrame.new(rig.eject), gun)
-		end
+	local detail = if rig.options.own then 2 else Effects.detail(rig.root.Position)
+	if detail == 0 then
+		return
 	end
+	if not hides(rig, "Sounds") then
+		Effects.shotSound(gun, placeOf(rig))
+	end
+	if rig.barrel and not hides(rig, "Flash") then
+		Effects.flash(rig.barrel, gun.Fx.Flash, detail)
+	end
+	rig.shotAt = rig.time
+	rig.burst += 1
+	rig.kick = math.min(rig.kick + gun.Recoil.Kick * 2, MOST_KICK)
+	rig.kickSpeed = 0
+	rig.roll = (math.random() * 2 - 1) * gun.Recoil.Roll
+	rig.rollSpeed = 0
 	if gun.Mode == "Pump" then
-		rig.pumpAt = rig.shotAt + Config.PumpDelay
-		task.delay(Config.PumpDelay, Effects.sound, rig.root, gun.Sounds.Pump, true)
-		task.delay(Config.PumpDelay + Config.PumpSeconds * 0.45, eject)
+		work(rig, Config.PumpDelay)
 	else
-		eject()
+		casing(rig)
+	end
+end
+
+-- Works the pump or the bolt once.
+function View.action(char: Model)
+	local rig = rigs[char]
+	if rig then
+		work(rig, 0)
 	end
 end
 
 -- Where the muzzle of this body's gun is now; nil without one.
 function View.muzzle(char: Model): Vector3?
 	local rig = rigs[char]
-	return if rig and rig.root:IsDescendantOf(workspace) then rig.root.CFrame:PointToWorldSpace(rig.muzzle) else nil
+	return if rig and rig.out then rig.root.CFrame:PointToWorldSpace(rig.muzzle) else nil
+end
+
+-- The gun this body shows; nil = none.
+function View.gunOf(char: Model): Config.Gun?
+	local rig = rigs[char]
+	return if rig and rig.out then rig.gun else nil
 end
 
 -- The trigger on an empty gun.
 function View.click(char: Model)
 	local rig = rigs[char]
 	if rig then
-		Effects.sound(rig.root, rig.gun.Sounds.Empty, true)
+		sound(rig, rig.gun.Sounds.Empty)
 	end
 end
 
-function View.step(dt: number)
-	for _, player in Players:GetPlayers() do
-		local char = player.Character
-		if char and MoveRules.isSurvivorBody(char) then
-			update(player, char, dt)
+-- The other players: what the server passes on.
+local function readOther(char: Model): (aim: Aim) -> ()
+	return function(aim)
+		local look = char:GetAttribute("GunLook") :: Vector2?
+		aim.pitch, aim.yaw = if look then look.X else 0, if look then look.Y else 0
+		aim.aiming = char:GetAttribute("GunAiming") == true
+		aim.state = (char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked"
+		local at = char:GetAttribute("GunReloadAt") :: number?
+		aim.reloadKey = at
+		aim.reload = if at then math.max(workspace:GetServerTimeNow() - at, 0) else nil
+	end
+end
+
+local function follow(player: Player)
+	local watching: { RBXScriptConnection } = {}
+	local shown: Model? = nil
+	local function drop()
+		for _, connection in watching do
+			connection:Disconnect()
 		end
+		table.clear(watching)
+		if shown then
+			forget(shown)
+			shown = nil
+		end
+	end
+	local function onCharacter(char: Model)
+		drop()
+		shown = char
+		local read = readOther(char)
+		local function show()
+			local gun = GunMath.get(char:GetAttribute("HeldGun"))
+			if gun and gun == View.gunOf(char) then
+				return
+			elseif not View.hold(char, gun, read) and gun then
+				-- Its body is still arriving.
+				task.delay(0.25, function()
+					if shown == char and GunMath.get(char:GetAttribute("HeldGun")) == gun and not View.gunOf(char) then
+						View.hold(char, gun, read)
+					end
+				end)
+			end
+		end
+		table.insert(watching, char:GetAttributeChangedSignal("HeldGun"):Connect(show))
+		show()
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	player.CharacterRemoving:Connect(drop)
+	if player.Character then
+		onCharacter(player.Character)
 	end
 end
 
 function View.init()
-	RunService.PreSimulation:Connect(View.step) -- after the animations have been applied
+	Players.PlayerAdded:Connect(follow)
+	for _, player in Players:GetPlayers() do
+		if player ~= Players.LocalPlayer then -- our own is client/Gun's
+			follow(player)
+		end
+	end
 end
 
 return View

@@ -16,6 +16,7 @@ local CameraShake = require(script.Parent.CameraShake)
 local DamageNumbers = require(script.DamageNumbers)
 local Flash = require(script.Flash)
 local HitStop = require(script.HitStop)
+local SoundPool = require(script.Parent.SoundPool)
 
 type Shake = { Amount: number, Turn: number, Fov: number }
 type Sound = { SoundId: string, Volume: number, PlaybackSpeed: number, PitchVary: number, MaxDistance: number }
@@ -27,6 +28,8 @@ type Profile = {
 	HitStop: number,
 	Number: DamageNumbers.Small?,
 	Marker: boolean?,
+	HeadSound: Sound?,
+	KillSound: Sound?,
 	-- Only from the guns:
 	Headshot: boolean?,
 	At: Vector3?,
@@ -34,8 +37,8 @@ type Profile = {
 
 local HitFeedback = {}
 
--- Set by client/Gun: draws the hit marker.
-HitFeedback.onMarker = nil :: ((head: boolean) -> ())?
+-- Set by client/Gun: draws the hit marker. "Hit", "Head" or "Kill".
+HitFeedback.onMarker = nil :: ((kind: string) -> ())?
 
 -- Only these ever cause hit-stop; never Saviors, the Survivor or the Dummy.
 local HIT_STOP_ROLE = "Hunter"
@@ -104,6 +107,23 @@ local function playSound(model: Model, sound: Sound | false | nil)
 	instance:Play()
 end
 
+-- A gun's hit: many a second, so from the pool. The attacker hears it right beside them.
+local function playGunSound(target: Model, profile: Profile, killed: boolean, own: boolean)
+	local sound = (killed and profile.KillSound) or (profile.Headshot and profile.HeadSound) or nil
+	if not sound or sound.SoundId == "" then
+		sound = profile.Sound or nil
+	end
+	if sound then
+		SoundPool.play(sound.SoundId, {
+			volume = sound.Volume,
+			pitch = sound.PlaybackSpeed,
+			vary = sound.PitchVary or 0,
+			distance = sound.MaxDistance,
+			at = if own then nil else target:GetPivot().Position,
+		})
+	end
+end
+
 local function showsNumber(attacker: Model?, target: Model, mine: Model?): boolean
 	local viewers = Config.DamageNumberViewers
 	if viewers == "Everyone" then
@@ -113,7 +133,7 @@ local function showsNumber(attacker: Model?, target: Model, mine: Model?): boole
 	return isAttacker or (viewers == "Involved" and mine ~= nil and target == mine)
 end
 
-local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any, choice: any)
+local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any, choice: any, killed: any)
 	local target = asModel(rawTarget)
 	local profile = HitFeedback.resolve(choice)
 	if not (target and profile) then
@@ -125,11 +145,16 @@ local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any,
 	if profile.Flash then
 		Flash.play(target, profile.Flash)
 	end
-	playSound(target, profile.Sound)
-	if mine and attacker == mine then
+	local isMine = mine ~= nil and attacker == mine
+	if profile.Marker then
+		playGunSound(target, profile, killed == true, isMine)
+	else
+		playSound(target, profile.Sound)
+	end
+	if isMine then
 		kick(profile.AttackerShake)
 		if profile.Marker and HitFeedback.onMarker then
-			HitFeedback.onMarker(profile.Headshot == true)
+			HitFeedback.onMarker(if killed then "Kill" elseif profile.Headshot then "Head" else "Hit")
 		end
 	end
 	if mine and target == mine then

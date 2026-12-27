@@ -1,7 +1,7 @@
 --!strict
 -- Draws short-lived flat images ("planes") in the world, only on this client. Each one has a pose function that says where it is, how big
 -- and how see-through at any moment of its life. Parts are reused while
--- anything is showing, and destroyed once nothing is.
+-- anything is showing, and destroyed once nothing has been for a while.
 -- Textures, tint and limits are in shared/VfxConfig.
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -26,7 +26,10 @@ type Item = {
 
 local VfxPool = {}
 
+local KEEP_SECONDS = 8 -- unused parts wait this long for the next image
+
 local live: { Item } = {}
+local emptySince = 0
 -- A tint times VfxConfig.Brightness, as the images are drawn.
 local function brighten(tint: Color3): Color3
 	return Color3.new(tint.R * VFX.Brightness, tint.G * VFX.Brightness, tint.B * VFX.Brightness)
@@ -117,7 +120,9 @@ local function step()
 			item.update(t)
 		end
 	end
-	if #live == 0 and connection then
+	if #live > 0 then
+		emptySince = now
+	elseif connection and now - emptySince > KEEP_SECONDS then
 		connection:Disconnect()
 		connection = nil
 		for _, list in free do
@@ -132,6 +137,7 @@ end
 local function add(item: Item)
 	item.update(0)
 	table.insert(live, item)
+	emptySince = os.clock()
 	if not connection then
 		connection = RunService.RenderStepped:Connect(step)
 	end

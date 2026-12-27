@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("SurvivorUiConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunMath = require(Shared:WaitForChild("GunMath"))
+local Quality = require(Shared:WaitForChild("GunQuality"))
 local UiConfig = require(Shared:WaitForChild("UiConfig"))
 local GunPicture = require(script.Parent.Parent.Gun.Picture)
 local LocalState = require(script.Parent.Parent.LocalState)
@@ -54,6 +55,8 @@ local weapons: { View } = {}
 local items: { View } = {}
 
 local size, gap = 0, 0 -- of a slot that isn't selected
+local laidOutAt = -math.huge
+local ammoShown = "" -- as last written
 
 -- The slot size and gap with which `count` slots fit in `room` pixels.
 function Slots.fit(count: number, room: number): (number, number)
@@ -164,10 +167,10 @@ local function setLook(view: View, name: string)
 end
 
 local function setSelected(view: View, on: boolean)
-	view.frame.ZIndex = if on then 2 else 1
 	local thickness = if on then S.OutlineThickness else 0
 	if view.outlineGoal ~= thickness then
 		view.outlineGoal = thickness
+		view.frame.ZIndex = if on then 2 else 1
 		Motion.tween(view.outline, S.SelectTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
 			Thickness = thickness,
 		})
@@ -227,12 +230,17 @@ local function layout(): boolean
 	return true
 end
 
--- Every frame.
+-- Every frame; only what has changed is written.
 function Slots.update()
-	if not holder.Visible then
+	if not holder.Visible or not Quality.On.Hud then
 		return
 	end
-	local resized = layout()
+	local resized = false
+	local now = os.clock()
+	if now - laidOutAt >= Quality.HudSeconds then
+		laidOutAt = now
+		resized = layout()
+	end
 	local base = size / S.Size
 	for i, view in weapons do
 		local id = player:GetAttribute("Gun" .. i)
@@ -244,13 +252,21 @@ function Slots.update()
 	end
 	local slot = LocalState.heldWeapon
 	local mag = if slot then player:GetAttribute("GunMag" .. slot) :: number? else nil
-	ammo.Visible = mag ~= nil
+	local shown = mag ~= nil
+	if ammo.Visible ~= shown then
+		ammo.Visible = shown
+	end
 	if slot and mag then
-		local gun = GunMath.get(player:GetAttribute("Gun" .. slot))
 		local left = math.max(mag - LocalState.shotsWaiting, 0)
-		ammoText.Text = string.format(A.Format, left, (player:GetAttribute("GunSpare" .. slot) :: number?) or 0)
+		local text = string.format(A.Format, left, (player:GetAttribute("GunSpare" .. slot) :: number?) or 0)
+		local gun = GunMath.get(player:GetAttribute("Gun" .. slot))
 		local low = gun ~= nil and left <= gun.Mag * GunConfig.Hud.LowAmmo
-		ammoText.TextColor3 = if low then GunConfig.Hud.LowColor else UiConfig.Colors.Text
+		local all = if low then text .. "!" else text
+		if all ~= ammoShown then
+			ammoShown = all
+			ammoText.Text = text
+			ammoText.TextColor3 = if low then GunConfig.Hud.LowColor else UiConfig.Colors.Text
+		end
 	end
 	for i, view in items do
 		local item = ItemInfo.get(player:GetAttribute("Item" .. i))

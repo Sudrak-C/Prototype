@@ -2,39 +2,53 @@
 -- The Survivor's guns on this client: the keys, aiming, where a shot goes, and showing it
 -- at once. The server decides what really happened (server/Round/Guns, which lists the
 -- remotes). Which gun is out is up to the hotbar (Survivor/ItemInput).
+--   Loop          the one update loop of all of this; nothing runs with no gun out
 --   Pose, Moves   how the body holds it, and what the hands do; only sums
---   View          puts that on every Survivor, on every screen
---   Effects       tracer, flash, casing, puffs, sounds
+--   View          the gun's model, and puts that on every Survivor, on every screen
+--   Effects       tracer, flash, casing, puffs, smoke, sounds
 --   Crosshair     crosshair, hit marker, reload bar
 --   Picture       a gun's picture for the hotbar and the loadout menu
 -- The camera part is in CameraLock (setGun, kick), the numbers in shared/GunConfig.
 --
 -- A shot goes from the muzzle to what the crosshair is on, looked for from beside the
 -- body on, so nothing behind the shoulder counts. A wall between those two stops it.
+-- Everything about a shot is shown in the frame of the click; the server's answer only
+-- brings the hit marker, the number and the ammo.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GunConfig"))
 local GunMath = require(Shared:WaitForChild("GunMath"))
+local GunPacket = require(Shared:WaitForChild("GunPacket"))
 local GunRay = require(Shared:WaitForChild("GunRay"))
+local GunTuning = require(Shared:WaitForChild("GunTuning"))
 local MoveRules = require(Shared:WaitForChild("MoveRules"))
+local Quality = require(Shared:WaitForChild("GunQuality"))
+local Targets = require(Shared:WaitForChild("Targets"))
 local CameraLock = require(script.Parent.CameraLock)
 local CameraShake = require(script.Parent.CameraShake)
 local HitFeedback = require(script.Parent.HitFeedback)
 local LocalState = require(script.Parent.LocalState)
 local PlayerCamera = require(script.Parent.PlayerCamera)
+local SoundPool = require(script.Parent.SoundPool)
 local SprintInput = require(script.Parent.SprintInput)
 local SurvivorMovement = require(script.Parent.SurvivorMovement)
 local Crosshair = require(script.Crosshair)
 local Effects = require(script.Effects)
+local Loop = require(script.Loop)
 local View = require(script.View)
 
-local Gun = {}
+local Gun = {
+	-- For the test panel (client/GunLab): what it holds down for us. Reloading over and
+	-- over is only shown; it doesn't touch the ammo.
+	force = { fire = false, reload = false, aim = false, sprint = false },
+	keepsAmmo = false, -- its "no reload": bullets aren't counted here either
+	sent = 0, -- messages to the server so far
+}
 
 local FIRE, AIM, RELOAD = "GunFire", "GunAim", "GunReload" -- the buttons on phones
 local STEADY = { Walk = true, Crouch = true }
@@ -42,6 +56,8 @@ local CAN_FIRE = { Walk = true, Crouch = true, Slide = true }
 local ANSWER_SECONDS = 1 -- how long we believe our own reload before the server says so
 local MAX_WAITING = 1.5 -- seconds after which an unanswered shot is forgotten
 local UP = Vector3.new(0, 1, 0)
+local TARGET_SECONDS = 0.25
+local BODY = 4 -- studs around a root that count as someone, for where the gun points
 
 local player = Players.LocalPlayer
 local request: RemoteEvent
@@ -52,7 +68,11 @@ local trigger, aimHeld = false, false
 local clickUntil = 0 -- a click that hasn't become a shot yet
 
 -- For the gun that's out.
-local model: Instance? = nil -- a new one is a new gun
+local holding = false -- one is
+local shownSlot = 0
+local shownBody: Model? = nil
+local targets: { Targets.Target } = {} -- who could be aimed at, looked up a few times a second
+local targetsAt = -math.huge
 local readyAt = 0
 local raisedAt = 0 -- when it came up from being lowered
 local lowered = true
@@ -68,6 +88,23 @@ local waiting: { { id: number, at: number } } = {}
 -- The last thing told to the others.
 local toldAt, toldPitch, toldYaw = 0, 0, 0
 local touchShown = false
+
+-- How it's held right now, for View.
+local mine: View.Aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", reload = nil, reloadKey = nil }
+
+local function readMine(aim: View.Aim)
+	aim.pitch, aim.yaw, aim.aiming, aim.state = mine.pitch, mine.yaw, mine.aiming, mine.state
+	aim.reload, aim.reloadKey = mine.reload, mine.reloadKey
+end
+
+local function slowness(): number
+	return GunTuning.slow
+end
+
+local function tell(...: any)
+	Gun.sent += 1
+	request:FireServer(...)
+end
 
 -- The gun that's out, its slot, magazine (as we show it) and spare ammo.
 local function current(): (Config.Gun?, number, number, number)
@@ -96,21 +133,45 @@ local function stateNow(): string
 	return if state == "Sprint" and SprintInput.isPaused() then "Walk" else state
 end
 
--- Where the crosshair is, and the camera's own direction.
-local function aimPoint(char: Model, root: BasePart, gun: Config.Gun): (Vector3, Vector3)
-	local camera = workspace.CurrentCamera :: Camera
+-- The line the crosshair is on, from beside the body on. With a camera that isn't behind
+-- the body (the test panel's), straight ahead.
+local function sight(root: BasePart): (Vector3, Vector3)
+	local camera = workspace.CurrentCamera
+	if not camera or camera.CameraType ~= Enum.CameraType.Custom then
+		return root.Position + UP, root.CFrame.LookVector
+	end
 	local view = CameraShake.steady(camera)
 	local look = view.LookVector
-	local start = view.Position + look * math.max((root.Position - view.Position):Dot(look), 0)
+	return view.Position + look * math.max((root.Position - view.Position):Dot(look), 0), look
+end
+
+-- Roughly what the crosshair is on, for how the gun is held: cheap enough for every frame.
+local function glance(char: Model, root: BasePart, gun: Config.Gun): (Vector3, Vector3)
+	local start, look = sight(root)
 	local wall = GunRay.caster(char)(start, look * gun.Range)
 	local nearest = if wall then (wall.Position - start).Magnitude else gun.Range
-	for _, target in GunRay.targets(char) do
-		local hit = GunRay.body(target.model, target.root, start, look, nearest)
-		if hit then
-			nearest = hit.distance
+	for _, target in targets do
+		local away = target.root.Position - start
+		local ahead = away:Dot(look)
+		if ahead > 0 and ahead < nearest and (away - look * ahead).Magnitude < BODY then
+			nearest = ahead
 		end
 	end
 	return start + look * nearest, look
+end
+
+type Near = { model: Model, shape: GunRay.Shape }
+
+-- Everyone this shot could hit, each read once.
+local function bodiesNear(char: Model, start: Vector3, look: Vector3, gun: Config.Gun, spread: number): { Near }
+	local list: { Near } = {}
+	local more = 5 + math.tan(math.rad(math.min(spread, 45))) * gun.Range
+	for _, target in GunRay.targets(char) do
+		if GunRay.passes(target.root.Position, start, look, gun.Range, more) then
+			table.insert(list, { model = target.model, shape = GunRay.read(target.model, target.root) })
+		end
+	end
+	return list
 end
 
 local function spreadNow(gun: Config.Gun, state: string, aiming: boolean, humanoid: Humanoid): number
@@ -122,49 +183,76 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	local muzzle = View.muzzle(char) or (root.CFrame * CFrame.new(1, 1, -2)).Position
 	local chest = root.Position + UP
 	local cast = GunRay.caster(char)
-	local goal, look = aimPoint(char, root, gun)
-	local offset = goal - muzzle
+	local spread = spreadNow(gun, state, aiming, humanoid)
+	local start, look = sight(root)
+	local covered = cast(chest, muzzle - chest) -- the muzzle is in a wall
+	local near = if covered then {} else bodiesNear(char, start, look, gun, spread)
+
+	-- What the crosshair is on.
+	local seen = cast(start, look * gun.Range)
+	local ahead = if seen then (seen.Position - start).Magnitude else gun.Range
+	for _, body in near do
+		local hit = GunRay.hits(body.shape, start, look, ahead)
+		if hit then
+			ahead = hit.distance
+		end
+	end
+	local offset = start + look * ahead - muzzle
 	-- Closer than the muzzle reaches: straight on.
 	local direction = if offset.Magnitude > 0.5 and offset.Unit:Dot(look) > 0.3 then offset.Unit else look
-	local spread = spreadNow(gun, state, aiming, humanoid)
 
 	shotId = math.max(shotId, (player:GetAttribute("GunShotId") :: number?) or 0) + 1
-	table.insert(waiting, { id = shotId, at = os.clock() })
-	LocalState.shotsWaiting = #waiting
+	if not Gun.keepsAmmo then
+		table.insert(waiting, { id = shotId, at = os.clock() })
+		LocalState.shotsWaiting = #waiting
+	end
 
-	local covered = cast(chest, muzzle - chest) -- the muzzle is in a wall
-	local targets = if covered then {} else GunRay.targets(char)
 	local ends, onBody, hits = {}, {}, {}
+	local struck: { [Model]: boolean } = {} -- true = in the head
 	for i, way in GunMath.pellets(gun, direction, spread, shotId) do
 		local wall = if covered then covered else cast(muzzle, way * gun.Range)
 		local nearest = if covered then 0 elseif wall then (wall.Position - muzzle).Magnitude else gun.Range
 		local victim: Model? = nil
 		local head = false
-		for _, target in targets do
-			local hit = GunRay.body(target.model, target.root, muzzle, way, nearest)
+		for _, body in near do
+			local hit = GunRay.hits(body.shape, muzzle, way, nearest)
 			if hit then
-				nearest, victim, head = hit.distance, target.model, hit.head
+				nearest, victim, head = hit.distance, body.model, hit.head
 			end
 		end
 		ends[i] = if covered then covered.Position else muzzle + way * nearest
 		onBody[i] = victim ~= nil
 		if victim then
 			table.insert(hits, { victim, i, head } :: { any })
+			struck[victim] = struck[victim] or head
 		end
 	end
-	request:FireServer("Fire", shotId, muzzle, direction, spread, hits)
+	tell("Fire", shotId, muzzle, direction, spread, hits)
 
 	View.shot(char)
-	Effects.ends(muzzle, ends, onBody, gun.Range)
+	Effects.ends(muzzle, ends, onBody, gun)
+	for victim, head in struck do
+		Effects.flinch(victim, direction, head)
+	end
 	bloom = math.min(bloom + gun.Spread.PerShot, gun.Spread.Max)
-	local force = (if aiming then Config.AimRecoil else 1) * (if state == "Crouch" then Config.CrouchRecoil else 1)
-	CameraLock.kick(gun.Recoil.Up * force, (math.random() * 2 - 1) * gun.Recoil.Side * force)
+	if Quality.On.Camera then
+		local force = (if aiming then Config.AimRecoil else 1) * (if state == "Crouch" then Config.CrouchRecoil else 1)
+		local recoil = gun.Recoil
+		CameraLock.kick(
+			recoil.Up * force,
+			(math.random() * 2 - 1) * recoil.Side * force,
+			recoil.Recover,
+			recoil.Climb,
+			GunMath.interval(gun)
+		)
+		CameraShake.kick(recoil.Shake * force, 0.5, recoil.Punch * force)
+	end
 end
 
 local function stopReload()
 	if reload then
 		reload = nil
-		request:FireServer("StopReload")
+		tell("StopReload")
 	end
 end
 
@@ -173,7 +261,7 @@ local function startReload(state: string)
 	if gun and not reload and mag < gun.Mag and spare > 0 and (CAN_FIRE[state] or state == "Sprint") then
 		SprintInput.pause(Config.SprintDelay)
 		reload = { at = workspace:GetServerTimeNow(), answered = false }
-		request:FireServer("Reload")
+		tell("Reload")
 	end
 end
 
@@ -202,10 +290,11 @@ end
 local function tellAim(pitch: number, yaw: number)
 	local now = os.clock()
 	local change = math.max(math.abs(pitch - toldPitch), math.abs(yaw - toldYaw))
-	local report = Config.AimReport
+	local net = Quality.Network
 	-- The last bit, once they hold still, a little later.
-	if now - toldAt >= report.Interval and (change >= report.MinChange or (change >= 1 and now - toldAt >= 0.5)) then
+	if now - toldAt >= net.AimSeconds and (change >= net.AimChange or (change >= 1 and now - toldAt >= 0.5)) then
 		toldAt, toldPitch, toldYaw = now, pitch, yaw
+		Gun.sent += 1
 		aimRemote:FireServer(pitch, yaw)
 	end
 end
@@ -245,32 +334,62 @@ end
 
 local function putAway()
 	trigger, aimHeld, clickUntil = false, false, 0
-	model, reload, sentAim, lowered, bloom = nil, nil, false, true, 0
+	reload, sentAim, lowered, bloom = nil, false, true, 0
+	holding, shownSlot = false, 0
+	if shownBody then
+		View.hold(shownBody, nil)
+		shownBody = nil
+	end
+	table.clear(targets)
+	targetsAt = -math.huge
 	CameraLock.setGun(false, false)
 	PlayerCamera.holdZoom(false)
-	View.mine = nil
 	Crosshair.update(false, 0, true, nil)
 	showTouch(false)
 end
 
--- Every frame, after the camera.
+-- How far a reload is, in seconds, or the panel's endless one.
+local function reloadNow(gun: Config.Gun): (number?, any)
+	if reload then
+		return math.max(workspace:GetServerTimeNow() - reload.at, 0) * GunTuning.slow, reload.at
+	elseif Gun.force.reload then
+		local seconds = if gun.Reload == "Shell" then Config.ShellStart + (gun.ShellSeconds or 1) * 3 else gun.ReloadSeconds
+		local time = os.clock() * GunTuning.slow
+		local turn = seconds + 0.6 -- a moment in between
+		if time % turn < seconds then
+			return time % turn, math.floor(time / turn)
+		end
+	end
+	return nil, nil
+end
+
+-- Every frame while a gun is out, after the camera.
 function Gun.update(dt: number)
 	forgetAnswered()
 	local char, humanoid, root = LocalState.character()
-	local gun, _, mag, spare = current()
+	local gun, slot, mag, spare = current()
+	local force = Gun.force
 	if not (char and humanoid and root and gun) or not MoveRules.isSurvivorBody(char) or player:GetAttribute("InHeli") then
-		if model or View.mine or touchShown then
+		if holding or touchShown then
 			putAway()
+		end
+		if LocalState.heldWeapon == nil then
+			Loop.remove("Render", "Gun")
 		end
 		return
 	end
 	local now = os.clock()
-	local held = char:FindFirstChild("HeldGun")
-	local isOut = held ~= nil and held:GetAttribute("Gun") == gun.Id
-	if isOut and held ~= model then
-		model = held
+	if shownBody ~= char or shownSlot ~= slot or View.gunOf(char) ~= gun then
+		if not View.hold(char, gun, readMine, { own = true, speed = slowness }) then
+			return -- the body is still arriving
+		end
+		shownBody, shownSlot, holding = char, slot, true
 		readyAt = now + Config.EquipSeconds
 		bloom, reload, sentAim = 0, nil, false
+	end
+	if now - targetsAt > TARGET_SECONDS then
+		targetsAt = now
+		targets = GunRay.targets(char)
 	end
 	-- A menu or the chat: nothing stays pressed.
 	local listening = CameraLock.isLocked() and not LocalState.menuOpen
@@ -278,13 +397,16 @@ function Gun.update(dt: number)
 		trigger, clickUntil = false, 0
 		aimHeld = false
 	end
+	local wantsAim = aimHeld or force.aim
 
-	local state = stateNow()
-	local wantsShot = trigger and gun.Mode == "Auto" or now <= clickUntil
-	if (wantsShot or aimHeld) and state == "Sprint" then
+	local state = if force.sprint then "Sprint" else stateNow()
+	local wantsShot = trigger and gun.Mode == "Auto" or now <= clickUntil or force.fire
+	if force.sprint then
+		wantsShot = false
+	elseif (wantsShot or wantsAim) and state == "Sprint" then
 		SprintInput.pause(Config.SprintDelay)
 		state = stateNow()
-	elseif aimHeld or wantsShot then
+	elseif wantsAim or wantsShot then
 		SprintInput.pause(Config.SprintDelay)
 	end
 	followReload(char, state)
@@ -295,17 +417,17 @@ function Gun.update(dt: number)
 		raisedAt = now
 	end
 	-- Aiming.
-	if aimHeld ~= sentAim and isOut then
-		sentAim = aimHeld
-		request:FireServer("Aim", aimHeld)
+	if wantsAim ~= sentAim then
+		sentAim = wantsAim
+		tell("Aim", wantsAim)
 	end
-	local aiming = aimHeld and isOut and STEADY[state] == true
+	local aiming = wantsAim and STEADY[state] == true
 	CameraLock.setGun(true, aiming)
 	PlayerCamera.holdZoom(aiming)
 	bloom = math.max(bloom - gun.Spread.Recover * dt, 0)
 
 	-- Shooting. A click waits for the gun to come up.
-	local up = isOut and not lowered and now - raisedAt >= Config.RaiseSeconds
+	local up = not lowered and now - raisedAt >= Config.RaiseSeconds
 	if clickUntil > 0 and now <= clickUntil and not up and not lowered then
 		clickUntil = now + Config.ClickBuffer
 	end
@@ -325,43 +447,41 @@ function Gun.update(dt: number)
 			end
 			clickUntil = 0
 			local rate = char:GetAttribute("Buff_FireRate") :: number?
-			readyAt = math.max(readyAt, now - dt) + GunMath.interval(gun, rate)
+			readyAt = math.max(readyAt, now - dt) + GunMath.interval(gun, rate) / GunTuning.slow
 			shoot(char, root, humanoid, gun, state, aiming)
 		end
 	end
 
 	-- How the body holds it.
-	local goal = aimPoint(char, root, gun)
+	local goal, straight = glance(char, root, gun)
 	local from = root.Position + UP
 	local way = goal - from
-	local camera = workspace.CurrentCamera :: Camera
-	local look = if way.Magnitude > 5 then way.Unit else CameraShake.steady(camera).LookVector
+	local look = if way.Magnitude > 5 then way.Unit else straight
 	local inBody = root.CFrame:VectorToObjectSpace(look)
 	local pitch = math.deg(math.asin(math.clamp(inBody.Y, -1, 1)))
 	local yaw = math.deg(math.atan2(-inBody.X, -inBody.Z))
-	local loadingNow = reload
-	View.mine = {
-		pitch = pitch,
-		yaw = yaw,
-		aiming = aiming,
-		state = state,
-		reloadAt = if loadingNow then loadingNow.at else nil,
-	}
+	local elapsed, key = reloadNow(gun)
+	mine.pitch, mine.yaw, mine.aiming, mine.state = pitch, yaw, aiming, state
+	mine.reload, mine.reloadKey = elapsed, key
 	tellAim(pitch, yaw)
 
 	local progress: number? = nil
-	if loadingNow then
-		local elapsed = workspace:GetServerTimeNow() - loadingNow.at
+	if elapsed then
 		progress = if gun.Reload == "Shell"
 			then math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1) % 1
 			else elapsed / gun.ReloadSeconds
 	end
-	Crosshair.update(listening, spreadNow(gun, state, aiming, humanoid), not up or loading, progress)
+	local camera = workspace.CurrentCamera
+	local inView = CameraLock.isFacingCamera()
+		and not LocalState.menuOpen
+		and camera ~= nil
+		and camera.CameraType == Enum.CameraType.Custom
+	Crosshair.update(inView, spreadNow(gun, state, aiming, humanoid), not up or loading, progress)
 	showTouch(UserInputService.PreferredInput == Enum.PreferredInput.Touch)
 end
 
 local function onInput(input: InputObject, gameProcessed: boolean)
-	if gameProcessed or not View.mine or not CameraLock.isLocked() then
+	if gameProcessed or not holding or not CameraLock.isLocked() then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or table.find(Config.Keys.Fire, input.KeyCode) then
@@ -382,12 +502,39 @@ local function onRelease(input: InputObject)
 	end
 end
 
--- Someone else's shot.
-local function onShown(char: any, id: any, origin: Vector3, ends: { Vector3 }, onBody: { boolean })
-	local gun = GunMath.get(id)
-	if typeof(char) == "Instance" and char:IsA("Model") and gun then
+local function showShot(char: Model, gun: Config.Gun, from: Vector3, shot: GunPacket.Shot)
+	if char.Parent and Quality.On.Others then
 		View.shot(char)
-		Effects.ends(View.muzzle(char) or origin, ends, onBody, gun.Range)
+		Effects.ends(View.muzzle(char) or from + UP, shot.ends, shot.onBody, gun)
+	end
+end
+
+-- Someone else's shots: of a fast gun a few at once, shown as far apart as they were.
+local function onShown(char: any, data: any)
+	if not (typeof(char) == "Instance" and char:IsA("Model") and typeof(data) == "buffer") then
+		return -- not streamed in here
+	end
+	local index, from, shots = GunPacket.readShots(data)
+	local gun = Config.Guns[index]
+	if not gun or not Quality.On.Others or Effects.detail(from) == 0 then
+		return
+	end
+	for _, shot in shots do
+		if shot.after < 0.01 then
+			showShot(char, gun, from, shot)
+		else
+			task.delay(shot.after, showShot, char, gun, from, shot)
+		end
+	end
+end
+
+-- Our ammo, as the server has it. Kept as attributes of our player, only on this screen,
+-- for the hotbar.
+local function onAnswer(kind: any, id: any, slot: any, mag: any, spare: any)
+	if kind == "Ammo" and type(slot) == "number" then
+		player:SetAttribute("GunShotId", id)
+		player:SetAttribute("GunMag" .. slot, mag)
+		player:SetAttribute("GunSpare" .. slot, spare)
 	end
 end
 
@@ -397,18 +544,29 @@ function Gun.init()
 	aimRemote = remotes:WaitForChild("GunAim") :: UnreliableRemoteEvent
 	local shown = remotes:WaitForChild("GunShot") :: UnreliableRemoteEvent
 	shown.OnClientEvent:Connect(onShown)
+	request.OnClientEvent:Connect(onAnswer)
 
 	Crosshair.init()
-	Effects.init()
 	View.init()
 	HitFeedback.onMarker = Crosshair.hit
+	LocalState.onWeapon = function()
+		if LocalState.heldWeapon then
+			Loop.add("Render", "Gun", Gun.update)
+		end -- without one it puts itself away, and ends
+	end
+	local ids = {}
+	for _, gun in Config.Guns do
+		for _, id in gun.Sounds :: any do
+			table.insert(ids, id)
+		end
+	end
+	SoundPool.load(ids)
 
 	UserInputService.InputBegan:Connect(onInput)
 	UserInputService.InputEnded:Connect(onRelease)
 	UserInputService.WindowFocusReleased:Connect(function()
 		trigger, aimHeld, clickUntil = false, false, 0
 	end)
-	RunService:BindToRenderStep("Gun", Enum.RenderPriority.Camera.Value + 3, Gun.update)
 end
 
 return Gun

@@ -17,19 +17,31 @@ local PositionHistory = {}
 local KEEP = math.max(Config.HitLatencyForgiveness, GunConfig.Server.LagSeconds)
 
 local samples: { [Model]: { Sample } } = {}
+local extra: { [Model]: BasePart } = {}
 
 local function record()
 	local now = os.clock()
 	local old = samples
 	samples = {} -- forgets everyone who died or left
-	for _, target in Targets.list() do
-		local list = old[target.model] or {}
-		table.insert(list, { at = now, position = target.root.Position })
+	local function add(model: Model, root: BasePart)
+		local list = old[model] or {}
+		table.insert(list, { at = now, position = root.Position })
 		while now - list[1].at > KEEP do
 			table.remove(list, 1)
 		end
-		samples[target.model] = list
+		samples[model] = list
 	end
+	for _, target in Targets.list() do
+		add(target.model, target.root)
+	end
+	for model, root in extra do
+		add(model, root)
+	end
+end
+
+-- Also remembers a body that isn't a Fighter (server/GunLab); nil = no longer.
+function PositionHistory.watch(model: Model, root: BasePart?)
+	extra[model] = root :: any
 end
 
 -- Its position now and those of the last `seconds` (melee's, if left out).

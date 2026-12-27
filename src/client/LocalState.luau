@@ -16,12 +16,24 @@ local LocalState = {
 	-- first, then items; nil = none), the slot of the gun or the item in the hand, and
 	-- whether the item is being used.
 	selectedSlot = nil :: number?,
-	heldWeapon = nil :: number?,
+	heldWeapon = nil :: number?, -- change it with setWeapon()
 	heldItem = nil :: number?,
 	usingItem = false,
 	shotsWaiting = 0, -- fired, but not taken off the ammo by the server yet. Set by Gun.
 	jumpTaken = false, -- Space is for a lever or the heli now. Set by Round/LeverInput.
 }
+
+-- Set by Gun: another gun is out, or none.
+LocalState.onWeapon = nil :: (() -> ())?
+
+function LocalState.setWeapon(slot: number?)
+	if LocalState.heldWeapon ~= slot then
+		LocalState.heldWeapon = slot
+		if LocalState.onWeapon then
+			LocalState.onWeapon()
+		end
+	end
+end
 
 -- "Protector" | "Survivor" | "Hunter" for the local player's character.
 function LocalState.role(): string

@@ -61,6 +61,10 @@ local bodyFree = false -- something else turns the body (client/SurvivorMovement
 local gunOut, gunAiming = false, false
 local gunBlend, aimBlend = 0, 0
 local kickGoal, kickShown = Vector2.zero, Vector2.zero -- degrees up and right
+local kickRecover = 8 -- GunConfig's Recoil.Recover of the last shot
+local firingUntil = 0
+local mouseFree = false -- setMouseFree
+local away = false -- setAway
 local zoomedFov: { before: number, set: number }? = nil
 -- Turning to a target, in free mode.
 local aimTurn: {
@@ -153,7 +157,17 @@ end
 
 -- Whether the mouse is held in the centre right now: not while a menu is open.
 function CameraLock.isLocked(): boolean
-	return locked
+	return locked and not mouseFree
+end
+
+-- Lets go of the mouse while the camera stays over the shoulder (client/GunLab).
+function CameraLock.setMouseFree(free: boolean)
+	mouseFree = free
+end
+
+-- While something else has the camera and the body has to stay as it is (client/GunLab).
+function CameraLock.setAway(on: boolean)
+	away = on
 end
 
 function CameraLock.setGun(out: boolean, aiming: boolean)
@@ -165,9 +179,16 @@ function CameraLock.aimed(): number
 	return aimBlend
 end
 
--- One shot, in degrees. It settles back by itself.
-function CameraLock.kick(up: number, right: number)
-	kickGoal += Vector2.new(up, right)
+-- One shot, in degrees. It settles back by itself, slower while more shots follow, so
+-- holding the trigger climbs, but never more than `climb`. `interval` = seconds between
+-- two shots.
+function CameraLock.kick(up: number, right: number, recover: number, climb: number, interval: number)
+	kickGoal = Vector2.new(
+		math.max(math.min(kickGoal.X + up, climb), kickGoal.X),
+		math.clamp(kickGoal.Y + right, -climb / 2, climb / 2)
+	)
+	kickRecover = recover
+	firingUntil = os.clock() + math.min(interval * 1.5, 0.2)
 end
 
 -- Lets go of the body while a move turns it (a slide, vault or wall run). Afterwards
@@ -353,10 +374,17 @@ local function updateGun(dt: number)
 		zoomedFov = nil -- whoever has the camera now also has its view
 		return
 	end
-	kickGoal *= math.exp(-GunConfig.RecoilSettle * dt)
-	local shown = kickShown:Lerp(kickGoal, 1 - math.exp(-GunConfig.RecoilSnap * dt))
-	local turn = shown - kickShown
-	kickShown = shown
+	local turn = Vector2.zero
+	if kickGoal ~= Vector2.zero or kickShown ~= Vector2.zero then
+		local recover = kickRecover * (if os.clock() < firingUntil then GunConfig.RecoilFiring else 1)
+		kickGoal *= math.exp(-recover * dt)
+		local shown = kickShown:Lerp(kickGoal, 1 - math.exp(-GunConfig.RecoilSnap * dt))
+		if kickGoal.Magnitude < 0.002 and shown.Magnitude < 0.002 then
+			kickGoal, shown = Vector2.zero, Vector2.zero
+		end
+		turn = shown - kickShown
+		kickShown = shown
+	end
 
 	-- Roblox's camera goes on from where it's turned to, so only the change is added.
 	local focus = camera.Focus.Position
@@ -395,17 +423,23 @@ end
 -- How much of `move` fits before something solid, 0 to 1. Roblox's camera only
 -- keeps walls out from between its focus and itself, so the focus must never be
 -- moved into or through one.
+local roomParams = RaycastParams.new()
+roomParams.FilterType = Enum.RaycastFilterType.Exclude
+roomParams.RespectCanCollide = true
+local roomChecked = -math.huge -- when the bodies to look through were last listed
+
 local function roomFor(b: Body, move: Vector3): number
-	local ignore: { Instance } = { b.root.Parent :: Instance }
-	for _, target in Targets.list() do
-		table.insert(ignore, target.model)
+	local now = os.clock()
+	if now - roomChecked > 0.5 then
+		roomChecked = now
+		local ignore: { Instance } = { b.root.Parent :: Instance }
+		for _, target in Targets.list() do
+			table.insert(ignore, target.model)
+		end
+		roomParams.FilterDescendantsInstances = ignore
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
 	local from = b.root.Position + (focusFromRoot or b.root.CFrame:VectorToWorldSpace(b.baseOffset))
-	local wall = workspace:Spherecast(from, Config.Lock.LockWallGap, move, params)
+	local wall = workspace:Spherecast(from, Config.Lock.LockWallGap, move, roomParams)
 	return if wall then math.clamp(wall.Distance / move.Magnitude, 0, 1) else 1
 end
 
@@ -461,7 +495,8 @@ end
 
 local function updateMouse()
 	-- Phones have no mouse to hold.
-	if locked and UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
+	local held = locked and not mouseFree
+	if held and UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
 		holdingMouse = true
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	elseif holdingMouse then
@@ -469,7 +504,7 @@ local function updateMouse()
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 
-	if locked then
+	if held then
 		hidingCursor = true
 		UserInputService.MouseIconEnabled = false
 	elseif hidingCursor then
@@ -482,8 +517,8 @@ end
 local function update(dt: number)
 	local b = body
 	local wasLocked = locked
-	locked = (wanted or gunOut) and b ~= nil and b.humanoid.Health > 0 and not uiOpen()
-	firstPerson = isFirstPerson()
+	locked = (wanted or gunOut) and not away and b ~= nil and b.humanoid.Health > 0 and not uiOpen()
+	firstPerson = not away and isFirstPerson()
 	if locked ~= wasLocked then
 		easeStart = os.clock()
 	end
@@ -504,6 +539,7 @@ end
 
 local function onCharacter(char: Model)
 	body = nil
+	roomChecked = -math.huge
 	bodyFree = false
 	attackUntil = 0
 	aimTurn = nil

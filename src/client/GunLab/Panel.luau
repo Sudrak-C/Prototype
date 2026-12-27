@@ -1,0 +1,635 @@
+--!strict
+-- The test panel's sections and buttons. Made when the panel opens, gone when it closes;
+-- a section's content is only made once it's unfolded. While it's open one slow loop
+-- refreshes what's on it.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local GunMath = require(Shared:WaitForChild("GunMath"))
+local GunTuning = require(Shared:WaitForChild("GunTuning"))
+local LabConfig = require(Shared:WaitForChild("GunLabConfig"))
+local Quality = require(Shared:WaitForChild("GunQuality"))
+local Gun = require(script.Parent.Parent.Gun)
+local LocalState = require(script.Parent.Parent.LocalState)
+local SoundPool = require(script.Parent.Parent.SoundPool)
+local Display = require(script.Parent.Display)
+local FreeCamera = require(script.Parent.FreeCamera)
+local LagCheck = require(script.Parent.LagCheck)
+local LooseGuns = require(script.Parent.LooseGuns)
+local Monsters = require(script.Parent.Monsters)
+local Ui = require(script.Parent.Ui)
+
+local Panel = {}
+
+type Ask = (action: string, ...any) -> (boolean, any)
+
+local TICK = 0.25 -- seconds
+local SEND_SECONDS = 0.1 -- slider values to the server, at most this often
+
+local player = Players.LocalPlayer
+local gui: ScreenGui? = nil
+local ask: Ask
+local close: () -> ()
+
+local slot = 1
+local dev = { infinite = false, noReload = false, slow = 1 }
+local tuned = GunConfig.Guns[1]
+local tunedText: TextLabel? = nil
+local sliders: { { slider: Ui.Slider, gun: GunConfig.Gun } } = {}
+local refill: (() -> ())? = nil -- makes the sliders for the gun that's out
+local note: TextLabel
+local lagText: TextLabel? = nil
+local lagSection: Ui.Section? = nil
+local soundRows: { { id: string, status: TextLabel } } = {}
+local statsText: TextLabel? = nil
+local monsterText: TextLabel? = nil
+local markOnly: ((value: any) -> ())? = nil
+local monsterNames: Frame? = nil
+local monstersOn: Ui.Toggle? = nil
+local waitingToSend: { [string]: { gun: GunConfig.Gun, key: string, value: number } } = {}
+local sending = false
+local flying: Ui.Toggle? = nil
+
+local function say(text: string)
+	if gui then
+		note.Text = text
+	end
+end
+
+local function try(action: string, ...: any): (boolean, any)
+	local ok, answer = ask(action, ...)
+	if not ok and type(answer) == "string" then
+		say(answer)
+	end
+	return ok, answer
+end
+
+-- The gun in the hands, or the one that was last picked.
+local function gunNow(): GunConfig.Gun
+	local held = LocalState.heldWeapon
+	return (held and GunMath.get(player:GetAttribute("Gun" .. held))) or tuned
+end
+
+local function sendDev()
+	GunTuning.slow = dev.slow
+	Gun.keepsAmmo = dev.noReload
+	try("Dev", dev.infinite, dev.noReload, dev.slow)
+end
+
+-- The newest value of each slider, a few times a second.
+local function send(gun: GunConfig.Gun, key: string, value: number)
+	waitingToSend[gun.Id .. key] = { gun = gun, key = key, value = value }
+	if sending then
+		return
+	end
+	sending = true
+	task.delay(SEND_SECONDS, function()
+		sending = false
+		local all = waitingToSend
+		waitingToSend = {}
+		for _, change in all do
+			task.spawn(ask, "Tune", change.gun.Id, change.key, change.value)
+		end
+	end)
+end
+
+local function takeGun(gun: GunConfig.Gun)
+	say(`{gun.Name} ...`)
+	local ok = try("Gun", gun.Id, slot)
+	if ok then
+		tuned = gun
+		say(`{gun.Name} in slot {slot}`)
+	end
+end
+
+local function fillGuns(body: Frame)
+	Ui.choice(body, 2, { { 1, "slot 1" }, { 2, "slot 2" } }, slot, function(value)
+		slot = value
+	end)
+	local grid = Ui.grid(body, 2)
+	for _, gun in GunConfig.Guns do
+		Ui.button(grid, gun.Name, function()
+			takeGun(gun)
+		end)
+	end
+end
+
+local function speedNames(): { { any } }
+	local list = {}
+	for _, speed in LabConfig.Speeds do
+		table.insert(list, { speed, `{speed * 100}%` })
+	end
+	return list
+end
+
+local slowMarks: { (value: any) -> () } = {}
+-- The same slow motion from two places in the panel.
+local function addSpeed(body: Frame)
+	Ui.text(body, "speed of the gun animations", true)
+	table.insert(slowMarks, Ui.choice(body, 3, speedNames(), dev.slow, function(value)
+		dev.slow = value
+		for _, mark in slowMarks do
+			mark(value)
+		end
+		sendDev()
+	end))
+end
+
+local function fillQuick(body: Frame)
+	local grid = Ui.grid(body, 2)
+	Ui.button(grid, "refill ammo", function()
+		if not try("Refill") then
+			say("take a gun first")
+		end
+	end)
+	Ui.toggle(grid, "infinite ammo", dev.infinite, function(on)
+		dev.infinite = on
+		sendDev()
+	end)
+	Ui.toggle(grid, "no reload", dev.noReload, function(on)
+		dev.noReload = on
+		sendDev()
+	end)
+	addSpeed(body)
+	Ui.text(body, "loop, on yourself", true)
+	local loops = Ui.grid(body, 2)
+	for _, entry in { { "fire", "keep firing" }, { "reload", "keep reloading" }, { "aim", "hold aim" }, { "sprint", "sprint pose" } } do
+		Ui.toggle(loops, entry[2], (Gun.force :: any)[entry[1]], function(on)
+			(Gun.force :: any)[entry[1]] = on
+		end)
+	end
+	local camera = Ui.grid(body, 1)
+	flying = Ui.toggle(camera, "FREE CAMERA", FreeCamera.isOn(), function(on)
+		if on then
+			FreeCamera.fly()
+			say("W A S D, E up, Q down, Shift fast, right mouse button to look")
+		else
+			FreeCamera.stop()
+		end
+	end)
+end
+
+local function fillLag(body: Frame)
+	lagText = Ui.text(body, "")
+	Ui.text(body, "white = on", true)
+	local grid = Ui.grid(body, 2)
+	for _, switch in LagCheck.Switches do
+		Ui.toggle(grid, switch[2], Quality.On[switch[1]], function(on)
+			Quality.On[switch[1]] = on
+		end)
+	end
+	Ui.toggle(grid, "loose guns", not LooseGuns.isHidden(), function(on)
+		LooseGuns.hide(not on)
+	end)
+	Ui.button(body, "count the loose guns", function()
+		local weight = LooseGuns.weigh()
+		say(
+			`{weight.guns} loose guns: {weight.parts} parts, {weight.meshes} meshes, {weight.unions} unions, {weight.shadows} parts with a shadow`
+		)
+	end)
+
+	local results = "no test yet"
+	local box: TextBox
+	local run: TextButton
+	run = Ui.button(body, "RUN TEST", function()
+		if LagCheck.isTesting() then
+			LagCheck.stopTest()
+			return
+		end
+		task.spawn(function()
+			local before = table.clone(dev)
+			if not player.Character or not LocalState.heldWeapon then
+				takeGun(gunNow())
+				task.wait(1)
+			end
+			if not LocalState.heldWeapon then
+				return
+			end
+			dev.infinite, dev.noReload = true, true
+			sendDev()
+			run.Text = "STOP TEST"
+			local rows = LagCheck.run(say)
+			if not gui then
+				return
+			end
+			run.Text = "RUN TEST"
+			dev.infinite, dev.noReload = before.infinite, before.noReload
+			sendDev()
+			if rows then
+				results = LagCheck.table(rows)
+				say(if rows[1].fps > 57 and rows[1].fps < 63
+					then "done. 60 may be your screen's limit: then look at the ms"
+					else "done")
+				Ui.showCopy(box, results)
+			else
+				say("test stopped")
+			end
+		end)
+	end)
+	Ui.button(body, "COPY RESULTS", function()
+		Ui.showCopy(box, `{LagCheck.text()}\n\n{results}`)
+		say("selected: press Ctrl+C")
+	end)
+	box = Ui.copyBox(body)
+end
+
+local function fillTuning(body: Frame)
+	tunedText = Ui.text(body, "")
+	local top = Ui.grid(body, 2)
+	local box: TextBox
+	Ui.button(top, "RESET THIS GUN", function()
+		local gun = gunNow()
+		GunTuning.reset(gun)
+		try("Reset", gun.Id)
+		for _, entry in sliders do
+			entry.slider.refresh()
+		end
+		say(`{gun.Name} is as in GunConfig`)
+	end)
+	Ui.button(top, "COPY VALUES", function()
+		Ui.showCopy(box, GunTuning.text())
+		say("selected: press Ctrl+C")
+	end)
+	box = Ui.copyBox(body)
+	local list = Ui.column(body, 4)
+	local stances = Ui.column(body, 4)
+
+	local function add(parent: Instance, gun: GunConfig.Gun, field: GunTuning.Field)
+		if field.Only and not field.Only(gun) then
+			return
+		end
+		local slider = Ui.slider(parent, field.Label, field.Min, field.Max, field.Step, function()
+			return GunTuning.get(gun, field.Key)
+		end, function(value)
+			GunTuning.set(gun, field.Key, value)
+			-- The looks are only this screen's; the server has to know the rest.
+			if not (string.find(field.Key, "^Pose%.") or string.find(field.Key, "^Fx%.")) then
+				send(gun, field.Key, value)
+			end
+		end)
+		table.insert(sliders, { slider = slider, gun = gun })
+	end
+	refill = function()
+		local gun = gunNow()
+		tuned = gun
+		table.clear(sliders)
+		for _, holder in { list, stances } do
+			for _, child in holder:GetChildren() do
+				if not child:IsA("UIListLayout") then
+					child:Destroy()
+				end
+			end
+		end
+		(tunedText :: TextLabel).Text = `now: {gun.Name}`
+		for _, field in GunTuning.Fields do
+			add(list, gun, field)
+		end
+		for _, stance in GunTuning.Stances do
+			Ui.section(stances, `POSE: {stance.Label}`, function(inner)
+				for _, field in GunTuning.PoseFields[stance.Key] do
+					add(inner, gun, field)
+				end
+			end)
+		end
+	end;
+	(refill :: () -> ())()
+end
+
+local function look(item: Display.Item)
+	FreeCamera.look({ at = item.at, distance = if item.kind == "gun" then 4.5 else 7 })
+	FreeCamera.from(if item.kind == "gun" then 90 else 160)
+	say(`{item.name}: right mouse button turns, the wheel zooms, Esc or BACK ends it`)
+end
+
+local lastItem: Display.Item? = nil
+
+-- The thing on the display closest to the mouse.
+function Panel.click(at: Vector2)
+	local camera = workspace.CurrentCamera
+	if not (gui and camera and Display.isShown()) then
+		return
+	end
+	local best: Display.Item? = nil
+	local nearest = 70 -- pixels
+	for _, item in Display.items() do
+		local place = item.at()
+		if place then
+			local point, visible = camera:WorldToViewportPoint(place.Position)
+			local away = (Vector2.new(point.X, point.Y) - at).Magnitude
+			if visible and away < nearest then
+				best, nearest = item, away
+			end
+		end
+	end
+	if best then
+		lastItem = best
+		look(best)
+	end
+end
+
+local function fillDisplay(body: Frame)
+	local top = Ui.grid(body, 2)
+	local shown: Ui.Toggle
+	shown = Ui.toggle(top, "SHOW DISPLAY", Display.isShown(), function(on)
+		if on then
+			Display.show()
+			if not Display.isShown() then
+				shown.set(false)
+				say("you have no body to put it in front of")
+			else
+				say("click a gun or a dummy to look at it")
+			end
+		else
+			FreeCamera.stop()
+			Display.remove()
+		end
+	end)
+	Ui.toggle(top, "turn the guns", Display.turning, Display.setTurning)
+	Ui.text(body, "all dummies", true)
+	Ui.choice(body, 3, {
+		{ "Hold", "hold" },
+		{ "Aim", "aim" },
+		{ "Walk", "walk" },
+		{ "Sprint", "sprint" },
+		{ "Crouch", "crouch" },
+	}, Display.stance, Display.setStance)
+	local moves = Ui.grid(body, 3)
+	for _, entry in { { "Fire", "fire once" }, { "Reload", "reload" }, { "Pump", "pump / bolt" }, { "Equip", "equip" } } do
+		Ui.button(moves, entry[2], function()
+			Display.play(entry[1])
+		end)
+	end
+	Ui.toggle(moves, "keep firing", Display.firing, function(on)
+		Display.firing = on
+	end)
+	Ui.toggle(moves, "loop", Display.looped, Display.setLooped)
+	Ui.toggle(moves, "pause", Display.paused, function(on)
+		Display.paused = on
+	end)
+	Ui.button(moves, "one frame", Display.step)
+	addSpeed(body)
+	Ui.text(body, "with (white = on)", true)
+	local with = Ui.grid(body, 3)
+	for _, entry in { { "Flash", "flash" }, { "Casings", "casings" }, { "Sounds", "sounds" } } do
+		Ui.toggle(with, entry[2], not Display.hidden[entry[1]], function(on)
+			Display.hidden[entry[1]] = not on
+		end)
+	end
+	Ui.text(body, "camera", true)
+	local views = Ui.grid(body, 3)
+	for _, entry in { { "front", 180 }, { "side", 90 }, { "back", 0 } } :: { any } do
+		Ui.button(views, entry[1], function()
+			FreeCamera.from(entry[2])
+		end)
+	end
+	Ui.button(views, "hands", function()
+		local item = lastItem
+		if item and FreeCamera.isFocused() then
+			FreeCamera.look({ at = item.hands, distance = 2.6 })
+			FreeCamera.from(if item.kind == "gun" then 90 else 115, nil, 20)
+		end
+	end)
+	Ui.button(views, "BACK", function()
+		FreeCamera.stop()
+	end)
+	Ui.text(body, "only one gun", true)
+	local names: { { any } } = { { 0, "all" } }
+	for i, gun in GunConfig.Guns do
+		table.insert(names, { i, gun.Name })
+	end
+	Ui.choice(body, 3, names, Display.only or 0, function(value)
+		Display.setOnly(if value == 0 then nil else value)
+	end)
+end
+
+local function fillMonsters(body: Frame)
+	local top = Ui.grid(body, 2)
+	monstersOn = Ui.toggle(top, "SHOW MONSTERS", false, function(on)
+		local ok = try("Monsters", on)
+		if not ok and monstersOn then
+			monstersOn.set(false)
+		elseif on then
+			say("F6 gives the mouse to the gun, so you can shoot them")
+		end
+	end)
+	Ui.toggle(top, "SHOW HITBOXES", false, function(on)
+		Monsters.showHitboxes(on)
+		try("Monster", "Hitboxes", on)
+	end)
+	Ui.toggle(top, "SHOW MY HITS", false, function(on)
+		Monsters.marks = on
+		if not on then
+			Monsters.clearMarks()
+		end
+	end)
+	Ui.button(top, "clear", function()
+		Monsters.clearMarks()
+		try("Monster", "Clear")
+	end)
+	Ui.toggle(top, "+ lag allowance", false, function(on)
+		Monsters.allowance = on
+	end)
+	Ui.toggle(top, "can't die", false, function(on)
+		try("Monster", "Immortal", on)
+	end)
+	Ui.button(top, "heal all", function()
+		try("Monster", "Heal")
+	end)
+	Ui.choice(body, 2, {
+		{ "Still", "stand still" },
+		{ "Walk", "walk on the spot" },
+		{ "Run", "run on the spot" },
+		{ "Side", "side to side" },
+	}, "Still", function(value)
+		try("Monster", "Move", value)
+	end)
+	Ui.choice(body, 3, { { "Near", "near" }, { "Medium", "medium" }, { "Far", "far" } }, "Near", function(value)
+		try("Monster", "Distance", value)
+	end)
+	monsterNames = Ui.column(body, 4)
+	statsText = Ui.text(body, "last target: none yet")
+	monsterText = Ui.text(body, "", true)
+end
+
+-- From the server: who's in the line-up, or nil when it's gone.
+function Panel.onMonsters(list: any)
+	if not gui then
+		return
+	end
+	if monstersOn then
+		monstersOn.set(list ~= nil)
+	end
+	if not list then
+		Monsters.clearMarks()
+		return
+	end
+	local missing, wrong = {}, {}
+	local names: { { any } } = { { 0, "all" } }
+	for _, entry in list do
+		table.insert(names, { entry.number, entry.name })
+		if entry.missing then
+			table.insert(missing, entry.name)
+		end
+		for _, problem in entry.problems do
+			table.insert(wrong, `{entry.name}: {problem}`)
+		end
+	end
+	local holder = monsterNames
+	if holder and not markOnly then
+		markOnly = Ui.choice(holder, 3, names, 0, function(value)
+			try("Monster", "Only", if value == 0 then nil else value)
+		end)
+	end
+	if monsterText then
+		local lines = {}
+		if #missing > 0 then
+			table.insert(lines, `No rig in ServerStorage.Rigs: {table.concat(missing, ", ")}`)
+		end
+		if #wrong > 0 then
+			table.insert(lines, `Doesn't fit its body: {table.concat(wrong, "; ")}`)
+		end
+		monsterText.Text = table.concat(lines, "\n")
+	end
+end
+
+function Panel.onHits(list: any, stats: any)
+	if not gui then
+		return
+	end
+	Monsters.addMarks(list)
+	if not statsText then
+		return
+	elseif not stats then
+		statsText.Text = "last target: none yet"
+		return
+	end
+	statsText.Text = table.concat({
+		`last target: {stats.name}`,
+		`{stats.shots} shots, {stats.hits} hits, {stats.heads} headshots`,
+		string.format("%.1f damage", stats.damage),
+		if stats.killedIn
+			then string.format("killed in %.1f s (best with this gun: %.1f s)", stats.killedIn, stats.need)
+			else string.format("time to kill with this gun, all hits: %.1f s", stats.need),
+	}, "\n")
+end
+
+local function fillSounds(body: Frame)
+	Ui.text(body, `from Workspace["{LabConfig.SoundFolder}"]`, true)
+	local ok, list = try("Sounds")
+	if not ok or type(list) ~= "table" or #list == 0 then
+		Ui.text(body, "no sounds in there")
+		return
+	end
+	local ids = {}
+	for _, sound in list do
+		table.insert(ids, sound.id)
+		local row = Ui.column(body, 2)
+		Ui.text(row, `{sound.gun}: {sound.name} ({sound.use})`)
+		local status = Ui.text(row, sound.id, true)
+		local buttons = Ui.grid(row, 2)
+		Ui.button(buttons, "PLAY", function()
+			SoundPool.play(sound.id, { volume = GunConfig.Effects.Sound.Volume, pitch = 1, vary = 0 })
+		end)
+		Ui.button(buttons, "USE AS FIRE SOUND", function()
+			local gun = gunNow()
+			GunTuning.setFireSound(gun, sound.id)
+			say(`{gun.Name} fires with {sound.gun}: {sound.name}, until it's reset`)
+		end)
+		table.insert(soundRows, { id = sound.id, status = status })
+	end
+	SoundPool.load(ids)
+end
+
+local function tick()
+	local gun = gunNow()
+	if refill and gun ~= tuned then
+		refill()
+	end
+	if lagText and lagSection and lagSection.isOpen() then
+		LagCheck.start()
+		lagText.Text = LagCheck.text()
+	else
+		LagCheck.stop()
+	end
+	for _, row in soundRows do
+		local text = `{row.id}  {SoundPool.status[row.id] or "..."}`
+		if row.status.Text ~= text then
+			row.status.Text = text
+		end
+	end
+end
+
+function Panel.isOpen(): boolean
+	return gui ~= nil
+end
+
+function Panel.open(askServer: Ask, onClose: () -> ())
+	ask, close = askServer, onClose
+	local window, scroll = Ui.window("GUN TEST", function()
+		close()
+	end)
+	gui = window
+	tuned = gunNow()
+	note = Ui.text(scroll, "F6: mouse to the gun and back. F8: close.", true)
+	local guns = Ui.section(scroll, "GUNS", fillGuns)
+	local quick = Ui.section(scroll, "QUICK, LOOP, CAMERA", fillQuick)
+	lagSection = Ui.section(scroll, "LAG CHECK", fillLag)
+	Ui.section(scroll, "SLIDERS", fillTuning)
+	Ui.section(scroll, "GUN DISPLAY", fillDisplay)
+	Ui.section(scroll, "MONSTERS", fillMonsters)
+	Ui.section(scroll, "SOUNDS", fillSounds)
+	guns.open()
+	quick.open()
+	FreeCamera.onEnd = function()
+		if flying then
+			flying.set(false)
+		end
+	end
+	window.Parent = player:WaitForChild("PlayerGui")
+	task.spawn(function()
+		while gui == window do
+			tick()
+			task.wait(TICK)
+		end
+	end)
+end
+
+-- Takes away everything the panel made or switched, but for changed gun numbers.
+function Panel.close()
+	local window = gui
+	if not window then
+		return
+	end
+	gui = nil
+	LagCheck.stopTest()
+	LagCheck.stop()
+	FreeCamera.onEnd = nil
+	FreeCamera.stop()
+	Display.remove()
+	for what in Display.hidden do
+		Display.hidden[what] = false
+	end
+	Monsters.clear()
+	LooseGuns.hide(false)
+	for key in Quality.On do
+		Quality.On[key] = true
+	end
+	for key in Gun.force :: any do
+		(Gun.force :: any)[key] = false
+	end
+	Gun.keepsAmmo = false
+	GunTuning.slow = 1
+	dev = { infinite = false, noReload = false, slow = 1 }
+	table.clear(sliders)
+	table.clear(soundRows)
+	table.clear(slowMarks)
+	table.clear(waitingToSend)
+	refill, tunedText, lagText, lagSection, statsText, monsterText = nil, nil, nil, nil, nil, nil
+	markOnly, monsterNames, monstersOn, flying, lastItem = nil, nil, nil, nil, nil
+	window:Destroy()
+end
+
+return Panel

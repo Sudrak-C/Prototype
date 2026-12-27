@@ -53,10 +53,11 @@ local function setUp(name: string, track: AnimationTrack)
 	track.Priority = PRIORITY[name] or Enum.AnimationPriority.Action
 end
 
-function Anims.new(animator: Animator): Anims
+-- `names`: only these clips; nil = all.
+function Anims.new(animator: Animator, names: { string }?): Anims
 	local self = setmetatable({ tracks = {}, loading = {}, loop = nil }, Anims)
 	for name, id in Config.Animations do
-		if id ~= "" then
+		if id ~= "" and (not names or table.find(names, name)) then
 			local animation = Instance.new("Animation")
 			animation.Name = name
 			animation.AnimationId = id

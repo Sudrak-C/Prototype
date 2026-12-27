@@ -4,16 +4,20 @@
 -- shows a shot at once and says what it thinks it hit (client/Gun). Damage goes through
 -- Damage.apply; guns never stun, push or slow, so they fill no Overload either.
 -- SurvivorKit gives the guns of the loadout with every body, so the ammo is full again.
+-- There's no gun model here: every client builds the one that's held (client/Gun/View).
 --   GunRequest (client -> server)
 --      ("Equip", slot?)             nil = put it away
 --      ("Fire", shotId, origin, direction, spread, hits)
 --                                   hits = { { Model, pellet, head } }, checked here
 --      ("Reload") | ("StopReload") | ("Aim", on)
+--      (server -> client)  "Ammo", lastShotId, slot, mag, spare: only their own, so nobody
+--                          else gets a message for every bullet
 --   GunAim (client -> server, unreliable)   (pitch, yaw) in degrees, for the others to see
---   GunShot (server -> the others, unreliable)   (character, gunId, origin, ends, onBody)
---   player attributes      Gun1, Gun2 (gun ids), GunMag1, GunSpare1, GunMag2, GunSpare2,
---                          HeldWeapon (slot), GunShotId (the last shot dealt with)
---   character attributes   GunPitch, GunYaw, GunAiming, GunReloadAt (server time it began)
+--   GunShot (server -> the others, unreliable)   (character, buffer), GunPacket.shots; the
+--                          shots of a fast gun together, and nothing to who's far away
+--   player attributes      Gun1, Gun2 (gun ids), HeldWeapon (slot)
+--   character attributes   HeldGun (gun id), GunLook (pitch, yaw), GunAiming,
+--                          GunReloadAt (server time it began)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,7 +25,8 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.GunConfig)
 local GunMath = require(ReplicatedStorage.Shared.GunMath)
-local GunModel = require(ReplicatedStorage.Shared.GunModel)
+local GunPacket = require(ReplicatedStorage.Shared.GunPacket)
+local GunQuality = require(ReplicatedStorage.Shared.GunQuality)
 local GunRay = require(ReplicatedStorage.Shared.GunRay)
 local MoveRules = require(ReplicatedStorage.Shared.MoveRules)
 local Targets = require(ReplicatedStorage.Shared.Targets)
@@ -36,9 +41,11 @@ type Holder = {
 	root: BasePart,
 	weapons: { [number]: Weapon }, -- by slot; empty slots are left out
 	held: number?, -- slot
-	model: Model?,
 	readyAt: number, -- the next shot
 	lastShot: number,
+	ammoAt: number?, -- when to tell the client its ammo; nil = it knows
+	shots: { GunPacket.Shot }, -- not told to the others yet
+	firstShot: number, -- when the first of those was
 	wantsAim: boolean, -- the button is down...
 	aiming: boolean, -- ...and it's allowed right now
 	reloadAt: number?, -- when the magazine or the next shell is in; nil = not reloading
@@ -46,10 +53,17 @@ type Holder = {
 	steadyAt: number, -- ...and reloading
 }
 
+-- What the test panel (server/GunLab) changes for one player.
+export type Dev = { infinite: boolean, noReload: boolean, slow: number }
+-- One pellet that was dealt with, for the test panel.
+export type Landed = { at: Vector3, claimed: boolean, model: Model?, area: string?, damage: number }
+
 local Guns = {}
 
 -- Set by SurvivorKit: a gun was taken in the hands.
 Guns.onEquip = nil :: ((player: Player) -> ())?
+-- Set by GunLab while someone tests: every shot, after its damage.
+Guns.onShot = nil :: ((player: Player, gun: Config.Gun, pellets: { Landed }, dealt: { [Model]: number }) -> ())?
 
 local LIMITS = Config.Server
 local FIRE_STATES = { Walk = true, Crouch = true, Slide = true }
@@ -57,16 +71,34 @@ local AIM_STATES = { Walk = true, Crouch = true }
 -- A sprint is let go before a reload, so it gets a moment.
 local PASSING = { Sprint = true }
 local SAMPLES = 8 -- places of a target looked at, at most
+local NORMAL: Dev = { infinite = false, noReload = false, slow = 1 }
+local NET = GunQuality.Network
 
 local holders: { [Player]: Holder } = {}
+local devs: { [Player]: Dev } = {}
+local lastShots: { [Player]: number } = {} -- shot ids go on with the next body
+local stepping: RBXScriptConnection? = nil
 local request: RemoteEvent
 local shown: UnreliableRemoteEvent
 
-local function publish(holder: Holder, slot: number)
+local function devOf(holder: Holder): Dev
+	return devs[holder.player] or NORMAL
+end
+
+-- Tells their client this slot's ammo, and up to which shot that counts.
+local function tellAmmo(holder: Holder, slot: number)
 	local weapon = holder.weapons[slot]
-	holder.player:SetAttribute("Gun" .. slot, if weapon then weapon.gun.Id else nil)
-	holder.player:SetAttribute("GunMag" .. slot, if weapon then weapon.mag else nil)
-	holder.player:SetAttribute("GunSpare" .. slot, if weapon then weapon.spare else nil)
+	if slot == holder.held then
+		holder.ammoAt = nil
+	end
+	request:FireClient(
+		holder.player,
+		"Ammo",
+		holder.lastShot,
+		slot,
+		if weapon then weapon.mag else nil,
+		if weapon then weapon.spare else nil
+	)
 end
 
 local function inHands(holder: Holder): Weapon?
@@ -113,32 +145,38 @@ local function startReload(holder: Holder)
 	local now = workspace:GetServerTimeNow()
 	local gun = weapon.gun
 	holder.steadyAt = now
-	holder.reloadAt = now + (if gun.Reload == "Shell" then Config.ShellStart + (gun.ShellSeconds or 1) else gun.ReloadSeconds)
+	local seconds = if gun.Reload == "Shell" then Config.ShellStart + (gun.ShellSeconds or 1) else gun.ReloadSeconds
+	holder.reloadAt = now + seconds / devOf(holder).slow
 	holder.char:SetAttribute("GunReloadAt", now)
 	Movement.slow(holder.char, if gun.ReloadWalk ~= 1 then gun.ReloadWalk else nil, "GunReload")
 end
 
-local function putInHands(holder: Holder, weapon: Weapon): Model?
-	local torso = holder.char:FindFirstChild("Torso")
-	local model = GunModel.make(weapon.gun)
-	local root = model.PrimaryPart
-	if not (torso and torso:IsA("BasePart") and root) then
-		model:Destroy()
-		return nil
+-- The shots that weren't told yet, to everyone close enough.
+local function tellOthers(holder: Holder, gun: Config.Gun)
+	local shots = holder.shots
+	if #shots == 0 then
+		return
 	end
-	model.Name = "HeldGun"
-	-- On the torso, so both hands can go to it; client/Gun/View moves it every frame.
-	local joint = Instance.new("Motor6D")
-	joint.Name = "GunJoint"
-	joint.Part0 = torso
-	joint.Part1 = root
-	joint.C0 = CFrame.new(weapon.gun.Pose.Hip)
-	joint.Parent = root
-	model:PivotTo(torso.CFrame * joint.C0)
-	model:SetAttribute("Gun", weapon.gun.Id)
-	model:SetAttribute("Pieces", #model:GetDescendants()) -- so a client knows it has all of it
-	model.Parent = holder.char
-	return model
+	holder.shots = {}
+	local from = holder.root.Position
+	local index = table.find(Config.Guns, gun)
+	local all: buffer? = nil
+	local few: buffer? = nil
+	for _, other in Players:GetPlayers() do
+		if other == holder.player or not index then
+			continue
+		end
+		local char = other.Character
+		local distance = if char then (char:GetPivot().Position - from).Magnitude else math.huge
+		if distance > GunQuality.Far + 30 then -- their camera is somewhere near their body
+			continue
+		elseif distance <= GunQuality.Near + 30 then
+			all = all or GunPacket.shots(index, from, shots, gun.Pellets)
+		else
+			few = few or GunPacket.shots(index, from, shots, 1)
+		end
+		shown:FireClient(other, holder.char, if distance <= GunQuality.Near + 30 then all else few)
+	end
 end
 
 -- Takes the gun of `slot` in the hands; nil = puts it away.
@@ -146,13 +184,15 @@ local function equip(holder: Holder, slot: number?)
 	stopReload(holder)
 	holder.wantsAim = false
 	updateAiming(holder)
-	if holder.model then
-		holder.model:Destroy()
-		holder.model = nil
+	local old = inHands(holder)
+	if old and holder.held then
+		tellOthers(holder, old.gun)
+		tellAmmo(holder, holder.held)
 	end
 	local weapon = if slot then holder.weapons[slot] else nil
 	holder.held = if weapon then slot else nil
 	holder.player:SetAttribute("HeldWeapon", holder.held)
+	holder.char:SetAttribute("HeldGun", if weapon then weapon.gun.Id else nil)
 	Movement.slow(
 		holder.char,
 		if weapon and weapon.gun.HoldWalk ~= 1 then weapon.gun.HoldWalk else nil,
@@ -160,11 +200,11 @@ local function equip(holder: Holder, slot: number?)
 	)
 	if weapon then
 		holder.readyAt = workspace:GetServerTimeNow() + Config.EquipSeconds
-		holder.model = putInHands(holder, weapon)
 		if Guns.onEquip then
 			Guns.onEquip(holder.player)
 		end
 	end
+	Guns.wake()
 end
 
 local function onEquip(holder: Holder, slot: any)
@@ -198,9 +238,11 @@ local function places(target: Targets.Target): { Vector3 }
 	return list
 end
 
--- Whether this pellet can really have hit the target, as the server knows it.
+-- Whether this pellet can really have hit the target, as the server knows it: `shape` is
+-- the body now, `spots` where its root was lately.
 local function check(
-	target: Targets.Target,
+	shape: GunRay.Shape,
+	root: Vector3,
 	spots: { Vector3 },
 	origin: Vector3,
 	direction: Vector3,
@@ -209,30 +251,69 @@ local function check(
 ): GunRay.Hit?
 	local found: GunRay.Hit? = nil
 	for _, spot in spots do
-		local hit = GunRay.body(
-			target.model,
-			target.root,
-			origin,
-			direction,
-			range,
-			spot - target.root.Position,
-			LIMITS.LagSlack,
-			LIMITS.HeadSlack
-		)
+		local hit = GunRay.hits(shape, origin, direction, range, spot - root, LIMITS.LagSlack, LIMITS.HeadSlack)
 		if hit and (hit.head or not wantsHead) then
-			return { distance = hit.distance, head = hit.head and wantsHead }
+			hit.head = hit.head and wantsHead
+			return hit
 		end
-		found = found or (if hit then { distance = hit.distance, head = false } else nil)
+		if hit and not found then
+			found = hit
+			hit.head = false
+		end
 	end
 	return found
 end
 
-local function tellOthers(holder: Holder, gun: Config.Gun, origin: Vector3, ends: { Vector3 }, onBody: { boolean })
-	for _, other in Players:GetPlayers() do
-		if other ~= holder.player then
-			shown:FireClient(other, holder.char, gun.Id, origin, ends, onBody)
-		end
+type Claim = { target: Targets.Target, shape: GunRay.Shape, root: Vector3, spots: { Vector3 }, head: boolean }
+
+-- What the client says its pellets hit. A body is only read, and its last places only
+-- looked up, once the shot is known to pass close to it; all pellets share that.
+local function readClaims(
+	holder: Holder,
+	gun: Config.Gun,
+	pellets: { Vector3 },
+	origin: Vector3,
+	direction: Vector3,
+	hits: any
+): { [number]: Claim }
+	local claims: { [number]: Claim } = {}
+	if typeof(hits) ~= "table" or hits[1] == nil then
+		return claims
 	end
+	local targets: { [Model]: Targets.Target } = {}
+	for _, target in GunRay.targets(holder.char) do
+		targets[target.model] = target
+	end
+	local known: { [Model]: Claim } = {}
+	for i = 1, gun.Pellets do
+		local claim = hits[i]
+		local target = if typeof(claim) == "table" then targets[claim[1]] else nil
+		local pellet = if target then claim[2] else nil
+		if not (target and typeof(pellet) == "number" and pellets[pellet]) or claims[pellet] then
+			continue
+		end
+		local model = target.model
+		local base = known[model]
+		if not base then
+			-- (Shotguns spread, and it may have moved.)
+			if not GunRay.passes(target.root.Position, origin, direction, gun.Range, LIMITS.PassSlack) then
+				targets[model] = nil
+				continue
+			end
+			base = {
+				target = target,
+				shape = GunRay.read(model, target.root),
+				root = target.root.Position,
+				spots = places(target),
+				head = false,
+			}
+			known[model] = base
+		end
+		local own = table.clone(base)
+		own.head = claim[3] == true
+		claims[pellet] = own
+	end
+	return claims
 end
 
 -- After every check but the hits themselves.
@@ -242,49 +323,53 @@ local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector
 	local pellets = GunMath.pellets(gun, direction, math.clamp(spread, least, 45), id)
 	local chest = holder.root.Position + Vector3.new(0, 1, 0)
 	local covered = cast(chest, origin - chest) -- the muzzle is behind a wall
-
-	local claimed: { [number]: { target: Targets.Target, spots: { Vector3 }, head: boolean } } = {}
-	if typeof(hits) == "table" and not covered then
-		local byModel: { [Model]: { target: Targets.Target, spots: { Vector3 } } } = {}
-		for _, target in GunRay.targets(holder.char) do
-			byModel[target.model] = { target = target, spots = {} }
-		end
-		for i = 1, gun.Pellets do
-			local claim = hits[i]
-			local known = if typeof(claim) == "table" then byModel[claim[1]] else nil
-			local pellet = if known then claim[2] else nil
-			if known and typeof(pellet) == "number" and pellets[pellet] and not claimed[pellet] then
-				if #known.spots == 0 then
-					known.spots = places(known.target)
-				end
-				claimed[pellet] = { target = known.target, spots = known.spots, head = claim[3] == true }
-			end
-		end
-	end
+	local claims = if covered then {} else readClaims(holder, gun, pellets, origin, direction, hits)
 
 	local ends, onBody = {}, {}
+	local landed: { Landed } = {}
 	local totals: { [Model]: { target: Targets.Target, damage: number, head: boolean, at: Vector3 } } = {}
 	for i, way in pellets do
-		local claim = claimed[i]
-		local hit = if claim then check(claim.target, claim.spots, origin, way, gun.Range, claim.head) else nil
+		local claim = claims[i]
+		local hit = if claim then check(claim.shape, claim.root, claim.spots, origin, way, gun.Range, claim.head) else nil
 		if claim and hit and not cast(origin, way * math.max(hit.distance - LIMITS.WallSlack, 0)) then
 			local at = origin + way * hit.distance
 			local model = claim.target.model
 			local total = totals[model] or { target = claim.target, damage = 0, head = false, at = at }
 			totals[model] = total
-			total.damage += GunMath.damageAt(gun, hit.distance) * (if hit.head then gun.Head else 1)
+			local damage = GunMath.damageAt(gun, hit.distance) * (if hit.head then gun.Head else 1)
+			total.damage += damage
 			total.head = total.head or hit.head
 			ends[i], onBody[i] = at, true
+			landed[i] = {
+				at = at,
+				claimed = true,
+				model = model,
+				area = if hit.head then "Head" elseif hit.area == "Head" then "Torso" else hit.area,
+				damage = damage,
+			}
 		else
 			local wall = if covered then covered else cast(origin, way * gun.Range)
 			ends[i], onBody[i] = if wall then wall.Position else origin + way * gun.Range, false
+			landed[i] = { at = ends[i], claimed = claim ~= nil, damage = 0 }
 		end
 	end
-	tellOthers(holder, gun, origin, ends, onBody)
+
+	if #holder.shots == 0 then
+		holder.firstShot = workspace:GetServerTimeNow()
+	end
+	table.insert(holder.shots, {
+		after = workspace:GetServerTimeNow() - holder.firstShot,
+		ends = ends,
+		onBody = onBody,
+	})
+	if gun.FireRate < NET.GroupFrom then
+		tellOthers(holder, gun)
+	end
 
 	-- All pellets that hit someone are one hit.
-	for _, total in totals do
-		Damage.apply({
+	local dealt: { [Model]: number } = {}
+	for model, total in totals do
+		dealt[model] = Damage.apply({
 			attacker = holder.char,
 			target = total.target.humanoid,
 			amount = total.damage,
@@ -293,6 +378,9 @@ local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector
 			feedback = { Profile = "Gun", Headshot = total.head, At = total.at },
 		})
 	end
+	if Guns.onShot then
+		Guns.onShot(holder.player, gun, landed, dealt)
+	end
 end
 
 local function onFire(holder: Holder, id: any, origin: any, direction: any, spread: any, hits: any)
@@ -300,6 +388,7 @@ local function onFire(holder: Holder, id: any, origin: any, direction: any, spre
 		return
 	end
 	holder.lastShot = id
+	lastShots[holder.player] = id
 	local weapon = inHands(holder)
 	local slot = holder.held
 	local now = workspace:GetServerTimeNow()
@@ -316,13 +405,15 @@ local function onFire(holder: Holder, id: any, origin: any, direction: any, spre
 		and (origin - holder.root.Position).Magnitude <= LIMITS.MuzzleReach
 	if allowed and weapon and slot then
 		stopReload(holder) -- between two shells
-		weapon.mag -= 1
+		local dev = devOf(holder)
+		if not dev.noReload then
+			weapon.mag -= 1
+		end
 		local rate = holder.char:GetAttribute("Buff_FireRate") :: number?
-		holder.readyAt = math.max(holder.readyAt, now - LIMITS.RateSlack) + GunMath.interval(weapon.gun, rate)
-		publish(holder, slot)
+		holder.readyAt = math.max(holder.readyAt, now - LIMITS.RateSlack) + GunMath.interval(weapon.gun, rate) / dev.slow
 	end
 	-- Also for a shot that didn't count, so their client gives the bullet back.
-	holder.player:SetAttribute("GunShotId", id)
+	holder.ammoAt = holder.ammoAt or now + NET.AmmoSeconds
 	if allowed and weapon then
 		shoot(holder, weapon.gun, id, origin, direction, spread, hits)
 	end
@@ -330,8 +421,10 @@ end
 
 local function onAimAt(holder: Holder, pitch: any, yaw: any)
 	if typeof(pitch) == "number" and typeof(yaw) == "number" and pitch == pitch and yaw == yaw then
-		holder.char:SetAttribute("GunPitch", math.round(math.clamp(pitch, -90, 90)))
-		holder.char:SetAttribute("GunYaw", math.round(math.clamp(yaw, -180, 180)))
+		holder.char:SetAttribute(
+			"GunLook",
+			Vector2.new(math.round(math.clamp(pitch, -90, 90)), math.round(math.clamp(yaw, -180, 180)))
+		)
 	end
 end
 
@@ -340,20 +433,25 @@ local function finishReload(holder: Holder, weapon: Weapon, slot: number, now: n
 	local gun = weapon.gun
 	local amount = math.min(if gun.Reload == "Shell" then 1 else gun.Mag - weapon.mag, weapon.spare)
 	weapon.mag += amount
-	weapon.spare -= amount
+	local dev = devOf(holder)
+	if not dev.infinite then
+		weapon.spare -= amount
+	end
 	if gun.Reload == "Shell" and weapon.mag < gun.Mag and weapon.spare > 0 then
-		holder.reloadAt = (holder.reloadAt :: number) + (gun.ShellSeconds or 1)
+		holder.reloadAt = (holder.reloadAt :: number) + (gun.ShellSeconds or 1) / dev.slow
 	else
 		stopReload(holder)
 		if gun.Mode == "Pump" then
-			holder.readyAt = math.max(holder.readyAt, now + Config.PumpSeconds)
+			holder.readyAt = math.max(holder.readyAt, now + Config.PumpSeconds / dev.slow)
 		end
 	end
-	publish(holder, slot)
+	tellAmmo(holder, slot)
 end
 
+-- Only runs while someone has a gun out.
 local function step()
 	local now = workspace:GetServerTimeNow()
+	local busy = false
 	for player, holder in holders do
 		local slot, weapon = holder.held, inHands(holder)
 		if not (slot and weapon) then
@@ -362,6 +460,7 @@ local function step()
 			holders[player] = nil
 			continue
 		end
+		busy = true
 		local state = stateOf(holder)
 		local calm = FIRE_STATES[state] == true and not isBlocked(holder)
 		if calm then
@@ -375,6 +474,22 @@ local function step()
 		if holder.reloadAt and now >= holder.reloadAt then
 			finishReload(holder, weapon, slot, now)
 		end
+		if #holder.shots > 0 and now - holder.firstShot >= NET.ShotSeconds then
+			tellOthers(holder, weapon.gun)
+		end
+		if holder.ammoAt and now >= holder.ammoAt then
+			tellAmmo(holder, slot)
+		end
+	end
+	if not busy and stepping then
+		stepping:Disconnect()
+		stepping = nil
+	end
+end
+
+function Guns.wake()
+	if not stepping then
+		stepping = RunService.Heartbeat:Connect(step)
 	end
 end
 
@@ -394,11 +509,28 @@ function Guns.set(player: Player, slot: number, gun: Config.Gun): boolean
 	end
 	local wasHeld = holder.held == slot
 	holder.weapons[slot] = { gun = gun, mag = gun.Mag, spare = gun.Spare }
-	publish(holder, slot)
+	player:SetAttribute("Gun" .. slot, gun.Id)
+	tellAmmo(holder, slot)
 	if wasHeld then
 		equip(holder, slot)
 	end
 	return true
+end
+
+-- Takes the gun of this slot in the hands, as if they had pressed its key.
+function Guns.takeOut(player: Player, slot: number): boolean
+	local holder = holders[player]
+	if not holder or not holder.weapons[slot] or isBlocked(holder) then
+		return false
+	elseif holder.held ~= slot then
+		equip(holder, slot)
+	end
+	return true
+end
+
+-- For the test panel; nil = back to normal.
+function Guns.setDev(player: Player, dev: Dev?)
+	devs[player] = dev
 end
 
 -- Every gun full again. False without a Survivor's body.
@@ -410,7 +542,7 @@ function Guns.refill(player: Player): boolean
 	stopReload(holder)
 	for slot, weapon in holder.weapons do
 		weapon.mag, weapon.spare = weapon.gun.Mag, weapon.gun.Spare
-		publish(holder, slot)
+		tellAmmo(holder, slot)
 	end
 	return true
 end
@@ -422,9 +554,7 @@ function Guns.clear(player: Player)
 		holders[player] = nil
 	end
 	for slot = 1, Config.Slots do
-		for _, name in { "Gun", "GunMag", "GunSpare" } do
-			player:SetAttribute(name .. slot, nil)
-		end
+		player:SetAttribute("Gun" .. slot, nil)
 	end
 end
 
@@ -441,9 +571,11 @@ function Guns.give(player: Player, char: Model, ids: { [number]: string })
 		root = root,
 		weapons = {},
 		held = nil,
-		model = nil,
 		readyAt = 0,
-		lastShot = (player:GetAttribute("GunShotId") :: number?) or 0,
+		lastShot = lastShots[player] or 0,
+		ammoAt = nil,
+		shots = {},
+		firstShot = 0,
 		wantsAim = false,
 		aiming = false,
 		reloadAt = nil,
@@ -487,9 +619,8 @@ function Guns.init()
 			onAimAt(holder, pitch, yaw)
 		end
 	end)
-	RunService.Heartbeat:Connect(step)
 	Players.PlayerRemoving:Connect(function(player)
-		holders[player] = nil
+		holders[player], devs[player], lastShots[player] = nil, nil, nil
 	end)
 end
 

@@ -41,6 +41,8 @@
 --   Number         damage numbers for this profile even with DamageNumbers off:
 --                  { TextSize, HeadTextSize }, small and at the place that was hit
 --   Marker         true: a hit marker on the attacker's crosshair (client/Gun)
+--   Private        true: only the attacker and the target are told, nobody else
+--   KillSound      instead of Sound for the hit that kills; HeadSound for a headshot
 -- A gun's hit also says Headshot (true / false) and At (where it hit).
 --
 -- Camera shake never happens with Roblox's "Reduce Motion" setting on, and goes
@@ -108,8 +110,12 @@ local HitFeedbackConfig = {
 			Flash = false,
 			AttackerShake = false,
 			TargetShake = { Amount = 0.05, Turn = 0.4, Fov = 0 },
-			Sound = { SoundId = "", Volume = 0.7, PlaybackSpeed = 1, PitchVary = 0.1, MaxDistance = 90 },
+			-- Short and crisp. The attacker hears it as if it were right next to them.
+			Sound = { SoundId = "", Volume = 0.7, PlaybackSpeed = 1, PitchVary = 0.06, MaxDistance = 90 },
+			HeadSound = { SoundId = "", Volume = 0.95, PlaybackSpeed = 1.25, PitchVary = 0.04, MaxDistance = 90 },
+			KillSound = { SoundId = "", Volume = 1.1, PlaybackSpeed = 0.8, PitchVary = 0.03, MaxDistance = 90 },
 			HitStop = 0,
+			Private = true,
 			Number = { TextSize = 16, HeadTextSize = 21 },
 			Marker = true,
 		},

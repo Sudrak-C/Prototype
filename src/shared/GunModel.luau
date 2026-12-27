@@ -74,22 +74,38 @@ local function template(gun: Config.Gun): Model?
 	return model
 end
 
--- A new copy that nothing can touch, not in the world yet.
-function GunModel.make(gun: Config.Gun): Model
-	local found = template(gun)
-	local model = if found then found:Clone() else block(gun)
+local function clean(model: Model): Model
 	for _, object in model:GetDescendants() do
 		if object:IsA("BasePart") then
 			object.Anchored = false
 			object.CanCollide = false
 			object.CanQuery = false
 			object.CanTouch = false
+			object.CastShadow = false
 			object.Massless = true
 		elseif object:IsA("LuaSourceContainer") then
 			object:Destroy()
 		end
 	end
 	return model
+end
+
+-- One cleaned copy of each gun in the pack, to clone from.
+local ready: { [string]: Model } = {}
+
+-- A new copy that nothing can touch and that has no shadow, not in the world yet.
+function GunModel.make(gun: Config.Gun): Model
+	local known = ready[gun.Id]
+	if known then
+		return known:Clone()
+	end
+	local found = template(gun)
+	if not found then
+		return clean(block(gun))
+	end
+	local model = clean(found:Clone())
+	ready[gun.Id] = model
+	return model:Clone()
 end
 
 -- Where an attachment of the gun is, from Root.

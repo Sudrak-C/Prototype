@@ -4,11 +4,14 @@
 -- every attack, now and later, gets it without doing anything. Nothing is decided
 -- here; what it looks like is in shared/HitFeedbackConfig.
 -- Over the Effects remote, to everyone:
---   "Hit", attacker, target, dealt, attackId, feedback
+--   "Hit", attacker, target, dealt, attackId, feedback, killed
 --   "Parried", parrier, attacker, attackId
 -- `feedback` is the attack's Feedback field (a profile name, a table of overrides
--- or nil for Default). An attack with Feedback = false sends nothing.
+-- or nil for Default). An attack with Feedback = false sends nothing. A profile with
+-- Private is only told to the attacker and the target: the guns hit up to 17 times a
+-- second, and everyone else has seen the shot already.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.HitFeedbackConfig)
@@ -36,7 +39,20 @@ function HitFeedback.hit(attacker: Model?, target: Model, dealt: number, source:
 		return
 	end
 	check(feedback, source)
-	remote():FireAllClients("Hit", attacker, target, dealt, source, feedback)
+	local humanoid = target:FindFirstChildOfClass("Humanoid")
+	local killed = dealt > 0 and humanoid ~= nil and humanoid.Health <= 0
+	local name = if type(feedback) == "table" then feedback.Profile else feedback
+	local profile = if type(name) == "string" then (Config.Profiles :: any)[name] else nil
+	if profile and profile.Private then
+		for _, model in { attacker or target, target } do
+			local player = Players:GetPlayerFromCharacter(model)
+			if player and (model ~= target or attacker ~= target) then
+				remote():FireClient(player, "Hit", attacker, target, dealt, source, feedback, killed)
+			end
+		end
+		return
+	end
+	remote():FireAllClients("Hit", attacker, target, dealt, source, feedback, killed)
 end
 
 function HitFeedback.parried(parrier: Model, attacker: Model?, source: string)

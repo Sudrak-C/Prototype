@@ -82,7 +82,8 @@ local function pick(slot: number?)
 	local item = if slot and slot > WEAPONS then slot - WEAPONS else nil
 	local weapon = if slot and slot <= WEAPONS then slot else nil
 	local oldItem, oldWeapon = LocalState.heldItem, LocalState.heldWeapon
-	LocalState.heldItem, LocalState.heldWeapon = item, weapon
+	LocalState.heldItem = item
+	LocalState.setWeapon(weapon)
 	-- Taking one of them puts the other away on the server too.
 	if item ~= oldItem and (item or not weapon) then
 		guessUntil = os.clock() + Config.AnswerTime
@@ -127,7 +128,8 @@ local function follow()
 	end
 	local item = player:GetAttribute("HeldItem") :: number?
 	local weapon = player:GetAttribute("HeldWeapon") :: number?
-	LocalState.heldItem, LocalState.heldWeapon = item, weapon
+	LocalState.heldItem = item
+	LocalState.setWeapon(weapon)
 	LocalState.selectedSlot = if item then WEAPONS + item else weapon -- nil: used up, or taken away
 end
 
@@ -145,7 +147,8 @@ end
 function ItemInput.update()
 	follow()
 	if not MoveRules.isSurvivorBody((LocalState.character())) then
-		LocalState.selectedSlot, LocalState.heldWeapon = nil, nil
+		LocalState.selectedSlot = nil
+		LocalState.setWeapon(nil)
 	end
 	if (using or finger) and not listening() then
 		stop()

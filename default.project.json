@@ -38,6 +38,9 @@
         "GunRequest": { "$className": "RemoteEvent" },
         "GunAim": { "$className": "UnreliableRemoteEvent" },
         "GunShot": { "$className": "UnreliableRemoteEvent" },
+        "GunLab": { "$className": "RemoteFunction" },
+        "GunLabEvent": { "$className": "RemoteEvent" },
+        "GunLabShape": { "$className": "UnreliableRemoteEvent" },
         "RoundEvent": { "$className": "RemoteEvent" }
       }
     },

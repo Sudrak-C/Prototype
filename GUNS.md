@@ -36,11 +36,47 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | `server/Round/Guns.luau` | decides everything: ammo, fire rate, reloads, hits |
 | `server/Round/GunDev.luau` | the commands and the range |
 | `client/Gun/` | keys, poses, effects, crosshair, pictures |
+| `shared/GunQuality.luau` | the limits: how many effects at once, how far away they show, how often the network is told |
+| `shared/GunPacket.luau` | shots packed small for the other players |
+| `client/SoundPool.luau`, `VfxPool.luau` | sounds and effect parts, used again and again |
 | `client/CameraLock.luau` | the camera with a gun: shoulder, aiming, recoil |
 
 The models are in the place, not in the repo: **ReplicatedStorage.GunPack**. Rojo leaves that
 folder alone. Without it, or without one of the models, there's a warning in the output and a
 plain block takes the gun's place.
+
+## What keeps them cheap
+
+- One loop (`client/Gun/Loop`) runs everything, only while someone has a gun out.
+- Each client builds the gun in the hands from `GunPack` itself, without shadows or collision.
+  The server only says which gun it is (the attribute `HeldGun`).
+- The shooter sees a shot at once. Others get one small message (`GunShot`), a few shots
+  together for fast guns, and none beyond `Far` in `GunQuality`.
+- Nothing is made per shot: every effect comes from a pool with a limit in `GunQuality`.
+- The server first looks whether a shot passes near someone, and reads their bones only then,
+  once per shot.
+
+In `GunPack`, set MeshParts to `CollisionFidelity = Box` and the cheapest `RenderFidelity`
+that still looks good. Only Studio can change those two.
+
+## Test panel
+
+F8 or `/gunpanel`. Only for developers (`Commands.isDeveloper`), checked again by the server on
+every click. F6 gives the mouse to the gun and back.
+
+| Section | |
+|---|---|
+| GUNS | takes a gun; makes you the Survivor first |
+| QUICK, LOOP, CAMERA | ammo cheats, slow motion, repeating a move, flying around |
+| LAG CHECK | live numbers, a switch for everything that costs speed, RUN TEST |
+| SLIDERS | the numbers of the gun you picked; COPY VALUES to save them in `GunConfig` |
+| GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only |
+| MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
+| SOUNDS | every Sound in `Workspace["ALL GUN MODELS"]`, to play and try out |
+
+Closing it takes away everything it made. Changed numbers count for the whole server until
+RESET THIS GUN, or until the last one who changed some leaves. The code is in
+`client/GunLab`, `server/GunLab`, `shared/GunTuning` and `shared/GunLabConfig`.
 
 ## Add or swap a gun
 
@@ -70,8 +106,8 @@ now (the end of `ArmoryConfig`), and `StartLoadout` there is what a new player b
 
 ## Sounds
 
-The models had none. Every id in `Sounds` of each gun is empty; paste yours there. All empty
-ones are simply silent.
+Every id in `Sounds` of each gun is empty: none were found in the models. Paste yours there. All
+empty ones are simply silent.
 
 | | When |
 |---|---|
@@ -79,7 +115,8 @@ ones are simply silent.
 | `MagOut`, `MagIn`, `Bolt` | guns with a magazine |
 | `Shell`, `Pump` | the two shotguns |
 
-The sound of a bullet hitting a Hunter is the `Gun` profile in `HitFeedbackConfig`.
+A fire sound that belongs to another gun gets `BorrowedFire` with that gun's name. The sounds of
+a bullet hitting (`Sound`, `HeadSound`, `KillSound`) are in the `Gun` profile in `HitFeedbackConfig`.
 
 ## What the server checks
 
