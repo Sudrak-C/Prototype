@@ -72,7 +72,7 @@ every click. F6 gives the mouse to the gun and back.
 | SLIDERS | the numbers of the gun you picked; COPY VALUES to save them in `GunConfig` |
 | GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only |
 | MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
-| SOUNDS | every Sound in `Workspace["ALL GUN MODELS"]`, to play and try out |
+| SOUNDS | every sound of the old guns in `ServerStorage.OldGuns`, to play and try out |
 
 Closing it takes away everything it made. Changed numbers count for the whole server until
 RESET THIS GUN, or until the last one who changed some leaves. The code is in
@@ -106,15 +106,17 @@ now (the end of `ArmoryConfig`), and `StartLoadout` there is what a new player b
 
 ## Sounds
 
-Every id in `Sounds` of each gun is empty: none were found in the models. Paste yours there. All
-empty ones are simply silent.
+All of them come from the old guns, which are kept in **ServerStorage.OldGuns** (nothing in the
+game uses that folder; Rojo leaves it alone). Only their sound ids were taken. An empty or
+missing one is simply silent.
 
 | | When |
 |---|---|
 | `Fire`, `Empty`, `Equip` | every gun |
-| `MagOut`, `MagIn`, `Bolt` | guns with a magazine |
-| `Shell`, `Pump` | the two shotguns |
+| `Release`, `MagOut`, `MagIn`, `Bolt`, `BoltHome` | guns with a magazine, in that order; when: `Reload.Sounds` |
+| `Shell`, `Pump`, `PumpHome` | the two shotguns |
 
+None of the old guns had a shotgun's shot, so the Mule and the Breaker use the Kodiak's, slower.
 A fire sound that belongs to another gun gets `BorrowedFire` with that gun's name. The sounds of
 a bullet hitting (`Sound`, `HeadSound`, `KillSound`) are in the `Gun` profile in `HitFeedbackConfig`.
 

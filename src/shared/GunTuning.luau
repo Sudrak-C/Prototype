@@ -46,7 +46,7 @@ GunTuning.Fields = {
 		return gun.Reload == "Shell"
 	end),
 	field("Fx.Volume", "shot volume", 0, 3, 0.05),
-	field("Fx.Pitch", "shot pitch", 0.4, 2, 0.01),
+	field("Fx.Pitch", "shot pitch", 0.4, 6, 0.05),
 } :: { Field }
 
 -- The pose sliders, for each way of holding it.
@@ -163,8 +163,10 @@ function GunTuning.set(gun: Config.Gun, key: any, value: any): boolean
 	return true
 end
 
-function GunTuning.setFireSound(gun: Config.Gun, id: string)
-	own(gun)
+-- `speed` and `volume` as that sound had them where it's from.
+function GunTuning.setFireSound(gun: Config.Gun, id: string, speed: number, volume: number)
+	GunTuning.set(gun, "Fx.Pitch", speed)
+	GunTuning.set(gun, "Fx.Volume", volume)
 	gun.Sounds.Fire = id
 end
 

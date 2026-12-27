@@ -18,7 +18,6 @@ local SoundPool = require(script.Parent.Parent.SoundPool)
 local Display = require(script.Parent.Display)
 local FreeCamera = require(script.Parent.FreeCamera)
 local LagCheck = require(script.Parent.LagCheck)
-local LooseGuns = require(script.Parent.LooseGuns)
 local Monsters = require(script.Parent.Monsters)
 local Ui = require(script.Parent.Ui)
 
@@ -181,15 +180,6 @@ local function fillLag(body: Frame)
 			Quality.On[switch[1]] = on
 		end)
 	end
-	Ui.toggle(grid, "loose guns", not LooseGuns.isHidden(), function(on)
-		LooseGuns.hide(not on)
-	end)
-	Ui.button(body, "count the loose guns", function()
-		local weight = LooseGuns.weigh()
-		say(
-			`{weight.guns} loose guns: {weight.parts} parts, {weight.meshes} meshes, {weight.unions} unions, {weight.shadows} parts with a shadow`
-		)
-	end)
 
 	local results = "no test yet"
 	local box: TextBox
@@ -516,27 +506,50 @@ function Panel.onHits(list: any, stats: any)
 	}, "\n")
 end
 
+-- What our guns use this sound for.
+local function usersOf(id: string): string
+	local list = {}
+	for _, gun in GunConfig.Guns do
+		for use, own in gun.Sounds :: any do
+			if own == id then
+				table.insert(list, `{gun.Name} {use}`)
+			end
+		end
+	end
+	table.sort(list)
+	return if #list > 0 then "in use: " .. table.concat(list, ", ") else "not in use"
+end
+
 local function fillSounds(body: Frame)
-	Ui.text(body, `from Workspace["{LabConfig.SoundFolder}"]`, true)
 	local ok, list = try("Sounds")
 	if not ok or type(list) ~= "table" or #list == 0 then
-		Ui.text(body, "no sounds in there")
+		Ui.text(body, `no sounds in ServerStorage.{LabConfig.SoundFolder}`)
 		return
 	end
+	Ui.text(body, `{#list} different sounds in ServerStorage.{LabConfig.SoundFolder}`, true)
 	local ids = {}
 	for _, sound in list do
 		table.insert(ids, sound.id)
 		local row = Ui.column(body, 2)
-		Ui.text(row, `{sound.gun}: {sound.name} ({sound.use})`)
+		Ui.text(row, `{string.upper(sound.use)}   {sound.from}`)
+		Ui.text(row, usersOf(sound.id), true)
 		local status = Ui.text(row, sound.id, true)
 		local buttons = Ui.grid(row, 2)
 		Ui.button(buttons, "PLAY", function()
-			SoundPool.play(sound.id, { volume = GunConfig.Effects.Sound.Volume, pitch = 1, vary = 0 })
+			-- As it was on that gun.
+			SoundPool.play(sound.id, {
+				volume = GunConfig.Effects.Sound.Volume * sound.volume,
+				pitch = sound.speed,
+				vary = 0,
+			})
 		end)
 		Ui.button(buttons, "USE AS FIRE SOUND", function()
 			local gun = gunNow()
-			GunTuning.setFireSound(gun, sound.id)
-			say(`{gun.Name} fires with {sound.gun}: {sound.name}, until it's reset`)
+			GunTuning.setFireSound(gun, sound.id, sound.speed, sound.volume)
+			for _, entry in sliders do
+				entry.slider.refresh()
+			end
+			say(`{gun.Name} fires with this one until it's reset`)
 		end)
 		table.insert(soundRows, { id = sound.id, status = status })
 	end
@@ -613,7 +626,6 @@ function Panel.close()
 		Display.hidden[what] = false
 	end
 	Monsters.clear()
-	LooseGuns.hide(false)
 	for key in Quality.On do
 		Quality.On[key] = true
 	end

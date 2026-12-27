@@ -80,9 +80,11 @@ export type Sounds = {
 	Release: string?, -- the click before the magazine comes out
 	MagOut: string?,
 	MagIn: string?,
-	Bolt: string?,
+	Bolt: string?, -- pulled back...
+	BoltHome: string?, -- ...and let go
 	Shell: string?, -- one shell going in
-	Pump: string?,
+	Pump: string?, -- back...
+	PumpHome: string?, -- ...and forward
 }
 export type Gun = {
 	Id: string, -- unique; what's stored and sent, and what /gun takes. Never rename one in use.
@@ -278,6 +280,30 @@ local function posed(kind: Stances, along: { [string]: number }, bolt: number, p
 	return pose
 end
 
+-- The sounds are out of the guns in ServerStorage.OldGuns; the test panel plays them all.
+local SOUND = {
+	Click = "rbxassetid://484110242", -- MP5: Click
+	MagOut = "rbxassetid://292201848", -- M4: MagOut
+	MagIn = "rbxassetid://293309896", -- M4: MagIn
+	QuickMagIn = "rbxassetid://2546411966", -- M4A1: MagIn
+	HeavyMagOut = "rbxassetid://4681158033", -- MP5: MagOut
+	HeavyMagIn = "rbxassetid://4681157223", -- MP5: MagIn
+	BoltBack = "rbxassetid://393678915", -- MP5: SlidePull
+	BoltHome = "rbxassetid://393678926", -- MP5: SlideRelease
+	PumpBack = "rbxassetid://270374745", -- Pump Shotgun: BoltBack
+	PumpHome = "rbxassetid://270374761", -- Pump Shotgun: BoltForward
+	Equip = "rbxassetid://3746973755", -- MP5 MOD: SlidePull
+	Rifle = "rbxassetid://4004631906", -- AK47: Fire
+}
+
+local function sounds(own: { [string]: string }): Sounds
+	local all = { Empty = SOUND.Click, Equip = SOUND.Equip }
+	for name, id in own do
+		all[name] = id
+	end
+	return all :: any
+end
+
 local GunConfig = {
 	Folder = "GunPack", -- in ReplicatedStorage; it's in the place, not in the repo
 
@@ -331,7 +357,7 @@ local GunConfig = {
 		NewOut = Vector3.new(-0.1, -0.3, 0), -- where the new one comes up to
 		BoltFront = -0.7, -- the hand pulls the bolt between these two, from the grip, before Scale
 		BoltBack = -0.55,
-		Sounds = { Click = 0.16, MagOut = 0.38, MagIn = 0.755, Bolt = 0.85 },
+		Sounds = { Click = 0.16, MagOut = 0.38, MagIn = 0.755, Bolt = 0.85, BoltHome = 0.905 },
 		-- One shell, as shares of ShellSeconds.
 		Shell = {
 			Port = Vector3.new(0, 0.12, -0.6), -- where they go in, before Scale
@@ -501,7 +527,7 @@ local GunConfig = {
 				Stiff = 480, Damp = 28, Roll = 2,
 				Recover = 10, Climb = 4, Shake = 0.05, Punch = 0.5,
 			},
-			Fx = { Flash = 1.4, TracerSpeed = 900, TracerWidth = 0.05, SmokeAfter = 6, Volume = 0.9, Pitch = 1 },
+			Fx = { Flash = 1.4, TracerSpeed = 900, TracerWidth = 0.05, SmokeAfter = 6, Volume = 1, Pitch = 1 },
 			Mag = 12,
 			Spare = 24,
 			Reload = "Mag",
@@ -511,7 +537,14 @@ local GunConfig = {
 			AimWalk = 0.8,
 			ReloadWalk = 1,
 			Pose = posed(PISTOL, { Hold = 0.15, Aim = 0.15, Sprint = 0.15, Crawl = 0.14 }, 0.28),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = "rbxassetid://467459539", -- MP5 MOD: Fire2, an M1911
+				Release = SOUND.Click,
+				MagOut = SOUND.MagOut,
+				MagIn = SOUND.QuickMagIn,
+				Bolt = SOUND.BoltBack,
+				BoltHome = "rbxassetid://330005730", -- M911: BoltForward
+			}),
 		},
 		{
 			Id = "Wasp",
@@ -534,7 +567,7 @@ local GunConfig = {
 				Stiff = 640, Damp = 36, Roll = 1.2,
 				Recover = 9, Climb = 3, Shake = 0.028, Punch = 0.15,
 			},
-			Fx = { Flash = 1.1, TracerSpeed = 950, TracerWidth = 0.04, SmokeAfter = 14, Volume = 0.7, Pitch = 1.08 },
+			Fx = { Flash = 1.1, TracerSpeed = 950, TracerWidth = 0.04, SmokeAfter = 14, Volume = 1.8, Pitch = 3 },
 			Mag = 40,
 			Spare = 80,
 			Reload = "Mag",
@@ -544,7 +577,14 @@ local GunConfig = {
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
 			Pose = posed(SMG, { Hold = 0.35, Aim = 0.37, Sprint = 0.49, Crawl = 0.32 }, 0.18),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = "rbxassetid://4827160636", -- MP7: Fire; plays at 3 x its speed there too
+				Release = SOUND.Click,
+				MagOut = SOUND.HeavyMagOut,
+				MagIn = SOUND.HeavyMagIn,
+				Bolt = SOUND.BoltBack,
+				BoltHome = SOUND.BoltHome,
+			}),
 		},
 		{
 			Id = "Shrike",
@@ -567,7 +607,7 @@ local GunConfig = {
 				Stiff = 640, Damp = 36, Roll = 1.4,
 				Recover = 9, Climb = 3.2, Shake = 0.03, Punch = 0.16,
 			},
-			Fx = { Flash = 1.2, TracerSpeed = 900, TracerWidth = 0.04, SmokeAfter = 14, Volume = 0.72, Pitch = 1.03 },
+			Fx = { Flash = 1.2, TracerSpeed = 900, TracerWidth = 0.04, SmokeAfter = 14, Volume = 0.9, Pitch = 1.1 },
 			Mag = 25,
 			Spare = 75,
 			Reload = "Mag",
@@ -577,7 +617,14 @@ local GunConfig = {
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
 			Pose = posed(SMG, { Hold = 0.75, Aim = 0.75, Sprint = 0.75, Crawl = 0.75 }, 0.14),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = "rbxassetid://529942030", -- MP5: Echo, a .45
+				Release = SOUND.Click,
+				MagOut = SOUND.MagOut,
+				MagIn = SOUND.QuickMagIn,
+				Bolt = SOUND.BoltBack,
+				BoltHome = SOUND.BoltHome,
+			}),
 		},
 		{
 			Id = "Kodiak",
@@ -600,7 +647,7 @@ local GunConfig = {
 				Stiff = 340, Damp = 25, Roll = 2.4,
 				Recover = 7, Climb = 6, Shake = 0.07, Punch = 0.4,
 			},
-			Fx = { Flash = 1.9, TracerSpeed = 900, TracerWidth = 0.06, SmokeAfter = 10, Volume = 1, Pitch = 0.95 },
+			Fx = { Flash = 1.9, TracerSpeed = 900, TracerWidth = 0.06, SmokeAfter = 10, Volume = 2, Pitch = 0.9 },
 			Mag = 30,
 			Spare = 45,
 			Reload = "Mag",
@@ -610,7 +657,13 @@ local GunConfig = {
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
 			Pose = posed(RIFLE, { Hold = 0.45, Aim = 0.34, Sprint = 0.26, Crawl = 0.45 }, 0.25),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = SOUND.Rifle,
+				Release = SOUND.Click,
+				MagOut = SOUND.MagOut,
+				MagIn = SOUND.MagIn,
+				Bolt = "rbxassetid://601901732", -- SMG: BoltBack, an AK-12's, back and home
+			}),
 		},
 		{
 			Id = "Ranger",
@@ -633,7 +686,7 @@ local GunConfig = {
 				Stiff = 400, Damp = 27, Roll = 1.6,
 				Recover = 8, Climb = 4.5, Shake = 0.045, Punch = 0.3,
 			},
-			Fx = { Flash = 1.6, TracerSpeed = 1000, TracerWidth = 0.05, SmokeAfter = 12, Volume = 0.92, Pitch = 1.02 },
+			Fx = { Flash = 1.6, TracerSpeed = 1000, TracerWidth = 0.05, SmokeAfter = 12, Volume = 1, Pitch = 1.4 },
 			Mag = 30,
 			Spare = 60,
 			Reload = "Mag",
@@ -643,7 +696,13 @@ local GunConfig = {
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
 			Pose = posed(RIFLE, { Hold = 0.66, Aim = 0.49, Sprint = -0.1, Crawl = 0.46 }, 0.25),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = "rbxassetid://2047319236", -- M4: Fire, an M16
+				Release = SOUND.Click,
+				MagOut = SOUND.MagOut,
+				MagIn = SOUND.MagIn,
+				Bolt = "rbxassetid://2604458933", -- M4: SlidePull, back and home
+			}),
 		},
 		{
 			Id = "Mule",
@@ -666,7 +725,7 @@ local GunConfig = {
 				Stiff = 150, Damp = 14, Roll = 4,
 				Recover = 5.5, Climb = 7, Shake = 0.34, Punch = 2.2,
 			},
-			Fx = { Flash = 2.8, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 1, Volume = 1.15, Pitch = 0.92 },
+			Fx = { Flash = 2.8, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
 			Mag = 5,
 			Spare = 5,
 			Reload = "Shell",
@@ -677,7 +736,13 @@ local GunConfig = {
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
 			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.36, Sprint = 0.27, Crawl = 0.36 }, 0.24, 0.32),
-			Sounds = { Fire = "", Empty = "", Equip = "", Shell = "", Pump = "" },
+			Sounds = sounds({
+				Fire = SOUND.Rifle, -- (there was no shotgun's: this one, slower)
+				Shell = SOUND.QuickMagIn,
+				Pump = SOUND.PumpBack,
+				PumpHome = SOUND.PumpHome,
+			}),
+			BorrowedFire = "Kodiak",
 		},
 		{
 			Id = "Breaker",
@@ -700,7 +765,7 @@ local GunConfig = {
 				Stiff = 210, Damp = 17, Roll = 3,
 				Recover = 6, Climb = 7, Shake = 0.22, Punch = 1.4,
 			},
-			Fx = { Flash = 2.4, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 3, Volume = 1.05, Pitch = 1 },
+			Fx = { Flash = 2.4, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
 			Mag = 8,
 			Spare = 12,
 			Reload = "Shell",
@@ -711,7 +776,13 @@ local GunConfig = {
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
 			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.24, Sprint = 0.13, Crawl = 0.32 }, 0.25, 0.25),
-			Sounds = { Fire = "", Empty = "", Equip = "", Shell = "", Pump = "" },
+			Sounds = sounds({
+				Fire = SOUND.Rifle, -- (like the Mule's)
+				Shell = SOUND.QuickMagIn,
+				Pump = SOUND.PumpBack,
+				PumpHome = SOUND.PumpHome,
+			}),
+			BorrowedFire = "Kodiak",
 		},
 		{
 			Id = "Hail",
@@ -734,7 +805,7 @@ local GunConfig = {
 				Stiff = 260, Damp = 19, Roll = 3,
 				Recover = 6, Climb = 5, Shake = 0.075, Punch = 0.28,
 			},
-			Fx = { Flash = 2.1, TracerSpeed = 950, TracerWidth = 0.065, SmokeAfter = 12, Volume = 1, Pitch = 0.9 },
+			Fx = { Flash = 2.1, TracerSpeed = 950, TracerWidth = 0.065, SmokeAfter = 12, Volume = 1.2, Pitch = 0.8 },
 			Mag = 80,
 			Spare = 40,
 			Reload = "Mag",
@@ -744,7 +815,14 @@ local GunConfig = {
 			AimWalk = 0.55,
 			ReloadWalk = 0.6,
 			Pose = posed(RIFLE, { Hold = 0.36, Aim = 0.07, Sprint = 0.08, Crawl = 0.33 }, 0.2),
-			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
+			Sounds = sounds({
+				Fire = "rbxassetid://657362003", -- HK416: Fire, at 0.8 x like there
+				Release = SOUND.Click,
+				MagOut = SOUND.HeavyMagOut,
+				MagIn = SOUND.HeavyMagIn,
+				Bolt = SOUND.BoltBack,
+				BoltHome = SOUND.BoltHome,
+			}),
 		},
 	} :: { Gun },
 

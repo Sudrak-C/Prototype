@@ -9,7 +9,6 @@
 --   FreeCamera   flying, and turning around something
 --   Display      the guns on stands and the dummies holding them
 --   Monsters     hitboxes and hit marks of the monster line-up
---   LooseGuns    the guns lying around in Workspace
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

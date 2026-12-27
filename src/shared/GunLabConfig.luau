@@ -28,42 +28,17 @@ local GunLabConfig = {
 	-- RUN TEST: this long with everything on, then with each switch off.
 	Test = { Seconds = 10, Settle = 1 },
 
-	-- The guns lying around in Workspace, by name: only ever hidden on the tester's own
-	-- screen, or counted. `Holds` = it's only meant if it has at least that many models
-	-- in it.
-	LooseGuns = {
-		{ Name = "ALL GUN MODELS" },
-		{ Name = "EFT Gun Models" },
-		{ Name = "Model", Holds = 40 },
-		{ Name = "HK MOD #1" },
-		{ Name = "P90" },
-		{ Name = "AK47" },
-		{ Name = "UMP 45" },
-		{ Name = "MP5" },
-		{ Name = "MP5 MOD" },
-		{ Name = "SMG" },
-		{ Name = "M4A1" },
-		{ Name = "M4" },
-		{ Name = "M911" },
-		{ Name = "HK416" },
-		{ Name = "G36C" },
-		{ Name = "Glock 17" },
-		{ Name = "Vector" },
-		{ Name = "Grenade launcher" },
-		{ Name = "MP7" },
-		{ Name = "Pump Shotgun" },
-	} :: { { Name: string, Holds: number? } },
-
-	SoundFolder = "ALL GUN MODELS", -- in Workspace; only read
+	SoundFolder = "OldGuns", -- in ServerStorage: every Sound in there is listed
 	-- What a sound seems to be for, by words in its name. The first that fits.
 	SoundWords = {
 		{ Use = "mag out", Words = { "magout", "clipout", "mag out", "clip out", "unload", "eject" } },
 		{ Use = "mag in", Words = { "magin", "clipin", "mag in", "clip in", "insert" } },
-		{ Use = "bolt / pump", Words = { "bolt", "pump", "slide", "rack", "cock", "charge", "chamber" } },
+		{ Use = "bolt / pump", Words = { "bolt", "pump", "slidepull", "sliderelease", "rack", "cock", "charge", "chamber" } },
 		{ Use = "empty", Words = { "empty", "click", "dry", "noammo" } },
 		{ Use = "reload", Words = { "reload", "load", "shell" } },
 		{ Use = "equip", Words = { "equip", "draw", "deploy", "holster" } },
-		{ Use = "fire", Words = { "fire", "shoot", "shot", "gun", "bang", "blast" } },
+		{ Use = "aim", Words = { "aim" } },
+		{ Use = "fire", Words = { "fire", "echo", "supressor", "shoot", "shot", "gun", "bang", "blast" } },
 	},
 
 	-- The gun display, only on the tester's screen. Studs.

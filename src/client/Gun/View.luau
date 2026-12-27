@@ -303,6 +303,7 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 			moment(rig, t, R.Sounds.MagOut, sounds.MagOut)
 			moment(rig, t, R.Sounds.MagIn, sounds.MagIn)
 			moment(rig, t, R.Sounds.Bolt, sounds.Bolt)
+			moment(rig, t, R.Sounds.BoltHome, sounds.BoltHome)
 			rig.progress = t
 		end
 		rig.loading = moves
@@ -324,6 +325,7 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 		end
 		if t >= 0.45 and rig.pumped < 0.45 then
 			rig.pumped = 0.45
+			sound(rig, sounds.PumpHome or sounds.BoltHome)
 			if gun.Mode == "Pump" and rig.burst > 0 then
 				casing(rig)
 			end

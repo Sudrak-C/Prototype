@@ -9,6 +9,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage.Shared
 local GunConfig = require(Shared.GunConfig)
@@ -61,26 +62,53 @@ local function makeSurvivor(player: Player): string?
 	return "couldn't switch you to the Survivor"
 end
 
--- Every Sound in the eight gun models; nothing else in Workspace is looked at.
-local function findSounds(): { any }
-	local folder = workspace:FindFirstChild(LabConfig.SoundFolder)
-	local list = {}
-	for _, model in if folder then folder:GetChildren() else {} do
-		for _, sound in model:GetDescendants() do
-			if sound:IsA("Sound") and sound.SoundId ~= "" then
-				local name = string.lower(sound.Name)
-				local use = "?"
-				for _, kind in LabConfig.SoundWords do
-					for _, word in kind.Words do
-						if use == "?" and string.find(name, word, 1, true) then
-							use = kind.Use
-						end
-					end
-				end
-				table.insert(list, { gun = model.Name, name = sound.Name, id = sound.SoundId, use = use })
+local function useOf(name: string): string
+	for _, kind in LabConfig.SoundWords do
+		for _, word in kind.Words do
+			if string.find(string.lower(name), word, 1, true) then
+				return kind.Use
 			end
 		end
 	end
+	return "?"
+end
+
+-- Every sound of the old guns, each id once: { id, use, from = "MP5: Fire, ...", speed,
+-- volume }, sorted by what they're for.
+local function findSounds(): { any }
+	local folder = ServerStorage:FindFirstChild(LabConfig.SoundFolder)
+	local list: { any } = {}
+	local byId: { [string]: any } = {}
+	for _, model in if folder then folder:GetChildren() else {} do
+		for _, sound in model:GetDescendants() do
+			local number = if sound:IsA("Sound") then string.match(sound.SoundId, "%d+") else nil
+			if not number then
+				continue
+			end
+			local from = `{model.Name}: {sound.Name}`
+			local entry = byId[number]
+			if not entry then
+				entry = {
+					id = "rbxassetid://" .. number,
+					use = useOf(sound.Name),
+					from = {},
+					speed = sound.PlaybackSpeed,
+					volume = sound.Volume,
+				}
+				byId[number] = entry
+				table.insert(list, entry)
+			end
+			if not table.find(entry.from, from) then
+				table.insert(entry.from, from)
+			end
+		end
+	end
+	for _, entry in list do
+		entry.from = table.concat(entry.from, ", ")
+	end
+	table.sort(list, function(a, b)
+		return if a.use ~= b.use then a.use < b.use else a.from < b.from
+	end)
 	return list
 end
 

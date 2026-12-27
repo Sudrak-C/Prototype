@@ -14,7 +14,6 @@ local Quality = require(Shared:WaitForChild("GunQuality"))
 local Gun = require(script.Parent.Parent.Gun)
 local DamageNumbers = require(script.Parent.Parent.HitFeedback.DamageNumbers)
 local Effects = require(script.Parent.Parent.Gun.Effects)
-local LooseGuns = require(script.Parent.LooseGuns)
 local Monsters = require(script.Parent.Monsters)
 
 export type Row = { name: string, fps: number, low: number, ms: number, gain: number, saved: number }
@@ -196,17 +195,6 @@ function LagCheck.run(say: (text: string) -> ()): { Row }?
 			end,
 			back = function()
 				Monsters.showHitboxes(true)
-			end,
-		})
-	end
-	if not LooseGuns.isHidden() then
-		table.insert(list, {
-			name = "loose guns",
-			off = function()
-				LooseGuns.hide(true)
-			end,
-			back = function()
-				LooseGuns.hide(false)
 			end,
 		})
 	end
