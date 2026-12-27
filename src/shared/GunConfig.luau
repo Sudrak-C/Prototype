@@ -13,15 +13,15 @@
 -- guns (magazines and spare) should do roughly 60% of that, 240, so each gun has about
 -- 170 damage in it. Damage x (Mag + Spare) x Pellets has to stay there.
 --
--- Studs, seconds, degrees. Poses are where the right hand's grip is, from the middle of
--- the chest (right, up, back), while the body faces the aim.
+-- Studs, seconds, degrees.
 
 export type Spread = {
 	Hip: number, -- degrees to each side
 	Aim: number,
 	Moving: number, -- added while walking...
 	Slide: number, -- ...or sliding
-	Crouch: number, -- x all of it
+	Crouch: number, -- x all of it...
+	Crawl: number, -- ...and lying down
 	PerShot: number, -- added by every shot...
 	Max: number, -- ...up to this much...
 	Recover: number, -- ...and lost again per second
@@ -47,28 +47,37 @@ export type Fx = {
 	Volume: number, -- x Effects.Sound.Volume, only the shot itself
 	Pitch: number,
 }
--- Fine tuning of a pose, on top of everything else; made with the test panel.
-export type Offset = {
-	Move: Vector3, -- the gun: studs right, up, back
+-- One way of holding a gun. An arm is a thick block, so the grip is always at its END: where
+-- on it says Right and Left, as studs outwards, out of the arm, and up, from the middle of
+-- its end. Up 0.5 is its upper edge: the gun lies on the hand instead of inside it.
+export type Stance = {
+	At: Vector3, -- the right hand's grip, from the middle of the chest: right, up, back
 	Turn: Vector3, -- the gun: degrees up, left, over to the left
-	Right: Vector3, -- each hand, from its place on the gun
+	Twist: number, -- degrees the upper body is turned to the right behind it
+	Along: number, -- studs the left hand is further back on the gun than its LeftGrip
+	Right: Vector3, -- the grip on the end of the right arm...
+	RightRoll: number, -- ...and degrees that arm is turned around itself
 	Left: Vector3,
+	LeftRoll: number,
 }
-export type Pose = {
-	Hip: Vector3,
-	Aim: Vector3,
-	Twist: number, -- how far the body is turned sideways behind the gun
-	Bolt: number, -- studs the bolt or slide goes back
+export type Stances = {
+	Hold: Stance,
+	Aim: Stance,
+	Sprint: Stance, -- lowered; from the chest as the clip has it
+	Crawl: Stance, -- lying still
+	Up: Stance, -- while reloading: the muzzle up beside the head...
+	Out: Stance, -- ...turned to the side, the magazine coming out...
+	Front: Stance, -- ...and low in front for the new one
+}
+export type Pose = Stances & {
+	Bolt: number, -- studs the bolt or slide goes back, before Scale
 	Pump: number?, -- the same for the pump
-	Pistol: boolean?, -- lowered straight down in both hands instead of across the body
-	Hold: Offset?, -- each only while the gun is held like that
-	AimOffset: Offset?,
-	Sprint: Offset?,
 }
 export type Sounds = {
 	Fire: string,
 	Empty: string, -- trigger on nothing left
 	Equip: string,
+	Release: string?, -- the click before the magazine comes out
 	MagOut: string?,
 	MagIn: string?,
 	Bolt: string?,
@@ -79,6 +88,7 @@ export type Gun = {
 	Id: string, -- unique; what's stored and sent, and what /gun takes. Never rename one in use.
 	Name: string,
 	Model: string, -- in ReplicatedStorage.GunPack
+	Scale: number, -- x the size it has there, for our copies
 	Description: string, -- in the loadout menu
 	Mode: "Auto" | "Semi" | "Pump",
 	Damage: number, -- per bullet or pellet
@@ -99,6 +109,7 @@ export type Gun = {
 	Reload: "Mag" | "Shell" | "Tilt",
 	ReloadSeconds: number,
 	ShellSeconds: number?,
+	ReloadTurn: number, -- degrees the upper body turns to the side for the magazine
 	-- x walk speed, also on top of each other.
 	HoldWalk: number,
 	AimWalk: number,
@@ -108,15 +119,161 @@ export type Gun = {
 	BorrowedFire: string?, -- the Id of the gun whose Fire sound this really is
 }
 
--- What every kind of gun has in common; a gun can have its own instead.
-local LONG: Pose = { Hip = Vector3.new(0.6, 0.1, -0.4), Aim = Vector3.new(0.66, 0.75, -0.38), Twist = 54, Bolt = 0.25 }
-local SHORT: Pose = { Hip = Vector3.new(0.7, 0.2, -0.45), Aim = Vector3.new(0.66, 0.75, -0.42), Twist = 50, Bolt = 0.18 }
-local PISTOL: Pose = { Hip = Vector3.new(0.1, 0.25, -0.85), Aim = Vector3.new(0.05, 0.75, -0.9), Twist = 5, Bolt = 0.28, Pistol = true }
+-- How each kind of gun is held. Found with a search for the poses that show the most of the
+-- gun from all sides while the hands stay on it and the arms at their shoulders (GUNS.md);
+-- the test panel has sliders for them.
+local PISTOL: Stances = {
+	Hold = {
+		At = Vector3.new(0.23, 0.49, -1.24), Turn = Vector3.new(0, 0, 0), Twist = 8, Along = 0,
+		Right = Vector3.new(-0.26, 0.03, 0.23), RightRoll = -26,
+		Left = Vector3.new(-0.31, 0.03, 0.15), LeftRoll = -24,
+	},
+	Aim = {
+		At = Vector3.new(0.44, 0.96, -1), Turn = Vector3.new(0, 0, 0), Twist = 5, Along = 0,
+		Right = Vector3.new(-0.37, -0.15, 0.5), RightRoll = -13,
+		Left = Vector3.new(-0.45, 0.03, 0.49), LeftRoll = -29,
+	},
+	Sprint = {
+		At = Vector3.new(-0.1, -0.49, -1.06), Turn = Vector3.new(-25, 0, 0), Twist = 0, Along = 0,
+		Right = Vector3.new(0.32, -0.18, 0.5), RightRoll = -54,
+		Left = Vector3.new(-0.39, 0.03, 0.55), LeftRoll = -29,
+	},
+	Crawl = {
+		At = Vector3.new(0.7, 0.2, -1.92), Turn = Vector3.new(0, 3, 0), Twist = 3, Along = 0,
+		Right = Vector3.new(-0.4, 0.01, 0.49), RightRoll = -64,
+		Left = Vector3.new(-0.35, 0.03, 0.53), LeftRoll = -90,
+	},
+	Up = {
+		At = Vector3.new(0.45, 0.53, -1.16), Turn = Vector3.new(62, 0, 0), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.33, -0.02, 0.25), RightRoll = -31,
+		Left = Vector3.new(-0.45, 0.03, 0.17), LeftRoll = -24,
+	},
+	Out = {
+		At = Vector3.new(0.11, 0.79, -1.28), Turn = Vector3.new(17, 1, 0), Twist = 7, Along = 0,
+		Right = Vector3.new(-0.4, 0.02, 0.37), RightRoll = -26,
+		Left = Vector3.new(-0.4, 0.03, 0.14), LeftRoll = -25,
+	},
+	Front = {
+		At = Vector3.new(0.1, -0.3, -1.25), Turn = Vector3.new(12, 0, 0), Twist = 0, Along = 0,
+		Right = Vector3.new(-0.39, -0.06, 0.5), RightRoll = -40,
+		Left = Vector3.new(0.31, 0.03, 0.55), LeftRoll = -57,
+	},
+}
+local SMG: Stances = {
+	Hold = {
+		At = Vector3.new(0.9, 0.37, -1.24), Turn = Vector3.new(1, 7, -2), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.4, 0.03, 0.15), RightRoll = -10,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 17,
+	},
+	Aim = {
+		At = Vector3.new(0.74, 1, -0.94), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.32, -0.01, 0.44), RightRoll = -12,
+		Left = Vector3.new(-0.38, 0.03, 0.55), LeftRoll = -12,
+	},
+	Sprint = {
+		At = Vector3.new(0.1, 0.3, -1.34), Turn = Vector3.new(-29, 39, 3), Twist = 0, Along = 0,
+		Right = Vector3.new(-0.05, 0.03, 0.43), RightRoll = -19,
+		Left = Vector3.new(-0.25, 0.03, 0.51), LeftRoll = -19,
+	},
+	Crawl = {
+		At = Vector3.new(1.1, 0.13, -1.42), Turn = Vector3.new(0, 4, 0), Twist = 10, Along = 0,
+		Right = Vector3.new(-0.4, -0.05, 0.5), RightRoll = -57,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -37,
+	},
+	Up = {
+		At = Vector3.new(0.45, 0.12, -1.19), Turn = Vector3.new(67, 41, 31), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.4, 0.02, 0.12), RightRoll = -37,
+		Left = Vector3.new(-0.21, 0.03, 0.55), LeftRoll = 2,
+	},
+	Out = {
+		At = Vector3.new(0.9, 0.8, -1.14), Turn = Vector3.new(14, 8, -23), Twist = 15, Along = 0,
+		Right = Vector3.new(-0.4, -0.04, 0.5), RightRoll = -4,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -10,
+	},
+	Front = {
+		At = Vector3.new(0.7, 0.2, -1.14), Turn = Vector3.new(10, 14, -13), Twist = 20, Along = 0,
+		Right = Vector3.new(-0.4, -0.02, 0.24), RightRoll = -11,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -32,
+	},
+}
+local RIFLE: Stances = {
+	Hold = {
+		At = Vector3.new(0.9, -0.28, -0.78), Turn = Vector3.new(-1, 7, -1), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.39, -0.34, 0.46), RightRoll = -5,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 3,
+	},
+	Aim = {
+		At = Vector3.new(0.72, 0.91, -0.76), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.37, 0.01, 0.45), RightRoll = -17,
+		Left = Vector3.new(0.4, 0.03, 0.55), LeftRoll = 28,
+	},
+	Sprint = {
+		At = Vector3.new(0.38, -0.62, -1.02), Turn = Vector3.new(-24, 60, 10), Twist = 0, Along = 0,
+		Right = Vector3.new(-0.35, -0.1, 0.48), RightRoll = -32,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -32,
+	},
+	Crawl = {
+		At = Vector3.new(1.1, 0, -1), Turn = Vector3.new(0, 3, 0), Twist = 8, Along = 0,
+		Right = Vector3.new(-0.06, -0.38, 0.48), RightRoll = -62,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -42,
+	},
+	Up = {
+		At = Vector3.new(0.68, 0.33, -1.14), Turn = Vector3.new(67, 41, 31), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.4, 0.02, 0.12), RightRoll = -29,
+		Left = Vector3.new(-0.18, 0.03, 0.49), LeftRoll = -1,
+	},
+	Out = {
+		At = Vector3.new(0.9, 0.52, -0.92), Turn = Vector3.new(18, 8, -19), Twist = 15, Along = 0,
+		Right = Vector3.new(-0.4, -0.05, 0.25), RightRoll = -12,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -1,
+	},
+	Front = {
+		At = Vector3.new(0.27, 0.2, -1.29), Turn = Vector3.new(10, 14, -13), Twist = 20, Along = 0,
+		Right = Vector3.new(0, 0.03, 0.26), RightRoll = -30,
+		Left = Vector3.new(0.03, 0.03, 0.55), LeftRoll = -2,
+	},
+}
+local SHOTGUN: Stances = {
+	Hold = {
+		At = Vector3.new(0.72, 0.6, -0.6), Turn = Vector3.new(-6, 7, 0), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.36, -0.27, 0.44), RightRoll = -19,
+		Left = Vector3.new(0.45, 0.03, 0.54), LeftRoll = 26,
+	},
+	Aim = {
+		At = Vector3.new(0.68, 0.91, -0.5), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.4, -0.36, 0.5), RightRoll = -24,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 30,
+	},
+	Sprint = {
+		At = Vector3.new(0.51, -0.47, -0.76), Turn = Vector3.new(-15, 55, 0), Twist = 0, Along = 0,
+		Right = Vector3.new(-0.37, -0.37, 0.5), RightRoll = -34,
+		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -23,
+	},
+	Crawl = {
+		At = Vector3.new(1.1, 0, -1), Turn = Vector3.new(0, 4, 0), Twist = 15, Along = 0,
+		Right = Vector3.new(-0.32, -0.36, 0.45), RightRoll = -79,
+		Left = Vector3.new(0.45, 0.03, 0.53), LeftRoll = 36,
+	},
+	Up = {
+		At = Vector3.new(0.51, 0.56, -1.11), Turn = Vector3.new(39, 12, 7), Twist = 25, Along = 0,
+		Right = Vector3.new(-0.19, 0.03, 0.33), RightRoll = -23,
+		Left = Vector3.new(-0.23, 0.03, 0.55), LeftRoll = -4,
+	},
+	Front = {
+		At = Vector3.new(0.25, 0.2, -1.23), Turn = Vector3.new(27, 16, 0), Twist = 20, Along = 0,
+		Right = Vector3.new(-0.32, 0.03, 0.14), RightRoll = -38,
+		Left = Vector3.new(-0.39, 0.03, 0.31), LeftRoll = -11,
+	},
+	Out = nil :: any, -- (shells go in one by one)
+}
+SHOTGUN.Out = SHOTGUN.Up
 
-local function posed(base: Pose, change: { [string]: any }): Pose
-	local pose = table.clone(base) :: any
-	for key, value in change do
-		pose[key] = value
+-- `along`: this gun's own Along, by stance.
+local function posed(kind: Stances, along: { [string]: number }, bolt: number, pump: number?): Pose
+	local pose = { Bolt = bolt, Pump = pump } :: any
+	for name, stance in kind :: any do
+		pose[name] = table.clone(stance)
+		pose[name].Along = along[name] or 0
 	end
 	return pose
 end
@@ -152,6 +309,40 @@ local GunConfig = {
 	PumpDelay = 0.1, -- after the shot
 	PumpSeconds = 0.42,
 
+	-- What happens when while a magazine is changed: from and to, as shares of the gun's
+	-- ReloadSeconds. The poses are the gun's Up, Out and Front.
+	Reload = {
+		Up = { 0, 0.13 }, -- the muzzle goes up
+		ToMag = { 0.04, 0.12 }, -- the left hand
+		Turn = { 0.29, 0.33 }, -- the upper body, to the side...
+		Pull = { 0.335, 0.38 }, -- the magazine
+		Back = { 0.39, 0.42 }, -- ...and back
+		ToBelt = { 0.39, 0.48 },
+		FromBelt = { 0.53, 0.66 },
+		Push = { 0.7, 0.76 },
+		ToBolt = { 0.79, 0.84 },
+		Bolt = { 0.845, 0.885 },
+		BoltHome = { 0.9, 0.925 },
+		LeftHome = { 0.93, 0.985 },
+		Home = { 0.95, 1 }, -- back to how it was held
+		Overshoot = 0.05, -- share the quick turns go too far...
+		Settle = 0.5, -- ...and x their time until that's gone
+		Out = Vector3.new(-0.15, -0.6, 0.05), -- where the magazine is pulled to, before Scale
+		NewOut = Vector3.new(-0.1, -0.3, 0), -- where the new one comes up to
+		BoltFront = -0.7, -- the hand pulls the bolt between these two, from the grip, before Scale
+		BoltBack = -0.55,
+		Sounds = { Click = 0.16, MagOut = 0.38, MagIn = 0.755, Bolt = 0.85 },
+		-- One shell, as shares of ShellSeconds.
+		Shell = {
+			Port = Vector3.new(0, 0.12, -0.6), -- where they go in, before Scale
+			FromBelt = { 0.15, 0.55 },
+			In = { 0.55, 0.7 },
+			ToBelt = { 0.72, 1 },
+			Sound = 0.6,
+		},
+		StopSeconds = 0.15, -- until a reload that's stopped is gone
+	},
+
 	-- The camera with a gun out. The shoulder numbers replace CameraConfig.Lock's.
 	Camera = {
 		ShoulderX = 2,
@@ -162,7 +353,8 @@ local GunConfig = {
 		AimFov = 58,
 	},
 	AimRecoil = 0.75,
-	CrouchRecoil = 0.8,
+	LowRecoil = { Crouch = 0.8, Crawl = 0.55 } :: { [string]: number },
+	CrawlHeight = -1.9, -- of the gun, from the middle of the body, lying down
 	RecoilSnap = 28, -- how fast the kick comes (higher = harder)
 	RecoilFiring = 0.3, -- x Recover while the trigger is still held
 
@@ -173,6 +365,7 @@ local GunConfig = {
 	-- What the server allows for the network.
 	Server = {
 		StateSeconds = 0.25, -- a MoveState that allowed it this recently still does
+		CrawlStill = 1.5, -- studs/second; slower counts as lying still
 		RateSlack = 0.15, -- seconds a shot may come early, made up for by the next ones
 		MuzzleReach = 11, -- from the server's copy of the body to where the shot starts
 		LagSeconds = 0.35, -- how far back a target's place still counts
@@ -291,6 +484,7 @@ local GunConfig = {
 			Id = "Warden",
 			Name = "Warden",
 			Model = "USP",
+			Scale = 1.3,
 			Description = "A sidearm that does what you ask. Steady and quick to reload.",
 			Mode = "Semi",
 			Damage = 4.7,
@@ -301,7 +495,7 @@ local GunConfig = {
 			DropFrom = 45,
 			DropTo = 110,
 			MinDamage = 0.6,
-			Spread = { Hip = 1.5, Aim = 0.3, Moving = 0.6, Slide = 3, Crouch = 0.7, PerShot = 0.35, Max = 1.6, Recover = 5 },
+			Spread = { Hip = 1.5, Aim = 0.3, Moving = 0.6, Slide = 3, Crouch = 0.7, Crawl = 0.45, PerShot = 0.35, Max = 1.6, Recover = 5 },
 			Recoil = {
 				Up = 1, Side = 0.25, Kick = 0.14,
 				Stiff = 480, Damp = 28, Roll = 2,
@@ -312,16 +506,18 @@ local GunConfig = {
 			Spare = 24,
 			Reload = "Mag",
 			ReloadSeconds = 1.5,
+			ReloadTurn = 30,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 1,
-			Pose = PISTOL,
+			Pose = posed(PISTOL, { Hold = 0.15, Aim = 0.15, Sprint = 0.15, Crawl = 0.14 }, 0.28),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 		{
 			Id = "Wasp",
 			Name = "Wasp",
 			Model = "MP7A1",
+			Scale = 1.35,
 			Description = "Light and very fast. Best up close.",
 			Mode = "Auto",
 			Damage = 1.4,
@@ -332,7 +528,7 @@ local GunConfig = {
 			DropFrom = 30,
 			DropTo = 80,
 			MinDamage = 0.45,
-			Spread = { Hip = 2.2, Aim = 0.7, Moving = 0.6, Slide = 2.5, Crouch = 0.7, PerShot = 0.16, Max = 1.8, Recover = 6 },
+			Spread = { Hip = 2.2, Aim = 0.7, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.16, Max = 1.8, Recover = 6 },
 			Recoil = {
 				Up = 0.34, Side = 0.2, Kick = 0.07,
 				Stiff = 640, Damp = 36, Roll = 1.2,
@@ -343,16 +539,18 @@ local GunConfig = {
 			Spare = 80,
 			Reload = "Mag",
 			ReloadSeconds = 1.8,
+			ReloadTurn = 70,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
-			Pose = SHORT,
+			Pose = posed(SMG, { Hold = 0.35, Aim = 0.37, Sprint = 0.49, Crawl = 0.32 }, 0.18),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 		{
 			Id = "Shrike",
 			Name = "Shrike",
 			Model = "Kriss Vector .45",
+			Scale = 1.28,
 			Description = "Tears through a small magazine in a moment. Close range only.",
 			Mode = "Auto",
 			Damage = 1.7,
@@ -363,7 +561,7 @@ local GunConfig = {
 			DropFrom = 22,
 			DropTo = 65,
 			MinDamage = 0.4,
-			Spread = { Hip = 2.4, Aim = 0.8, Moving = 0.6, Slide = 2.5, Crouch = 0.7, PerShot = 0.18, Max = 2, Recover = 6 },
+			Spread = { Hip = 2.4, Aim = 0.8, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.18, Max = 2, Recover = 6 },
 			Recoil = {
 				Up = 0.36, Side = 0.24, Kick = 0.07,
 				Stiff = 640, Damp = 36, Roll = 1.4,
@@ -374,16 +572,18 @@ local GunConfig = {
 			Spare = 75,
 			Reload = "Mag",
 			ReloadSeconds = 1.9,
+			ReloadTurn = 70,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
-			Pose = posed(SHORT, { Bolt = 0.14 }),
+			Pose = posed(SMG, { Hold = 0.75, Aim = 0.75, Sprint = 0.75, Crawl = 0.75 }, 0.14),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 		{
 			Id = "Kodiak",
 			Name = "Kodiak",
 			Model = "AKM",
+			Scale = 1.12,
 			Description = "Hits hard at any distance, and kicks just as hard.",
 			Mode = "Auto",
 			Damage = 2.3,
@@ -394,7 +594,7 @@ local GunConfig = {
 			DropFrom = 70,
 			DropTo = 170,
 			MinDamage = 0.65,
-			Spread = { Hip = 2.4, Aim = 0.4, Moving = 0.9, Slide = 3.5, Crouch = 0.65, PerShot = 0.3, Max = 2.2, Recover = 5 },
+			Spread = { Hip = 2.4, Aim = 0.4, Moving = 0.9, Slide = 3.5, Crouch = 0.65, Crawl = 0.4, PerShot = 0.3, Max = 2.2, Recover = 5 },
 			Recoil = {
 				Up = 0.8, Side = 0.4, Kick = 0.13,
 				Stiff = 340, Damp = 25, Roll = 2.4,
@@ -405,16 +605,18 @@ local GunConfig = {
 			Spare = 45,
 			Reload = "Mag",
 			ReloadSeconds = 2.4,
+			ReloadTurn = 70,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
-			Pose = LONG,
+			Pose = posed(RIFLE, { Hold = 0.45, Aim = 0.34, Sprint = 0.26, Crawl = 0.45 }, 0.25),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 		{
 			Id = "Ranger",
 			Name = "Ranger",
 			Model = "M4A1",
+			Scale = 1.12,
 			Description = "Accurate and easy to keep on target.",
 			Mode = "Auto",
 			Damage = 1.9,
@@ -425,7 +627,7 @@ local GunConfig = {
 			DropFrom = 65,
 			DropTo = 160,
 			MinDamage = 0.6,
-			Spread = { Hip = 2, Aim = 0.3, Moving = 0.8, Slide = 3, Crouch = 0.65, PerShot = 0.2, Max = 1.8, Recover = 6 },
+			Spread = { Hip = 2, Aim = 0.3, Moving = 0.8, Slide = 3, Crouch = 0.65, Crawl = 0.4, PerShot = 0.2, Max = 1.8, Recover = 6 },
 			Recoil = {
 				Up = 0.5, Side = 0.22, Kick = 0.09,
 				Stiff = 400, Damp = 27, Roll = 1.6,
@@ -436,16 +638,18 @@ local GunConfig = {
 			Spare = 60,
 			Reload = "Mag",
 			ReloadSeconds = 2.2,
+			ReloadTurn = 70,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
-			Pose = LONG,
+			Pose = posed(RIFLE, { Hold = 0.66, Aim = 0.49, Sprint = -0.1, Crawl = 0.46 }, 0.25),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 		{
 			Id = "Mule",
 			Name = "Mule",
 			Model = "Mossberg",
+			Scale = 1,
 			Description = "One slow, enormous kick at a time. Get close.",
 			Mode = "Pump",
 			Damage = 2,
@@ -456,7 +660,7 @@ local GunConfig = {
 			DropFrom = 14,
 			DropTo = 45,
 			MinDamage = 0.2,
-			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, PerShot = 0, Max = 0, Recover = 1 },
+			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0, Max = 0, Recover = 1 },
 			Recoil = {
 				Up = 3.2, Side = 0.6, Kick = 0.3,
 				Stiff = 150, Damp = 14, Roll = 4,
@@ -468,22 +672,18 @@ local GunConfig = {
 			Reload = "Shell",
 			ReloadSeconds = 0,
 			ShellSeconds = 0.6,
+			ReloadTurn = 0,
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
-			Pose = posed(LONG, {
-				Hip = Vector3.new(0.55, 0.25, -0.35),
-				Aim = Vector3.new(0.62, 0.75, -0.32),
-				Twist = 58,
-				Pump = 0.32,
-				Bolt = 0.24,
-			}),
+			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.36, Sprint = 0.27, Crawl = 0.36 }, 0.24, 0.32),
 			Sounds = { Fire = "", Empty = "", Equip = "", Shell = "", Pump = "" },
 		},
 		{
 			Id = "Breaker",
 			Name = "Breaker",
 			Model = "Spas 12",
+			Scale = 1.04,
 			Description = "A shotgun that keeps going. Weaker, but far quicker.",
 			Mode = "Semi",
 			Damage = 1,
@@ -494,7 +694,7 @@ local GunConfig = {
 			DropFrom = 12,
 			DropTo = 40,
 			MinDamage = 0.2,
-			Spread = { Hip = 5.2, Aim = 3.8, Moving = 0.5, Slide = 1.5, Crouch = 0.85, PerShot = 0.5, Max = 1.5, Recover = 3 },
+			Spread = { Hip = 5.2, Aim = 3.8, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0.5, Max = 1.5, Recover = 3 },
 			Recoil = {
 				Up = 1.9, Side = 0.5, Kick = 0.2,
 				Stiff = 210, Damp = 17, Roll = 3,
@@ -506,22 +706,18 @@ local GunConfig = {
 			Reload = "Shell",
 			ReloadSeconds = 0,
 			ShellSeconds = 0.5,
+			ReloadTurn = 0,
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
-			Pose = posed(LONG, {
-				Hip = Vector3.new(0.55, 0.25, -0.35),
-				Aim = Vector3.new(0.64, 0.75, -0.35),
-				Twist = 56,
-				Pump = 0.25,
-				Bolt = 0.25,
-			}),
+			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.24, Sprint = 0.13, Crawl = 0.32 }, 0.25, 0.25),
 			Sounds = { Fire = "", Empty = "", Equip = "", Shell = "", Pump = "" },
 		},
 		{
 			Id = "Hail",
 			Name = "Hail",
 			Model = "M249",
+			Scale = 1.12,
 			Description = "Never seems to run dry. Very heavy, and takes forever to reload.",
 			Mode = "Auto",
 			Damage = 1.5,
@@ -532,7 +728,7 @@ local GunConfig = {
 			DropFrom = 60,
 			DropTo = 160,
 			MinDamage = 0.6,
-			Spread = { Hip = 3.2, Aim = 0.9, Moving = 1.6, Slide = 4, Crouch = 0.5, PerShot = 0.12, Max = 1.6, Recover = 4 },
+			Spread = { Hip = 3.2, Aim = 0.9, Moving = 1.6, Slide = 4, Crouch = 0.5, Crawl = 0.3, PerShot = 0.12, Max = 1.6, Recover = 4 },
 			Recoil = {
 				Up = 0.5, Side = 0.35, Kick = 0.1,
 				Stiff = 260, Damp = 19, Roll = 3,
@@ -543,10 +739,11 @@ local GunConfig = {
 			Spare = 40,
 			Reload = "Mag",
 			ReloadSeconds = 5,
+			ReloadTurn = 20,
 			HoldWalk = 0.75,
 			AimWalk = 0.55,
 			ReloadWalk = 0.6,
-			Pose = posed(LONG, { Hip = Vector3.new(0.7, 0.05, -0.42), Aim = Vector3.new(0.68, 0.6, -0.42), Bolt = 0.2 }),
+			Pose = posed(RIFLE, { Hold = 0.36, Aim = 0.07, Sprint = 0.08, Crawl = 0.33 }, 0.2),
 			Sounds = { Fire = "", Empty = "", Equip = "", MagOut = "", MagIn = "", Bolt = "" },
 		},
 	} :: { Gun },

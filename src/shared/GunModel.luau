@@ -5,6 +5,7 @@
 -- A gun: a Model with a PrimaryPart "Root" at the right hand's grip, looking along the
 -- barrel, with the attachments Muzzle, Eject, RightGrip and LeftGrip. What moves hangs
 -- on a Motor6D in Root named Mag, Bolt or Pump. All of these but Root are optional.
+-- Our copies are Scale times as big as the model in the pack, which stays as it is.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -104,6 +105,8 @@ function GunModel.make(gun: Config.Gun): Model
 		return clean(block(gun))
 	end
 	local model = clean(found:Clone())
+	-- (Its muzzle, its joints and where the left hand goes come along.)
+	model:ScaleTo(model:GetScale() * gun.Scale)
 	ready[gun.Id] = model
 	return model:Clone()
 end

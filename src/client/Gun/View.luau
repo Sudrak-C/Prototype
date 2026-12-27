@@ -32,6 +32,7 @@ export type Aim = {
 	yaw: number, -- degrees from where the body faces, left is +
 	aiming: boolean,
 	state: string, -- MoveState
+	still: boolean, -- in a crawl: not going anywhere
 	reload: number?, -- seconds into it; nil = not reloading
 	reloadKey: any, -- another one for every reload
 }
@@ -66,12 +67,14 @@ type Rig = {
 	hold: number,
 	aimed: number,
 	lowered: number,
+	prone: number,
+	carried: number,
 	leftFree: number,
 	pitch: number,
 	yaw: number,
-	left: Vector3,
-	belt: number,
-	tilt: number,
+	-- The reload as it was last, and how much of it there still is once it's stopped.
+	loading: Moves.Step?,
+	loaded: number,
 	-- A shot throws these two; springs bring them back.
 	kick: number,
 	kickSpeed: number,
@@ -93,7 +96,10 @@ local LOWERED = { Sprint = true, Vault = true, WallRun = true, WallJump = true, 
 -- The movement clip needs the left hand itself (on the edge, or on the wall).
 local LEFT_FREE = { Vault = true, WallRun = true, WallJump = true }
 local BOLT_SECONDS = 0.09
-local FAST, SLOW = 26, 14 -- how fast the eased things follow
+local FOLLOW = 14 -- how fast the others' aim is followed
+local PRONE_SECONDS = 0.3 -- into lying down and out of it
+local LATE_SECONDS = 0.1 -- into a reload that has begun already
+local MOVING = 0.5 -- studs/second; slower counts as lying still
 local MOST_KICK = 0.9
 local SPRING_STEP = 1 / 120 -- seconds; longer frames are cut into these
 
@@ -123,7 +129,6 @@ local function heightOf(part: BasePart, root: BasePart): number
 		+ math.abs(place.YVector.Y * part.Size.Y)
 		+ math.abs(place.ZVector.Y * part.Size.Z)
 end
-
 
 local function approach(value: number, goal: number, step: number): number
 	return if value < goal then math.min(value + step, goal) else math.max(value - step, goal)
@@ -165,10 +170,9 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 	holder.Name = "GunJoint"
 	holder.Part0 = torso
 	holder.Part1 = root
-	holder.Transform = CFrame.new(gun.Pose.Hip)
+	holder.Transform = CFrame.new(gun.Pose.Hold.At)
 	holder.Parent = root
 	model:PivotTo(torso.CFrame * holder.Transform)
-
 
 	local mag = GunModel.joint(model, "Mag")
 	local bolt = GunModel.joint(model, "Bolt")
@@ -181,7 +185,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		gun = gun,
 		read = read,
 		options = options,
-		aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", reload = nil, reloadKey = nil },
+		aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", still = true, reload = nil, reloadKey = nil },
 		body = body,
 		out = true,
 		model = model,
@@ -192,7 +196,10 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 			mag = if mag then mag.C0.Position else nil,
 			magHeight = if magPart then heightOf(magPart, root) else 0,
 			bolt = if bolt then bolt.C0.Position else nil,
+			boltTravel = gun.Pose.Bolt * gun.Scale,
 			pump = pump ~= nil,
+			pumpTravel = (gun.Pose.Pump or 0) * gun.Scale,
+			scale = gun.Scale,
 		},
 		muzzle = GunModel.point(model, "Muzzle"),
 		eject = GunModel.point(model, "Eject"),
@@ -205,12 +212,13 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		hold = if last then last.hold else 0, -- from one gun to the other
 		aimed = 0,
 		lowered = 1, -- comes up from below
+		prone = if last then last.prone else 0,
+		carried = 0,
 		leftFree = 0,
 		pitch = 0,
 		yaw = 0,
-		left = left,
-		belt = 0,
-		tilt = 0,
+		loading = nil,
+		loaded = 0,
 		kick = 0,
 		kickSpeed = 0,
 		roll = 0,
@@ -259,7 +267,7 @@ local function work(rig: Rig, delay: number)
 end
 
 -- What the hands and the moving parts do this frame.
-local function handle(rig: Rig, aim: Aim): Moves.Step
+local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 	local gun, shape, now = rig.gun, rig.shape, rig.time
 	local sounds = gun.Sounds
 	local moves: Moves.Step
@@ -272,20 +280,36 @@ local function handle(rig: Rig, aim: Aim): Moves.Step
 		rig.reload = key
 		rig.progress = 0
 	end
+	local R = Config.Reload
 	if not elapsed then
-		moves = Moves.rest(shape)
-	elseif gun.Reload == "Shell" then
-		local shells = math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1)
-		moves = Moves.shell(shape, shells % 1, elapsed / Config.ShellStart)
-		moment(rig, shells, math.floor(shells) + 0.6, sounds.Shell)
-		rig.progress = shells
+		-- What's left of one that was stopped goes away by itself.
+		rig.loaded = if rig.loading then approach(rig.loaded, 0, dt / R.StopSeconds) else 0
+		if rig.loading and rig.loaded > 0 then
+			moves = Moves.fade(rig.loading, shape, rig.loaded)
+		else
+			rig.loading = nil
+			moves = Moves.rest(shape)
+		end
 	else
-		local t = math.min(elapsed / gun.ReloadSeconds, 1)
-		moves = Moves.reload(shape, gun, t)
-		moment(rig, t, 0.18, sounds.MagOut)
-		moment(rig, t, 0.68, sounds.MagIn)
-		moment(rig, t, 0.84, sounds.Bolt)
-		rig.progress = t
+		if gun.Reload == "Shell" then
+			local shells = math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1)
+			moves = Moves.shell(shape, shells % 1, elapsed / Config.ShellStart)
+			moment(rig, shells, math.floor(shells) + R.Shell.Sound, sounds.Shell)
+			rig.progress = shells
+		else
+			local t = math.clamp(elapsed / gun.ReloadSeconds, 0, 1)
+			moves = Moves.reload(shape, gun, t)
+			moment(rig, t, R.Sounds.Click, sounds.Release)
+			moment(rig, t, R.Sounds.MagOut, sounds.MagOut)
+			moment(rig, t, R.Sounds.MagIn, sounds.MagIn)
+			moment(rig, t, R.Sounds.Bolt, sounds.Bolt)
+			rig.progress = t
+		end
+		rig.loading = moves
+		rig.loaded = approach(rig.loaded, 1, dt / LATE_SECONDS)
+		if rig.loaded < 1 and (elapsed :: number) > LATE_SECONDS * 2 then
+			moves = Moves.fade(moves, shape, rig.loaded)
+		end
 	end
 
 	local since = now - rig.shotAt
@@ -307,7 +331,7 @@ local function handle(rig: Rig, aim: Aim): Moves.Step
 		if t >= 1 then
 			rig.pumped = 1
 		elseif gun.Mode == "Pump" then
-			Moves.pump(moves, shape, gun, t)
+			Moves.pump(moves, shape, t)
 		else
 			moves.bolt = math.max(moves.bolt, math.sin(t * math.pi))
 		end
@@ -362,23 +386,22 @@ local function update(rig: Rig, dt: number)
 	else
 		aim.reload = nil
 	end
-	local moves = handle(rig, aim)
+	local moves = handle(rig, aim, dt)
 	settle(rig, dt)
 	if not Quality.On.Poses or (not rig.options.own and Effects.detail(rig.root.Position) == 0) then
 		return
 	end
 
-	local fast, slow = 1 - math.exp(-FAST * dt), 1 - math.exp(-SLOW * dt)
+	local lying = aim.state == "Crawl"
 	rig.lowered = approach(rig.lowered, if LOWERED[aim.state] then 1 else 0, raise)
+	rig.prone = approach(rig.prone, if lying then 1 else 0, dt / PRONE_SECONDS)
+	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, raise)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
 	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / Config.AimSeconds)
 	-- The others' come a few times a second.
-	local follow = if rig.options.own then 1 else slow
+	local follow = if rig.options.own then 1 else 1 - math.exp(-FOLLOW * dt)
 	rig.pitch += (math.clamp(aim.pitch, -Config.MaxPitch, Config.MaxPitch) - rig.pitch) * follow
 	rig.yaw += (math.clamp(aim.yaw, -Config.MaxYaw, Config.MaxYaw) - rig.yaw) * follow
-	rig.left = rig.left:Lerp(moves.left, fast)
-	rig.belt += (moves.belt - rig.belt) * fast
-	rig.tilt += (moves.tilt - rig.tilt) * fast
 
 	-- The clips, with the lean on top.
 	local result = Pose.solve(BodyJoints.read(body) :: any, rig.gun.Pose, {
@@ -388,13 +411,18 @@ local function update(rig: Rig, dt: number)
 		hold = rig.hold,
 		aim = smooth(rig.aimed),
 		lowered = smooth(rig.lowered),
+		prone = smooth(rig.prone),
+		carried = smooth(rig.carried),
 		leftFree = rig.leftFree,
-		twist = 1,
 		kick = rig.kick,
 		roll = math.rad(rig.roll),
-		tilt = rig.tilt,
-		left = rig.left,
-		belt = rig.belt,
+		load = moves.load,
+		out = moves.out,
+		front = moves.front,
+		turn = math.rad(rig.gun.ReloadTurn) * moves.turn,
+		left = moves.left,
+		along = moves.along,
+		belt = moves.belt,
 	})
 	for _, name in NAMES do
 		BodyJoints.write(body, name, (result :: any)[name])
@@ -404,19 +432,21 @@ local function update(rig: Rig, dt: number)
 	end
 	rig.holder.Transform = result.gun
 	if rig.mag then
-		rig.mag.Transform = CFrame.new(moves.mag)
-		if moves.magHidden ~= rig.magHidden then
-			rig.magHidden = moves.magHidden
+		-- In the hand it goes where the hand is.
+		rig.mag.Transform = if moves.mag == "Hand" then CFrame.new(result.left - moves.magHold) else CFrame.identity
+		local gone = moves.mag == "Gone"
+		if gone ~= rig.magHidden then
+			rig.magHidden = gone
 			for _, part in rig.magParts do
-				part.LocalTransparencyModifier = if moves.magHidden then 1 else 0
+				part.LocalTransparencyModifier = if gone then 1 else 0
 			end
 		end
 	end
 	if rig.bolt then
-		rig.bolt.Transform = CFrame.new(0, 0, moves.bolt * rig.gun.Pose.Bolt)
+		rig.bolt.Transform = CFrame.new(0, 0, moves.bolt * rig.shape.boltTravel)
 	end
 	if rig.pump then
-		rig.pump.Transform = CFrame.new(0, 0, moves.pump * (rig.gun.Pose.Pump or 0))
+		rig.pump.Transform = CFrame.new(0, 0, moves.pump * rig.shape.pumpTravel)
 	end
 end
 
@@ -511,11 +541,14 @@ end
 
 -- The other players: what the server passes on.
 local function readOther(char: Model): (aim: Aim) -> ()
+	local root = char:FindFirstChild("HumanoidRootPart")
 	return function(aim)
 		local look = char:GetAttribute("GunLook") :: Vector2?
 		aim.pitch, aim.yaw = if look then look.X else 0, if look then look.Y else 0
 		aim.aiming = char:GetAttribute("GunAiming") == true
 		aim.state = (char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked"
+		root = root or char:FindFirstChild("HumanoidRootPart")
+		aim.still = not (root and root:IsA("BasePart")) or root.AssemblyLinearVelocity.Magnitude < MOVING
 		local at = char:GetAttribute("GunReloadAt") :: number?
 		aim.reloadKey = at
 		aim.reload = if at then math.max(workspace:GetServerTimeNow() - at, 0) else nil

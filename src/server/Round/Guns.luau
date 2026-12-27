@@ -66,6 +66,7 @@ Guns.onEquip = nil :: ((player: Player) -> ())?
 Guns.onShot = nil :: ((player: Player, gun: Config.Gun, pellets: { Landed }, dealt: { [Model]: number }) -> ())?
 
 local LIMITS = Config.Server
+-- (And in a crawl, but only lying still.)
 local FIRE_STATES = { Walk = true, Crouch = true, Slide = true }
 local AIM_STATES = { Walk = true, Crouch = true }
 -- A sprint is let go before a reload, so it gets a moment.
@@ -113,10 +114,23 @@ local function isBlocked(holder: Holder): boolean
 	return holder.player.Character ~= holder.char or MoveRules.isBlocked(holder.player, holder.char)
 end
 
+-- Crawling along takes both hands.
+local function isLyingStill(holder: Holder, state: string): boolean
+	return state == "Crawl" and holder.root.AssemblyLinearVelocity.Magnitude < LIMITS.CrawlStill
+end
+
+local function isReady(holder: Holder, state: string): boolean
+	return FIRE_STATES[state] == true or isLyingStill(holder, state)
+end
+
 -- Aims while the button is down and the state allows it.
 local function updateAiming(holder: Holder)
 	local weapon = inHands(holder)
-	local on = holder.wantsAim and weapon ~= nil and AIM_STATES[stateOf(holder)] == true and not isBlocked(holder)
+	local state = stateOf(holder)
+	local on = holder.wantsAim
+		and weapon ~= nil
+		and (AIM_STATES[state] == true or isLyingStill(holder, state))
+		and not isBlocked(holder)
 	if on == holder.aiming then
 		return
 	end
@@ -139,7 +153,7 @@ local function startReload(holder: Holder)
 		return
 	end
 	local state = stateOf(holder)
-	if not (FIRE_STATES[state] or PASSING[state]) then
+	if not (isReady(holder, state) or PASSING[state]) then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
@@ -224,7 +238,7 @@ end
 -- Whether they may be firing right now, or could a moment ago.
 local function mayFire(holder: Holder, now: number): boolean
 	return not isBlocked(holder)
-		and (FIRE_STATES[stateOf(holder)] == true or now - holder.calmAt <= LIMITS.StateSeconds)
+		and (isReady(holder, stateOf(holder)) or now - holder.calmAt <= LIMITS.StateSeconds)
 end
 
 -- Where the target is now and was a moment ago, not every single place.
@@ -321,7 +335,7 @@ local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector
 	local cast = GunRay.caster(holder.char)
 	local least = GunMath.leastSpread(gun, holder.wantsAim)
 	local pellets = GunMath.pellets(gun, direction, math.clamp(spread, least, 45), id)
-	local chest = holder.root.Position + Vector3.new(0, 1, 0)
+	local chest = GunMath.chest(holder.root.Position, stateOf(holder))
 	local covered = cast(chest, origin - chest) -- the muzzle is behind a wall
 	local claims = if covered then {} else readClaims(holder, gun, pellets, origin, direction, hits)
 
@@ -462,7 +476,7 @@ local function step()
 		end
 		busy = true
 		local state = stateOf(holder)
-		local calm = FIRE_STATES[state] == true and not isBlocked(holder)
+		local calm = isReady(holder, state) and not isBlocked(holder)
 		if calm then
 			holder.calmAt, holder.steadyAt = now, now
 		end

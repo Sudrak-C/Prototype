@@ -138,6 +138,7 @@ local function readFor(dummy: Dummy): (aim: View.Aim) -> ()
 		aim.pitch, aim.yaw = 0, 0
 		aim.aiming = Display.stance == "Aim"
 		aim.state = (STATES :: any)[Display.stance]
+		aim.still = true
 		aim.reload = if dummy.reloadAt then clock - dummy.reloadAt else nil
 		aim.reloadKey = dummy.reloads
 	end

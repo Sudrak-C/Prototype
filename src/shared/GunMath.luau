@@ -54,12 +54,17 @@ function GunMath.spread(gun: Config.Gun, state: string, aiming: boolean, moving:
 		total += spread.Moving * (if aiming then 0.5 else 1)
 	end
 	total += math.clamp(bloom, 0, spread.Max)
-	return if state == "Crouch" then total * spread.Crouch else total
+	return if state == "Crouch" then total * spread.Crouch elseif state == "Crawl" then total * spread.Crawl else total
 end
 
 -- The least spread this gun can have.
 function GunMath.leastSpread(gun: Config.Gun, aiming: boolean): number
-	return (if aiming then gun.Spread.Aim else gun.Spread.Hip) * math.min(gun.Spread.Crouch, 1)
+	return (if aiming then gun.Spread.Aim else gun.Spread.Hip) * math.min(gun.Spread.Crouch, gun.Spread.Crawl, 1)
+end
+
+-- Where the gun is held, more or less: a wall between here and the muzzle stops a shot.
+function GunMath.chest(root: Vector3, state: string): Vector3
+	return root + Vector3.new(0, if state == "Crawl" then Config.CrawlHeight else 1, 0)
 end
 
 -- Where each pellet of a shot goes. The same seed gives the same directions, so the

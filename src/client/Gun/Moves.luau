@@ -1,7 +1,8 @@
 --!strict
 -- What the hands and the moving parts of a gun do over time: reloads, the pump, the bolt
--- after a shot. Only sums; client/Gun/View puts them on the model.
--- Places are from the gun's Root (right, up, back).
+-- after a shot. Only sums; client/Gun/View puts them on the model, Pose on the body.
+-- When what happens in a reload is GunConfig.Reload, the poses it goes through are the
+-- gun's Up, Out and Front. Places are from the gun's Root (right, up, back).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -12,31 +13,54 @@ export type Shape = {
 	mag: Vector3?, -- the middle of the magazine; nil = it has none
 	magHeight: number,
 	bolt: Vector3?,
+	boltTravel: number,
 	pump: boolean,
+	pumpTravel: number,
+	scale: number,
 }
 export type Step = {
+	-- The body (Pose.Hold says more).
+	load: number,
+	out: number,
+	front: number,
+	turn: number, -- 0 to 1 of the gun's ReloadTurn
 	left: Vector3, -- where the left hand is...
+	along: number, -- ...1 = on its own grip, 0 = on something else...
 	belt: number, -- ...and how far on its way to the belt, 0 to 1
-	tilt: number,
-	mag: Vector3, -- how far the magazine is from its place
-	magHidden: boolean,
+	-- The gun.
+	mag: "In" | "Hand" | "Gone",
+	magHold: Vector3, -- where the hand has the magazine when it's in its place
 	bolt: number, -- 0 to 1 back
 	pump: number,
 }
 
 local Moves = {}
 
-local MAG_OUT = Vector3.new(-0.15, -0.75, 0.1)
-local PORT = Vector3.new(0, 0.12, -0.6) -- where shells go in
+local R = Config.Reload
 
 local function smooth(t: number): number
 	t = math.clamp(t, 0, 1)
 	return t * t * (3 - 2 * t)
 end
 
--- How far `t` is on its way from `from` to `to`.
-local function part(t: number, from: number, to: number): number
-	return smooth((t - from) / (to - from))
+-- How far `t` is on its way through this part of the reload.
+local function part(t: number, span: { number }): number
+	return smooth((t - span[1]) / (span[2] - span[1]))
+end
+
+-- The same with a snap: fast off, a tiny bit too far, and back.
+local function snap(t: number, span: { number }): number
+	local x = (t - span[1]) / (span[2] - span[1])
+	if x <= 0 then
+		return 0
+	elseif x >= 1 + R.Settle then
+		return 1
+	end
+	-- Past the end it swings back over the Settle share.
+	if x <= 1 then
+		return smooth(x) * (1 + R.Overshoot)
+	end
+	return 1 + R.Overshoot * (1 - smooth((x - 1) / R.Settle))
 end
 
 -- There and back.
@@ -48,38 +72,56 @@ local function bump(t: number, from: number, to: number): number
 end
 
 function Moves.rest(shape: Shape): Step
-	return { left = shape.left, belt = 0, tilt = 0, mag = Vector3.zero, magHidden = false, bolt = 0, pump = 0 }
+	return {
+		load = 0,
+		out = 0,
+		front = 0,
+		turn = 0,
+		left = shape.left,
+		along = 1,
+		belt = 0,
+		mag = "In",
+		magHold = Vector3.zero,
+		bolt = 0,
+		pump = 0,
+	}
 end
 
--- t from 0 to 1: the hand goes to the magazine, pulls it out, takes a new one from the
--- belt, puts it in and works the bolt. Without a magazine or for "Tilt" the gun is only
--- turned over while the hand goes to the belt and back.
+-- A magazine, t from 0 to 1: the muzzle goes up beside the head with the hand on the
+-- magazine, the whole upper body snaps to the side while it comes out, and back; a new one
+-- from the belt goes in, then the bolt. Without a magazine or for "Tilt" the hand only
+-- goes to the belt and back.
 function Moves.reload(shape: Shape, gun: Config.Gun, t: number): Step
 	local step = Moves.rest(shape)
-	step.tilt = part(t, 0, 0.12) - part(t, 0.86, 1)
-	local mag = shape.mag
-	if gun.Reload == "Tilt" or not mag then
-		step.belt = part(t, 0.12, 0.38) - part(t, 0.5, 0.78)
-		return step
-	end
+	step.load = part(t, R.Up) * (1 - part(t, R.Home))
+	step.turn = snap(t, R.Turn) - snap(t, R.Back)
+	step.out = snap(t, R.Turn)
+	step.front = snap(t, R.Back)
+	step.belt = part(t, R.ToBelt) - part(t, R.FromBelt)
 
-	local hold = mag - Vector3.new(0, shape.magHeight * 0.35, 0)
-	local out = part(t, 0.16, 0.32) - part(t, 0.56, 0.7)
-	step.mag = MAG_OUT * out
-	step.magHidden = t > 0.36 and t < 0.5 -- the old one is dropped, the new one still at the belt
-	step.left = shape.left:Lerp(hold, part(t, 0.02, 0.14)) + step.mag
-	step.belt = part(t, 0.32, 0.42) - part(t, 0.46, 0.56)
+	local mag = shape.mag
 	local bolt = shape.bolt
-	if bolt then
-		-- Then to the bolt, back with it, and to the grip again.
-		step.bolt = part(t, 0.8, 0.87) - part(t, 0.87, 0.9)
-		-- (not further back than the other hand)
-		local beside = Vector3.new(bolt.X - 0.12, bolt.Y, math.min(bolt.Z, -0.1) + step.bolt * gun.Pose.Bolt)
-		step.left = step.left:Lerp(beside, part(t, 0.71, 0.79))
-		step.left = step.left:Lerp(shape.left, part(t, 0.9, 1))
-	else
-		step.left = step.left:Lerp(shape.left, part(t, 0.74, 0.95))
+	local hold = if gun.Reload == "Tilt" or not mag then shape.left else mag - Vector3.new(0, shape.magHeight * 0.35, 0)
+	step.magHold = hold
+	local pulled = part(t, R.Pull) - part(t, R.Push)
+	local out = if t > R.ToBelt[2] then R.NewOut else R.Out
+	step.left = shape.left:Lerp(hold, part(t, R.ToMag)) + out * pulled * shape.scale
+	step.along = 1 - part(t, R.ToMag)
+	if t >= R.Pull[1] and t < R.Push[2] then
+		-- The old one is dropped at the belt, where the new one comes from.
+		step.mag = if t > R.ToBelt[2] and t < R.FromBelt[1] then "Gone" else "Hand"
 	end
+	local home = part(t, R.LeftHome)
+	if bolt then
+		-- To the bolt, back with it, and to the grip again.
+		step.bolt = part(t, R.Bolt) - part(t, R.BoltHome)
+		-- (from the side, and where it's neither in the way of the other hand nor out of reach)
+		local at = math.clamp(bolt.Z, R.BoltFront * shape.scale, R.BoltBack * shape.scale)
+		local beside = Vector3.new(bolt.X - 0.12, bolt.Y, at + step.bolt * shape.boltTravel)
+		step.left = step.left:Lerp(beside, part(t, R.ToBolt))
+	end
+	step.left = step.left:Lerp(shape.left, home)
+	step.along = math.max(step.along, home)
 	return step
 end
 
@@ -87,19 +129,36 @@ end
 -- much of the reload pose there is yet.
 function Moves.shell(shape: Shape, t: number, into: number): Step
 	local step = Moves.rest(shape)
-	step.tilt = smooth(into) * 0.9
-	step.left = shape.left:Lerp(PORT + Vector3.new(0, 0, -0.12 * part(t, 0.55, 0.7)), smooth(into))
-	step.belt = (1 - (part(t, 0.15, 0.55) - part(t, 0.72, 1))) * smooth(into)
+	local share = smooth(into)
+	local S = R.Shell
+	step.load = share
+	step.along = 1 - share
+	local port = (S.Port + Vector3.new(0, 0, -0.12 * part(t, S.In))) * shape.scale
+	step.left = shape.left:Lerp(port, share)
+	step.belt = (1 - (part(t, S.FromBelt) - part(t, S.ToBelt))) * share
 	return step
 end
 
 -- After a shot or the last shell; the left hand goes along.
-function Moves.pump(step: Step, shape: Shape, gun: Config.Gun, t: number)
+function Moves.pump(step: Step, shape: Shape, t: number)
 	if shape.pump and t > 0 and t < 1 then
 		step.pump = bump(t, 0, 1)
 		step.bolt = math.max(step.bolt, step.pump)
-		step.left += Vector3.new(0, 0, step.pump * (gun.Pose.Pump or 0)) * (1 - step.belt)
+		step.left += Vector3.new(0, 0, step.pump * shape.pumpTravel) * step.along * (1 - step.belt)
 	end
+end
+
+-- `step` with only this share of it left: how a reload that's stopped goes back.
+function Moves.fade(step: Step, shape: Shape, share: number): Step
+	local rest = Moves.rest(shape)
+	share = smooth(share)
+	rest.load = step.load * share
+	rest.out, rest.front = step.out, step.front
+	rest.turn = step.turn * share
+	rest.left = shape.left:Lerp(step.left, share)
+	rest.along = 1 + (step.along - 1) * share
+	rest.belt = step.belt * share
+	return rest
 end
 
 return Moves

@@ -52,23 +52,36 @@ GunTuning.Fields = {
 -- The pose sliders, for each way of holding it.
 GunTuning.Stances = {
 	{ Key = "Hold", Label = "HOLD" },
-	{ Key = "AimOffset", Label = "AIM" },
+	{ Key = "Aim", Label = "AIM" },
 	{ Key = "Sprint", Label = "SPRINT" },
+	{ Key = "Crawl", Label = "CRAWL" },
+	{ Key = "Up", Label = "RELOAD 1, UP" },
+	{ Key = "Out", Label = "RELOAD 2, TO THE SIDE" },
+	{ Key = "Front", Label = "RELOAD 3, IN FRONT" },
 }
+-- What of a stance, its name here, its axes (nil = one number), the most of it, the step.
 local PARTS = {
-	{ "Move", "gun", { "right", "up", "back" }, 1.5, 0.01 },
+	{ "At", "gun", { "right", "up", "back" }, 2.5, 0.01 },
 	{ "Turn", "turn", { "up", "left", "over" }, 90, 1 },
-	{ "Right", "right hand", { "right", "up", "back" }, 1.5, 0.01 },
-	{ "Left", "left hand", { "right", "up", "back" }, 1.5, 0.01 },
+	{ "Twist", "body twist", nil, 90, 1 },
+	{ "Right", "on right hand", { "outwards", "out of it", "up" }, 1, 0.01 },
+	{ "RightRoll", "right arm roll", nil, 180, 1 },
+	{ "Left", "on left hand", { "outwards", "out of it", "up" }, 1, 0.01 },
+	{ "LeftRoll", "left arm roll", nil, 180, 1 },
+	{ "Along", "left hand back", nil, 1.5, 0.01 },
 }
 GunTuning.PoseFields = {} :: { [string]: { Field } }
 local byKey: { [string]: Field } = {}
 for _, stance in GunTuning.Stances do
 	local list = {}
 	for _, part in PARTS :: { any } do
+		local key = `Pose.{stance.Key}.{part[1]}`
+		if not part[3] then
+			table.insert(list, field(key, part[2], -part[4], part[4], part[5]))
+			continue
+		end
 		for i, axis in { "X", "Y", "Z" } do
-			local key = `Pose.{stance.Key}.{part[1]}.{axis}`
-			table.insert(list, field(key, `{part[2]} {part[3][i]}`, -part[4], part[4], part[5]))
+			table.insert(list, field(`{key}.{axis}`, `{part[2]} {part[3][i]}`, -part[4], part[4], part[5]))
 		end
 	end
 	GunTuning.PoseFields[stance.Key] = list
@@ -80,7 +93,6 @@ for _, entry in GunTuning.Fields do
 	byKey[entry.Key] = entry
 end
 
-local ZERO: Config.Offset = { Move = Vector3.zero, Turn = Vector3.zero, Right = Vector3.zero, Left = Vector3.zero }
 
 -- The gun as GunConfig has it, kept from the first change on.
 local originals: { [string]: Config.Gun } = {}
@@ -100,8 +112,7 @@ local function read(gun: any, key: string): any
 	local value = gun
 	for _, name in string.split(key, ".") do
 		if value == nil then
-			-- A pose without this offset.
-			return if string.find(key, "^Pose%.") then 0 else nil
+			return nil
 		end
 		value = (value :: any)[name]
 	end
@@ -133,22 +144,22 @@ function GunTuning.set(gun: Config.Gun, key: any, value: any): boolean
 	own(gun)
 	local names = string.split(entry.Key, ".")
 	local holder = gun :: any
-	if names[1] == "Pose" then
-		local pose = holder.Pose
-		pose[names[2]] = pose[names[2]] or copy(ZERO)
-		local offset = pose[names[2]]
-		local old: Vector3 = offset[names[3]]
-		offset[names[3]] = Vector3.new(
-			if names[4] == "X" then value else old.X,
-			if names[4] == "Y" then value else old.Y,
-			if names[4] == "Z" then value else old.Z
-		)
-		return true
-	end
+	local last = names[#names]
+	local axis = if last == "X" or last == "Y" or last == "Z" then table.remove(names) else nil
 	for i = 1, #names - 1 do
 		holder = holder[names[i]]
 	end
-	holder[names[#names]] = value
+	local name = names[#names]
+	if axis then
+		local old: Vector3 = holder[name]
+		holder[name] = Vector3.new(
+			if axis == "X" then value else old.X,
+			if axis == "Y" then value else old.Y,
+			if axis == "Z" then value else old.Z
+		)
+	else
+		holder[name] = value
+	end
 	return true
 end
 

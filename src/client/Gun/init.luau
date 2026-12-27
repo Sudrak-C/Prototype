@@ -51,6 +51,7 @@ local Gun = {
 }
 
 local FIRE, AIM, RELOAD = "GunFire", "GunAim", "GunReload" -- the buttons on phones
+-- (And in a crawl, but only lying still.)
 local STEADY = { Walk = true, Crouch = true }
 local CAN_FIRE = { Walk = true, Crouch = true, Slide = true }
 local ANSWER_SECONDS = 1 -- how long we believe our own reload before the server says so
@@ -90,10 +91,11 @@ local toldAt, toldPitch, toldYaw = 0, 0, 0
 local touchShown = false
 
 -- How it's held right now, for View.
-local mine: View.Aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", reload = nil, reloadKey = nil }
+local mine: View.Aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", still = true, reload = nil, reloadKey = nil }
 
 local function readMine(aim: View.Aim)
 	aim.pitch, aim.yaw, aim.aiming, aim.state = mine.pitch, mine.yaw, mine.aiming, mine.state
+	aim.still = mine.still
 	aim.reload, aim.reloadKey = mine.reload, mine.reloadKey
 end
 
@@ -131,6 +133,11 @@ end
 local function stateNow(): string
 	local state = SurvivorMovement.state() :: string
 	return if state == "Sprint" and SprintInput.isPaused() then "Walk" else state
+end
+
+-- Whether the gun is up in this state. Crawling along takes both hands.
+local function isReady(state: string): boolean
+	return CAN_FIRE[state] == true or (state == "Crawl" and SurvivorMovement.isLyingStill())
 end
 
 -- The line the crosshair is on, from beside the body on. With a camera that isn't behind
@@ -180,8 +187,8 @@ local function spreadNow(gun: Config.Gun, state: string, aiming: boolean, humano
 end
 
 local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Config.Gun, state: string, aiming: boolean)
-	local muzzle = View.muzzle(char) or (root.CFrame * CFrame.new(1, 1, -2)).Position
-	local chest = root.Position + UP
+	local chest = GunMath.chest(root.Position, state)
+	local muzzle = View.muzzle(char) or chest + root.CFrame:VectorToWorldSpace(Vector3.new(1, 0, -2))
 	local cast = GunRay.caster(char)
 	local spread = spreadNow(gun, state, aiming, humanoid)
 	local start, look = sight(root)
@@ -236,7 +243,7 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	end
 	bloom = math.min(bloom + gun.Spread.PerShot, gun.Spread.Max)
 	if Quality.On.Camera then
-		local force = (if aiming then Config.AimRecoil else 1) * (if state == "Crouch" then Config.CrouchRecoil else 1)
+		local force = (if aiming then Config.AimRecoil else 1) * (Config.LowRecoil[state] or 1)
 		local recoil = gun.Recoil
 		CameraLock.kick(
 			recoil.Up * force,
@@ -258,7 +265,7 @@ end
 
 local function startReload(state: string)
 	local gun, _, mag, spare = current()
-	if gun and not reload and mag < gun.Mag and spare > 0 and (CAN_FIRE[state] or state == "Sprint") then
+	if gun and not reload and mag < gun.Mag and spare > 0 and (isReady(state) or state == "Sprint") then
 		SprintInput.pause(Config.SprintDelay)
 		reload = { at = workspace:GetServerTimeNow(), answered = false }
 		tell("Reload")
@@ -280,7 +287,7 @@ local function followReload(char: Model, state: string)
 	end
 	-- Asking to sprint again ends it, like any move that needs the hands.
 	local begun = os.clock() - (workspace:GetServerTimeNow() - mine.at)
-	if not (CAN_FIRE[state] or state == "Sprint") or SprintInput.pressedAt > begun + 0.02 then
+	if not (isReady(state) or state == "Sprint") or SprintInput.pressedAt > begun + 0.02 then
 		stopReload()
 	else
 		SprintInput.pause(0.1)
@@ -412,7 +419,7 @@ function Gun.update(dt: number)
 	followReload(char, state)
 
 	local wasLowered = lowered
-	lowered = not CAN_FIRE[state]
+	lowered = not isReady(state)
 	if wasLowered and not lowered then
 		raisedAt = now
 	end
@@ -421,7 +428,7 @@ function Gun.update(dt: number)
 		sentAim = wantsAim
 		tell("Aim", wantsAim)
 	end
-	local aiming = wantsAim and STEADY[state] == true
+	local aiming = wantsAim and (STEADY[state] == true or (state == "Crawl" and not lowered))
 	CameraLock.setGun(true, aiming)
 	PlayerCamera.holdZoom(aiming)
 	bloom = math.max(bloom - gun.Spread.Recover * dt, 0)
@@ -454,7 +461,7 @@ function Gun.update(dt: number)
 
 	-- How the body holds it.
 	local goal, straight = glance(char, root, gun)
-	local from = root.Position + UP
+	local from = GunMath.chest(root.Position, state)
 	local way = goal - from
 	local look = if way.Magnitude > 5 then way.Unit else straight
 	local inBody = root.CFrame:VectorToObjectSpace(look)
@@ -462,6 +469,7 @@ function Gun.update(dt: number)
 	local yaw = math.deg(math.atan2(-inBody.X, -inBody.Z))
 	local elapsed, key = reloadNow(gun)
 	mine.pitch, mine.yaw, mine.aiming, mine.state = pitch, yaw, aiming, state
+	mine.still = not lowered
 	mine.reload, mine.reloadKey = elapsed, key
 	tellAim(pitch, yaw)
 

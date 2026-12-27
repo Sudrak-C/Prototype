@@ -3,6 +3,8 @@
 -- to the joints this frame, it works out the joints with the gun in the hands: the
 -- upper body turns behind the gun, the head looks along it, both hands are put on their
 -- grips, and the legs stay exactly where the clip has them.
+-- An arm is a block one stud thick. The grip is always on the END of it (GunConfig's
+-- Stance says where on it), never inside, or the arms would hide the gun.
 -- "Body" is the space of the HumanoidRootPart, "torso" that of the Torso.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,12 +27,18 @@ export type Hold = {
 	hold: number, -- all of these 0 to 1: how much of the pose there is at all
 	aim: number,
 	lowered: number,
+	prone: number, -- lying down: the upper body stays as the clip has it
+	carried: number, -- crawling along: in the right hand, which goes with the clip
 	leftFree: number, -- the left arm goes with the clip (vaults, wall runs)
-	twist: number, -- how much the upper body goes along with the aim
 	kick: number,
 	roll: number, -- radians a shot has twisted it
-	tilt: number, -- turned over a bit, for a reload
+	-- The reload (Moves).
+	load: number, -- how much of it there is; then from Up to Out to Front
+	out: number,
+	front: number,
+	turn: number, -- radians the whole upper body is turned to the right
 	left: Vector3, -- where the left hand is on the gun, from its Root...
+	along: number, -- ...how much of the stance's Along comes on top...
 	belt: number, -- ...and how far on its way from there to the belt
 }
 export type Result = {
@@ -41,41 +49,87 @@ export type Result = {
 	rightLeg: CFrame,
 	leftLeg: CFrame,
 	gun: CFrame, -- the gun's Root in the torso's space
+	left: Vector3, -- where the left hand ends up, from the gun's Root
 	rightStretch: number, -- studs each arm had to leave its shoulder, for the tests
 	leftStretch: number,
+}
+-- A Stance while it's mixed with others.
+type Grip = {
+	at: Vector3,
+	turn: CFrame,
+	twist: number,
+	along: number,
+	right: Vector3,
+	rightRoll: number,
+	left: Vector3,
+	leftRoll: number,
 }
 
 local Pose = {}
 
-local SHOULDER = Vector3.new(1.5, 0.5, 0) -- the middle of the arm's top; -X for the left one
-local HAND_IN = 0.25 -- the grip is this far up from the end of the arm
-local REACH = 1.5 - HAND_IN -- from the shoulder to the grip with the arm in its place
-local BELT = Vector3.new(-1.05, -0.75, -0.55)
+local BELT = Vector3.new(-1.1, -1.15, -0.5)
 local HEAD_PITCH = 0.7 -- share of the looking up and down the head does...
 local LEAN = 0.45 -- ...and the upper body
+local HEAD_TURN = 0.5 -- share of the reload's turn the head goes along with
 local PIVOT = Vector3.new(0, 0.5, 0) -- the gun goes up and down around here
+-- Lying down the chest comes up with the aim; further down the gun would be in the floor.
+local PRONE_LEAN = 0.9
+local LOWEST_PRONE, HIGHEST_PRONE = math.rad(-6), math.rad(35)
+-- Crawling along: flat on its side in the hand, beside the body.
+local CARRIED = CFrame.fromOrientation(math.rad(4), math.rad(50), math.rad(-80))
+local CARRIED_ON = Vector3.new(0.5, 0.03, -0.1) -- where on the end of the right arm
 
--- Lowered: across the front of the body, pointing down to the left.
-local LOW = CFrame.new(0.7, 0.2, -0.65) * CFrame.Angles(0, math.rad(60), 0) * CFrame.Angles(math.rad(-25), 0, 0)
--- A short gun in both hands: down in front.
-local LOW_PISTOL = CFrame.new(0.08, -0.05, -0.75) * CFrame.Angles(math.rad(-48), 0, 0)
-local TILT = CFrame.Angles(math.rad(16), 0, math.rad(-24))
+local function gripOf(stance: Config.Stance): Grip
+	local turn = stance.Turn
+	return {
+		at = stance.At,
+		turn = CFrame.fromOrientation(math.rad(turn.X), math.rad(turn.Y), math.rad(turn.Z)),
+		twist = stance.Twist,
+		along = stance.Along,
+		right = stance.Right,
+		rightRoll = stance.RightRoll,
+		left = stance.Left,
+		leftRoll = stance.LeftRoll,
+	}
+end
 
--- An arm with its hand on `grip`, in the torso's space.
-local function arm(side: number, grip: Vector3): (CFrame, number)
-	local shoulder = SHOULDER * Vector3.new(side, 1, 1)
-	local offset = grip - shoulder
-	local distance = offset.Magnitude
-	local up = if distance > 0.01 then -offset / distance else Vector3.yAxis
-	-- The back of the arm: as near to the body's own back as it can be.
-	local back = Vector3.zAxis - up * up.Z
-	if back.Magnitude < 0.2 then
-		back = -Vector3.yAxis + up * up.Y -- held straight out: its back is up
-		back = -back
+-- Changes `grip` into `to` by this share. (Over 1 = a little too far, for a moment.)
+local function mix(grip: Grip, to: Grip, share: number)
+	if share == 0 then
+		return
 	end
-	back = back.Unit
-	local center = grip + up * (1 - HAND_IN)
-	return CFrame.fromMatrix(center, up:Cross(back), up, back), distance - REACH
+	grip.at = grip.at:Lerp(to.at, share)
+	grip.turn = grip.turn:Lerp(to.turn, share)
+	grip.twist += (to.twist - grip.twist) * share
+	grip.along += (to.along - grip.along) * share
+	grip.right = grip.right:Lerp(to.right, share)
+	grip.rightRoll += (to.rightRoll - grip.rightRoll) * share
+	grip.left = grip.left:Lerp(to.left, share)
+	grip.leftRoll += (to.leftRoll - grip.leftRoll) * share
+end
+
+-- The place on the end of an arm, in the arm's own space. side: 1 right, -1 left.
+local function placeOnArm(side: number, hand: Vector3): Vector3
+	return Vector3.new(hand.X * side, -1 - hand.Y, -hand.Z)
+end
+
+-- An arm with this place of it on `grip`, in the torso's space, and how far it had to
+-- leave its shoulder for that (- = pushed back into it). It turns around the shoulder the
+-- way the joint does, by its inner edge.
+local function arm(side: number, grip: Vector3, hand: Vector3, roll: number): (CFrame, number)
+	local shoulder = Vector3.new(side, 0.5, 0)
+	local place = placeOnArm(side, hand)
+	local own = place - Vector3.new(-0.5 * side, 0.5, 0)
+	local way = grip - shoulder
+	local distance = way.Magnitude
+	local goal = if distance > 0.01 then way / distance else -Vector3.yAxis
+	local from = own.Unit
+	local axis = from:Cross(goal)
+	local turn = CFrame.fromAxisAngle(goal, math.rad(roll) * side)
+	if axis.Magnitude > 1e-4 then
+		turn *= CFrame.fromAxisAngle(axis.Unit, math.atan2(axis.Magnitude, from:Dot(goal)))
+	end
+	return turn + (grip - turn * place), distance - own.Magnitude
 end
 
 -- Where the clip has a joint's second part, in the space of its first.
@@ -88,70 +142,76 @@ local function transformFor(joint: Joint, place: CFrame): CFrame
 	return joint.C0:Inverse() * place * joint.C1
 end
 
--- The fine tuning of the pose (GunConfig's Offset): the gun's own, and both hands'.
-local function fineTuning(pose: Config.Pose, input: Hold): (CFrame, Vector3, Vector3)
-	local gun, right, left = CFrame.identity, Vector3.zero, Vector3.zero
-	local ready = 1 - input.lowered
-	for _, entry in
-		{
-			{ pose.Hold, ready * (1 - input.aim) },
-			{ pose.AimOffset, ready * input.aim },
-			{ pose.Sprint, input.lowered },
-		} :: { any }
-	do
-		local offset: Config.Offset?, share = entry[1], entry[2]
-		if offset and share > 0 then
-			local turn = offset.Turn * math.rad(share)
-			gun *= CFrame.new(offset.Move * share) * CFrame.Angles(turn.X, turn.Y, turn.Z)
-			right += offset.Right * share
-			left += offset.Left * share
-		end
-	end
-	return gun, right, left
-end
-
 function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
-	local weight = input.hold
-	local steady = weight * (1 - input.lowered)
+	local weight, prone = input.hold, input.prone
+	local steady = weight * (1 - input.lowered) * (1 - input.carried)
 	local before = played(joints.root) -- the torso in the body's space
 	local middle = before.Position
 
-	local aim = CFrame.Angles(0, input.yaw, 0) * CFrame.Angles(input.pitch, 0, 0)
+	-- How it's held: a mix of the stances.
+	local grip = gripOf(pose.Hold)
+	mix(grip, gripOf(pose.Aim), input.aim)
+	if input.load > 0 and prone < 1 then
+		local loading = gripOf(pose.Up)
+		if input.out ~= 0 then
+			mix(loading, gripOf(pose.Out), input.out)
+		end
+		if input.front ~= 0 then
+			mix(loading, gripOf(pose.Front), input.front)
+		end
+		mix(grip, loading, input.load)
+	end
+	if prone > 0 then
+		mix(grip, gripOf(pose.Crawl), prone)
+	end
+
+	local turn = input.turn * (1 - prone)
+	local pitch = input.pitch
+	if prone > 0 then
+		pitch += (math.clamp(pitch, LOWEST_PRONE, HIGHEST_PRONE) - pitch) * prone
+	end
+	local facing = CFrame.Angles(0, input.yaw - turn, 0)
 
 	-- The upper body turns sideways behind the gun and leans a little with it.
 	-- It keeps the lean's tilt, or the hips would come apart from the legs.
-	local turned = input.lean
-		* CFrame.Angles(0, input.yaw, 0)
-		* CFrame.Angles(input.pitch * LEAN, 0, 0)
-		* CFrame.Angles(0, -math.rad(pose.Twist), 0)
-	local torso = CFrame.new(middle) * before.Rotation:Lerp(turned, steady * input.twist)
-
-	-- The gun: along the aim, or across the body when lowered.
-	local at = pose.Hip:Lerp(pose.Aim, input.aim)
-	local ready = CFrame.new(middle + PIVOT)
-		* aim
-		* CFrame.new(at - PIVOT + Vector3.new(0, 0, input.kick * 0.5))
-		* CFrame.Angles(math.rad(6) * input.kick, 0, input.roll)
-	ready *= CFrame.identity:Lerp(TILT, input.tilt)
-	local low = torso * (if pose.Pistol then LOW_PISTOL else LOW)
-	local gun = torso:ToObjectSpace(ready:Lerp(low, input.lowered))
-
-	local rightGrip, left = gun.Position, input.left
-	if pose.Hold or pose.AimOffset or pose.Sprint then
-		local change, right, more = fineTuning(pose, input)
-		gun *= change
-		rightGrip = (gun * CFrame.new(right)).Position
-		left += more
+	local twist = CFrame.Angles(0, -math.rad(grip.twist), 0)
+	local turned = input.lean * facing * CFrame.Angles(pitch * LEAN, 0, 0) * twist
+	if prone > 0 then
+		turned = turned:Lerp(facing * CFrame.Angles(pitch * PRONE_LEAN, 0, 0) * twist * before.Rotation, prone)
 	end
+	local torso = CFrame.new(middle) * before.Rotation:Lerp(turned, steady)
 
-	local leftGrip = (gun * CFrame.new(left)).Position:Lerp(BELT, input.belt)
-	local rightPlace, rightStretch = arm(1, rightGrip)
-	local leftPlace, leftStretch = arm(-1, leftGrip)
-	rightPlace = played(joints.rightArm):Lerp(rightPlace, weight)
-	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - input.leftFree))
+	-- The gun: along the aim, or lowered. The lean moves it with the shoulders, but it
+	-- keeps pointing where it's aimed.
+	local pivot = PIVOT * (1 - prone)
+	local ready = CFrame.new(pivot)
+		* facing
+		* CFrame.Angles(pitch, 0, 0)
+		* CFrame.new(grip.at - pivot + Vector3.new(0, 0, input.kick * 0.5))
+		* CFrame.Angles(math.rad(6) * input.kick, 0, input.roll)
+		* grip.turn
+	ready = ready.Rotation + middle + input.lean * ready.Position
+	if input.lowered > 0 then
+		local low = gripOf(pose.Sprint)
+		ready = ready:Lerp(torso * CFrame.new(low.at) * low.turn, input.lowered)
+		mix(grip, low, input.lowered)
+	end
+	local rightClip = played(joints.rightArm)
+	if input.carried > 0 then
+		local hand = rightClip * placeOnArm(1, CARRIED_ON)
+		ready = ready:Lerp(CFrame.new(torso * hand) * CFrame.Angles(0, input.yaw, 0) * CARRIED, input.carried)
+	end
+	local gun = torso:ToObjectSpace(ready)
+
+	local onGun = input.left + Vector3.new(0, 0, grip.along * input.along)
+	local leftGrip = (gun * onGun):Lerp(BELT, input.belt)
+	local rightPlace, rightStretch = arm(1, gun.Position, grip.right, grip.rightRoll)
+	local leftPlace, leftStretch = arm(-1, leftGrip, grip.left, grip.leftRoll)
+	rightPlace = rightClip:Lerp(rightPlace, weight * (1 - input.carried))
+	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - math.max(input.leftFree, input.carried)))
 
 	-- The head looks along the gun, from its own place on the neck.
-	local look = CFrame.Angles(0, input.yaw, 0) * CFrame.Angles(input.pitch * HEAD_PITCH, 0, 0)
+	local look = CFrame.Angles(0, input.yaw - turn * HEAD_TURN, 0) * CFrame.Angles(pitch * HEAD_PITCH, 0, 0)
 	local headBefore = (before * played(joints.neck)).Rotation
 	local head = headBefore:Lerp(look, steady)
 	local neck = joints.neck.C0.Rotation:Inverse() * torso.Rotation:Inverse() * head * joints.neck.C1.Rotation
@@ -167,6 +227,7 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		rightLeg = transformFor(joints.rightLeg, undo * played(joints.rightLeg)),
 		leftLeg = transformFor(joints.leftLeg, undo * played(joints.leftLeg)),
 		gun = gun,
+		left = gun:PointToObjectSpace(leftGrip),
 		rightStretch = rightStretch,
 		leftStretch = leftStretch,
 	}
