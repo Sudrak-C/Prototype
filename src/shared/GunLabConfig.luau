@@ -28,6 +28,23 @@ local GunLabConfig = {
 	-- RUN TEST: this long with everything on, then with each switch off.
 	Test = { Seconds = 10, Settle = 1 },
 
+	-- MATCH VIEW: the moments of the reference pictures, in their order. Shot = seconds
+	-- after it, Reload = share of it.
+	Views = {
+		{ Name = "1 aim", Aiming = true },
+		{ Name = "2 shot 0.00", Aiming = true, Shot = 0 },
+		{ Name = "3 shot 0.02", Aiming = true, Shot = 0.02 },
+		{ Name = "4 shot 0.05", Aiming = true, Shot = 0.05 },
+		{ Name = "5 hold", Reload = 0 },
+		{ Name = "6 reload 5%", Reload = 0.05 },
+		{ Name = "7 reload 25%", Reload = 0.25 },
+		{ Name = "8 reload 30%", Reload = 0.3 },
+		{ Name = "9 reload 36%", Reload = 0.36 },
+		{ Name = "10 reload 42%", Reload = 0.42 },
+		{ Name = "11 reload 62%", Reload = 0.62 },
+		{ Name = "12 reload 88%", Reload = 0.88 },
+	} :: { { Name: string, Aiming: boolean?, Shot: number?, Reload: number? } },
+
 	SoundFolder = "OldGuns", -- in ServerStorage: every Sound in there is listed
 	-- What a sound seems to be for, by words in its name. The first that fits.
 	SoundWords = {

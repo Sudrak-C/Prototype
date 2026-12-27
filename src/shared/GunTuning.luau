@@ -2,10 +2,12 @@
 -- Changes a gun's numbers while the game runs, for the test panel (client/GunLab). The
 -- client and the server each have their own GunConfig in memory, so both call set() with
 -- the same values; GunConfig.luau itself never changes. Nothing here runs without the
--- panel.
+-- panel. The numbers all guns share (GunTuning.View: the camera, what a shot does to it)
+-- are only that client's.
 
 local Config = require(script.Parent.GunConfig)
 local GunMath = require(script.Parent.GunMath)
+local Live = require(script.Parent.LiveNumbers)
 
 export type Field = {
 	Key: string, -- the way to it in the gun: "Recoil.Up"; also what's copied
@@ -31,15 +33,17 @@ GunTuning.Fields = {
 	field("FireRate", "fire rate", 0.5, 25, 0.1),
 	field("Spread.Hip", "spread, hip", 0, 12, 0.1),
 	field("Spread.Aim", "spread, aiming", 0, 12, 0.1),
-	field("Recoil.Up", "recoil up", 0, 8, 0.05),
-	field("Recoil.Side", "recoil sideways", 0, 4, 0.05),
-	field("Recoil.Recover", "recoil recovery", 1, 25, 0.5),
-	field("Recoil.Shake", "camera shake", 0, 1, 0.01),
-	field("Recoil.Kick", "gun kick", 0, 0.6, 0.01),
-	field("Fx.Flash", "flash size", 0, 6, 0.1),
-	field("Fx.TracerSpeed", "tracer speed", 100, 3000, 50),
-	field("Fx.TracerWidth", "tracer width", 0.01, 0.3, 0.01),
+	field("Recoil.Punch", "shot punch (camera and gun)", 0, 5, 0.05),
+	field("Recoil.Slower", "slower back after a shot", 0.5, 5, 0.1),
+	field("Recoil.Up", "climb per shot", 0, 2, 0.01),
+	field("Recoil.Climb", "climb at most", 0, 8, 0.1),
+	field("Recoil.Recover", "climb recovery", 1, 25, 0.5),
+	field("Fx.Flash", "flash size", 0, 6, 0.05),
+	field("Fx.TracerWidth", "tracer width", 0.02, 1, 0.01),
 	field("ReloadSeconds", "reload time", 0.3, 8, 0.1, function(gun: Config.Gun)
+		return gun.Reload ~= "Shell"
+	end),
+	field("ReloadTurn", "reload turn", 0, 100, 1, function(gun: Config.Gun)
 		return gun.Reload ~= "Shell"
 	end),
 	field("ShellSeconds", "time per shell", 0.2, 2, 0.05, function(gun: Config.Gun)
@@ -48,6 +52,38 @@ GunTuning.Fields = {
 	field("Fx.Volume", "shot volume", 0, 3, 0.05),
 	field("Fx.Pitch", "shot pitch", 0.4, 6, 0.05),
 } :: { Field }
+
+-- The camera with a gun out, and what a shot does to it and to the gun.
+GunTuning.View = Live.of(Config, {
+	Live.field("Punch.Share", "camera shake", 0, 1.5, 0.05),
+	Live.field("Camera.Hold.Right", "holding: right", -3, 3, 0.05),
+	Live.field("Camera.Hold.Up", "holding: up", 0, 5, 0.05),
+	Live.field("Camera.Hold.Back", "holding: back", 1, 15, 0.1),
+	Live.field("Camera.Hold.Fov", "holding: field of view", 40, 110, 1),
+	Live.field("Camera.Aim.Right", "aiming: right", -3, 4, 0.05),
+	Live.field("Camera.Aim.Up", "aiming: up", 0, 5, 0.05),
+	Live.field("Camera.Aim.Back", "aiming: back", 1, 12, 0.1),
+	Live.field("Camera.Aim.Fov", "aiming: field of view", 40, 110, 1),
+	Live.field("Camera.In.Most", "into aiming: 80% after", 0.02, 0.6, 0.01),
+	Live.field("Camera.In.All", "into aiming: done after", 0.03, 1, 0.01),
+	Live.field("Camera.Out.Most", "out of aiming: 80% after", 0.02, 0.6, 0.01),
+	Live.field("Camera.Out.All", "out of aiming: done after", 0.03, 1, 0.01),
+	Live.field("Camera.Corners.Opacity", "dark corners", 0, 1, 0.05),
+	Live.field("Camera.Corners.Size", "size of the corners", 0.2, 2, 0.05),
+	Live.field("Camera.Saturation", "colour while aiming", -1, 0.5, 0.02),
+	Live.field("Punch.Up", "shot: up", 0, 6, 0.1),
+	Live.field("Punch.Side", "shot: sideways", 0, 4, 0.1),
+	Live.field("Punch.Roll", "shot: roll, most", 0, 6, 0.1),
+	Live.field("Punch.RollLeast", "shot: roll, least", 0, 6, 0.1),
+	Live.field("Punch.Fov", "shot: wider", 0, 10, 0.1),
+	Live.field("Punch.Back", "shot: back after", 0.03, 0.6, 0.01),
+	Live.field("Punch.Dip", "shot: dip below", 0, 4, 0.1),
+	Live.field("Punch.Settle", "shot: dip lasts", 0.03, 0.8, 0.01),
+	Live.field("Kick.Back", "gun kick: back", 0, 0.8, 0.01),
+	Live.field("Kick.Up", "gun kick: up, most", 0, 12, 0.1),
+	Live.field("Kick.UpLeast", "gun kick: up, least", 0, 12, 0.1),
+	Live.field("Kick.Seconds", "gun kick: back after", 0.03, 0.6, 0.01),
+})
 
 -- The pose sliders, for each way of holding it.
 GunTuning.Stances = {
@@ -93,7 +129,6 @@ for _, entry in GunTuning.Fields do
 	byKey[entry.Key] = entry
 end
 
-
 -- The gun as GunConfig has it, kept from the first change on.
 local originals: { [string]: Config.Gun } = {}
 
@@ -108,17 +143,6 @@ local function copy(value: any): any
 	return new
 end
 
-local function read(gun: any, key: string): any
-	local value = gun
-	for _, name in string.split(key, ".") do
-		if value == nil then
-			return nil
-		end
-		value = (value :: any)[name]
-	end
-	return value
-end
-
 -- Its own tables from here on: some guns share a pose.
 local function own(gun: any)
 	if originals[gun.Id] then
@@ -131,35 +155,17 @@ local function own(gun: any)
 end
 
 function GunTuning.get(gun: Config.Gun, key: string): number
-	return read(gun, key) or 0
+	return Live.read(gun, key) or 0
 end
 
 -- False if there's no such number, or the value makes no sense.
 function GunTuning.set(gun: Config.Gun, key: any, value: any): boolean
 	local entry = if type(key) == "string" then byKey[key] else nil
-	if not entry or type(value) ~= "number" or value ~= value or (entry.Only and not entry.Only(gun)) then
+	if not entry or not Live.isNumber(value) or (entry.Only and not entry.Only(gun)) then
 		return false
 	end
-	value = math.clamp(value, entry.Min, entry.Max)
 	own(gun)
-	local names = string.split(entry.Key, ".")
-	local holder = gun :: any
-	local last = names[#names]
-	local axis = if last == "X" or last == "Y" or last == "Z" then table.remove(names) else nil
-	for i = 1, #names - 1 do
-		holder = holder[names[i]]
-	end
-	local name = names[#names]
-	if axis then
-		local old: Vector3 = holder[name]
-		holder[name] = Vector3.new(
-			if axis == "X" then value else old.X,
-			if axis == "Y" then value else old.Y,
-			if axis == "Z" then value else old.Z
-		)
-	else
-		holder[name] = value
-	end
+	Live.write(gun, entry.Key, math.clamp(value, entry.Min, entry.Max))
 	return true
 end
 
@@ -180,10 +186,6 @@ function GunTuning.reset(gun: Config.Gun)
 	end
 end
 
-local function short(value: number): string
-	return (string.gsub(string.gsub(string.format("%.3f", value), "0+$", ""), "%.$", ""))
-end
-
 -- Everything that was changed, as text to paste.
 function GunTuning.text(): string
 	local lines = {}
@@ -192,9 +194,9 @@ function GunTuning.text(): string
 		local changes = {}
 		if original then
 			for key in byKey do
-				local new, old = read(gun, key), read(original, key)
+				local new, old = Live.read(gun, key), Live.read(original, key)
 				if new ~= old and type(new) == "number" then
-					table.insert(changes, `  {key} = {short(new)}  (was {short(old or 0)})`)
+					table.insert(changes, Live.change(key, new, old or 0))
 				end
 			end
 			if gun.Sounds.Fire ~= original.Sounds.Fire then
@@ -206,6 +208,11 @@ function GunTuning.text(): string
 			table.insert(lines, gun.Id)
 			table.insert(lines, table.concat(changes, "\n"))
 		end
+	end
+	local shared = GunTuning.View.text()
+	if #shared > 0 then
+		table.insert(lines, "all guns")
+		table.insert(lines, table.concat(shared, "\n"))
 	end
 	return if #lines > 0 then table.concat(lines, "\n") else "nothing changed"
 end

@@ -58,7 +58,7 @@ local function snap(t: number, span: { number }): number
 	end
 	-- Past the end it swings back over the Settle share.
 	if x <= 1 then
-		return smooth(x) * (1 + R.Overshoot)
+		return (1 - (1 - x) ^ 2) * (1 + R.Overshoot)
 	end
 	return 1 + R.Overshoot * (1 - smooth((x - 1) / R.Settle))
 end

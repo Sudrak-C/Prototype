@@ -14,10 +14,12 @@ local LabConfig = require(Shared:WaitForChild("GunLabConfig"))
 local Quality = require(Shared:WaitForChild("GunQuality"))
 local Gun = require(script.Parent.Parent.Gun)
 local LocalState = require(script.Parent.Parent.LocalState)
+local PlayerCamera = require(script.Parent.Parent.PlayerCamera)
 local SoundPool = require(script.Parent.Parent.SoundPool)
 local Display = require(script.Parent.Display)
 local FreeCamera = require(script.Parent.FreeCamera)
 local LagCheck = require(script.Parent.LagCheck)
+local MatchView = require(script.Parent.MatchView)
 local Monsters = require(script.Parent.Monsters)
 local Ui = require(script.Parent.Ui)
 
@@ -286,6 +288,62 @@ local function fillTuning(body: Frame)
 		end
 	end;
 	(refill :: () -> ())()
+end
+
+-- Holding a reload, and the moments of the reference pictures.
+local function fillMatch(body: Frame)
+	Ui.text(body, "MATCH VIEW: holds you and the camera like in the reference picture", true)
+	local slider: Ui.Slider
+	local grid = Ui.grid(body, 2)
+	for i, view in LabConfig.Views do
+		Ui.button(grid, view.Name, function()
+			FreeCamera.stop()
+			if not LocalState.heldWeapon then
+				takeGun(gunNow())
+				task.wait(0.6)
+			end
+			say(if MatchView.show(i) then view.Name else "take a gun first")
+			slider.refresh()
+		end)
+	end
+	local function letGo()
+		MatchView.stop()
+		Display.heldReload = nil
+		slider.refresh()
+		say("let go")
+	end
+	slider = Ui.slider(body, "RELOAD, held at %", 0, 100, 1, function()
+		return math.round((MatchView.reloadShare() or 0) * 100)
+	end, function(value)
+		MatchView.hold(value / 100)
+		Display.heldReload = value / 100 -- the dummies too
+	end)
+	Ui.button(body, "LET GO", letGo)
+end
+
+local viewSliders: { Ui.Slider } = {}
+
+local function fillView(body: Frame)
+	Ui.text(body, "of all guns, only on your screen. COPY VALUES is under SLIDERS.", true)
+	Ui.button(body, "RESET THESE", function()
+		GunTuning.View.reset()
+		PlayerCamera.resetGunZoom()
+		for _, slider in viewSliders do
+			slider.refresh()
+		end
+		say("the camera is as in GunConfig")
+	end)
+	for _, field in GunTuning.View.Fields do
+		local slider = Ui.slider(body, field.Label, field.Min, field.Max, field.Step, function()
+			return GunTuning.View.get(field.Key)
+		end, function(value)
+			GunTuning.View.set(field.Key, value)
+			if field.Key == "Camera.Hold.Back" then
+				PlayerCamera.resetGunZoom()
+			end
+		end)
+		table.insert(viewSliders, slider)
+	end
 end
 
 local function look(item: Display.Item)
@@ -590,6 +648,8 @@ function Panel.open(askServer: Ask, onClose: () -> ())
 	local guns = Ui.section(scroll, "GUNS", fillGuns)
 	local quick = Ui.section(scroll, "QUICK, LOOP, CAMERA", fillQuick)
 	lagSection = Ui.section(scroll, "LAG CHECK", fillLag)
+	Ui.section(scroll, "MATCH VIEW, RELOAD", fillMatch)
+	Ui.section(scroll, "CAMERA AND SHOT", fillView)
 	Ui.section(scroll, "SLIDERS", fillTuning)
 	Ui.section(scroll, "GUN DISPLAY", fillDisplay)
 	Ui.section(scroll, "MONSTERS", fillMonsters)
@@ -621,6 +681,7 @@ function Panel.close()
 	LagCheck.stop()
 	FreeCamera.onEnd = nil
 	FreeCamera.stop()
+	MatchView.stop()
 	Display.remove()
 	for what in Display.hidden do
 		Display.hidden[what] = false
@@ -637,6 +698,7 @@ function Panel.close()
 	dev = { infinite = false, noReload = false, slow = 1 }
 	table.clear(sliders)
 	table.clear(soundRows)
+	table.clear(viewSliders)
 	table.clear(slowMarks)
 	table.clear(waitingToSend)
 	refill, tunedText, lagText, lagSection, statsText, monsterText = nil, nil, nil, nil, nil, nil

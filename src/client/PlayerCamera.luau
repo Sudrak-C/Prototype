@@ -9,7 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CameraConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("CameraConfig"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local WorldStage = require(script.Parent.Armory.WorldStage)
 
 local PlayerCamera = {}
@@ -25,7 +27,12 @@ local zoomChanges = 0
 local wantedZoom = Config.DefaultZoom
 local zoomingUntil = 0
 local ZOOM_SECONDS = 0.6 -- Roblox's own zooming is smooth and takes this long
+-- With a gun out the camera has a distance of its own. Roblox's stays far out meanwhile,
+-- so its look for walls covers all of it, and the wheel changes ours.
 local zoomHeld = false
+local gunAiming = false
+local gunZoom: number? = nil -- what they've zoomed to with a gun; nil = GunConfig's
+local pinchedFrom = 0
 
 local function follow()
 	local camera = workspace.CurrentCamera
@@ -51,23 +58,31 @@ local function limits(): (number, number)
 	return minZoom, maxZoom
 end
 
--- The zoom can't be set, only its limits: they meet at the wanted distance until
--- Roblox's camera script has seen it.
-local function resetZoom()
+-- The zoom can't be set, only its limits: they meet at the distance...
+local function pin(distance: number)
 	zoomChanges += 1
-	local change = zoomChanges
-	local closest, furthest = limits()
-	local distance = math.clamp(Config.DefaultZoom, closest, furthest)
-	wantedZoom, zoomHeld = distance, false
 	player.CameraMinZoomDistance = minZoom
 	player.CameraMaxZoomDistance = distance
 	player.CameraMinZoomDistance = distance
+end
+
+-- ...until Roblox's camera script has seen it.
+local function zoomTo(wanted: number)
+	local closest, furthest = limits()
+	local distance = math.clamp(wanted, closest, furthest)
+	wantedZoom, zoomHeld = distance, false
+	pin(distance)
+	local change = zoomChanges
 	RunService.Heartbeat:Wait()
 	RunService.Heartbeat:Wait()
 	if change == zoomChanges then
 		player.CameraMaxZoomDistance = furthest
 		player.CameraMinZoomDistance = closest
 	end
+end
+
+local function resetZoom()
+	zoomTo(Config.DefaultZoom)
 end
 
 -- How close and how far this player can zoom; nil = as the game started. Goes back
@@ -86,22 +101,38 @@ function PlayerCamera.measure(distance: number)
 	end
 end
 
--- Keeps the zoom as it is, whatever the mouse wheel does (while aiming a gun).
-function PlayerCamera.holdZoom(on: boolean)
-	if on == zoomHeld then
+-- How far away they want it without a gun, and with one.
+function PlayerCamera.wanted(): number
+	return wantedZoom
+end
+
+function PlayerCamera.wantedWithGun(): number
+	return gunZoom or GunConfig.Camera.Hold.Back
+end
+
+-- Each frame with a gun out, and once when it's away. The wheel does nothing while aiming.
+function PlayerCamera.setGun(out: boolean, aiming: boolean)
+	gunAiming = aiming
+	if out == zoomHeld then
 		return
 	end
-	zoomHeld = on
-	zoomChanges += 1 -- a reset that's still waiting has nothing to do any more
-	local closest, furthest = limits()
-	if on then
-		local distance = math.clamp(wantedZoom, closest, furthest)
-		player.CameraMinZoomDistance = closest
-		player.CameraMaxZoomDistance = distance
-		player.CameraMinZoomDistance = distance
+	if out then
+		zoomHeld = true
+		local closest, furthest = limits()
+		pin(math.clamp(math.max(wantedZoom, GunConfig.Camera.Zoom.Max), closest, furthest))
 	else
-		player.CameraMaxZoomDistance = furthest
-		player.CameraMinZoomDistance = closest
+		task.spawn(zoomTo, wantedZoom)
+	end
+end
+
+-- Back to GunConfig's distance (client/GunLab).
+function PlayerCamera.resetGunZoom()
+	gunZoom = nil
+end
+
+local function zoomGun(to: number)
+	if not gunAiming then
+		gunZoom = math.clamp(to, GunConfig.Camera.Zoom.Min, GunConfig.Camera.Zoom.Max)
 	end
 end
 
@@ -131,13 +162,23 @@ function PlayerCamera.init()
 		fieldOfView = camera.FieldOfView
 	end
 	minZoom, maxZoom = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
-	UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseWheel then
+	UserInputService.InputChanged:Connect(function(input, processed)
+		if input.UserInputType ~= Enum.UserInputType.MouseWheel then
+			return
+		elseif not zoomHeld then
 			zoomingUntil = os.clock() + ZOOM_SECONDS
+		elseif not processed then
+			zoomGun(PlayerCamera.wantedWithGun() - input.Position.Z * GunConfig.Camera.Zoom.Step)
 		end
 	end)
-	UserInputService.TouchPinch:Connect(function()
-		zoomingUntil = os.clock() + ZOOM_SECONDS
+	UserInputService.TouchPinch:Connect(function(_, scale, _, state, processed)
+		if not zoomHeld then
+			zoomingUntil = os.clock() + ZOOM_SECONDS
+		elseif state == Enum.UserInputState.Begin then
+			pinchedFrom = PlayerCamera.wantedWithGun()
+		elseif not processed and pinchedFrom > 0 then
+			zoomGun(pinchedFrom / math.max(scale, 0.1))
+		end
 	end)
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then

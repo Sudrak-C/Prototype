@@ -44,6 +44,57 @@ function GunMath.interval(gun: Config.Gun, rate: number?): number
 	return 1 / (gun.FireRate * math.max(rate or 1, 0.1))
 end
 
+-- Seconds of a reload from empty; of a gun loaded shell by shell, with this many.
+function GunMath.reloadSeconds(gun: Config.Gun, shells: number?): number
+	if gun.Reload == "Shell" then
+		return Config.ShellStart + (gun.ShellSeconds or 1) * (shells or gun.Mag)
+	end
+	return gun.ReloadSeconds
+end
+
+-- What a shot does to the view, `t` seconds after it, 0 to 1: up and down (which goes
+-- below 0 for a moment), and everything else. GunConfig.Punch.
+function GunMath.punch(t: number, slower: number): (number, number)
+	local P = Config.Punch
+	local back = math.max(P.Back * slower, P.Peak + 0.001)
+	if t < 0 then
+		return 0, 0
+	elseif t < P.Peak then
+		local out = math.sin(t / P.Peak * math.pi / 2)
+		return out, out
+	elseif t < back then
+		local left = math.cos((t - P.Peak) / (back - P.Peak) * math.pi / 2)
+		return left, left * left
+	end
+	local u = (t - back) / math.max(P.Settle * slower, 0.001)
+	if u >= 1 then
+		return 0, 0
+	end
+	return -P.Dip / math.max(P.Up, 0.01) * math.sin(math.pi * u ^ 0.7), 0
+end
+
+-- The same for the gun in the hands: 0 to 1 of GunConfig.Kick.
+function GunMath.kick(t: number, slower: number): number
+	local K = Config.Kick
+	if t < 0 then
+		return 0
+	elseif t < K.Peak then
+		return math.sin(t / K.Peak * math.pi / 2)
+	end
+	local gone = (t - K.Peak) / math.max(K.Seconds * slower - K.Peak, 0.001)
+	return if gone < 1 then math.cos(gone * math.pi / 2) ^ 2 else 0
+end
+
+-- How far the camera is into aiming, or out of it again, 0 to 1: 80% after `Most`
+-- seconds, all of it after `All`.
+function GunMath.arrive(t: number, span: { Most: number, All: number }): number
+	if t >= span.All then
+		return 1
+	end
+	local most = math.clamp(span.Most / span.All, 0.01, 0.99)
+	return 1 - (1 - math.max(t, 0) / span.All) ^ (math.log(0.2) / math.log(1 - most))
+end
+
 -- Degrees to each side. `bloom` is what the last shots added.
 function GunMath.spread(gun: Config.Gun, state: string, aiming: boolean, moving: boolean, bloom: number): number
 	local spread = gun.Spread

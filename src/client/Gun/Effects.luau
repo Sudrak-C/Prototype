@@ -19,7 +19,15 @@ local Loop = require(script.Parent.Loop)
 local E = Config.Effects
 
 type Puff = typeof(E.Wall)
-type Tracer = { part: Part, line: CFrame, travel: number, speed: number, startedAt: number, length: number }
+type Streak = { beam: Beam, tail: Attachment, tip: Attachment }
+type Tracer = {
+	streak: Streak,
+	from: Vector3,
+	way: Vector3,
+	width: number,
+	startedAt: number,
+	held: number?, -- stays as it is this many seconds after the shot
+}
 export type Fall = {
 	from: Vector3,
 	velocity: Vector3,
@@ -44,15 +52,17 @@ local Effects = {}
 
 local AWAY = CFrame.new(0, 20000, 0) -- where unused parts wait; far below they'd be destroyed
 local FLOOR_REACH = 14 -- studs a casing looks for the floor below
+local ALMOST_STILL = 1e-4 -- x the speed of the particles in still()
 
 local tracers: { Tracer } = {}
 local casings: { Casing } = {}
-local freeTracers: { Part } = {}
+local freeTracers: { Streak } = {}
 local freeCasings: { Part } = {}
 local impacts: { Impact } = {}
 local nextImpact = 1
 local impactsUntil: { number } = {}
-local lights: { { light: PointLight, offAt: number } } = {}
+local lights: { { light: PointLight, startedAt: number } } = {}
+local stills: { () -> () } = {} -- take away what still() shows
 local flinches: { [Model]: Flinch } = {}
 local folder: Folder? = nil
 local anchor: Part? = nil
@@ -90,6 +100,53 @@ local function makePart(): Part
 	return part
 end
 
+-- An invisible part at the middle of the world, for everything that hangs on a place.
+local function getAnchor(): Part
+	if not anchor or not (anchor :: Part).Parent then
+		local part = makePart()
+		part.Name = "Impacts"
+		part.Size = Vector3.one * 0.1
+		part.Transparency = 1
+		part.CFrame = CFrame.identity
+		anchor = part
+		-- What hung on the last one is gone with it.
+		impacts, nextImpact = {}, 1
+		table.clear(tracers)
+		table.clear(freeTracers)
+	end
+	return anchor :: Part
+end
+
+-- How far along its way the end and the tip of a streak are, `age` seconds after the
+-- shot. 0 to 1.
+function Effects.streakAt(age: number): (number, number)
+	local look = E.Tracer
+	local tip = math.min(look.First + (1 - look.First) * age / look.Arrive, 1)
+	local tail = 1 - (1 - math.clamp(age / look.Seconds, 0, 1)) ^ 3
+	return tail, tip
+end
+
+-- The light of a flash fades until it's gone.
+local function lightAt(age: number): number
+	return E.Flash.LightBrightness * math.clamp(1 - age / E.Flash.LightTime, 0, 1)
+end
+
+local function drawTracer(tracer: Tracer, age: number)
+	local look = E.Tracer
+	local tail, tip = Effects.streakAt(age)
+	local streak = tracer.streak
+	streak.tail.Position = tracer.from + tracer.way * tail
+	streak.tip.Position = tracer.from + tracer.way * tip
+	local function colorAt(share: number): Color3
+		return look.Near:Lerp(look.Far, math.min(share / look.First, 1))
+	end
+	local function widthAt(share: number): number
+		return tracer.width * (1 + (look.TipWidth - 1) * share)
+	end
+	streak.beam.Color = ColorSequence.new(colorAt(tail), colorAt(tip))
+	streak.beam.Width0, streak.beam.Width1 = widthAt(tail), widthAt(tip)
+end
+
 local function step()
 	local now = os.clock()
 	local count = 0
@@ -100,13 +157,13 @@ local function step()
 
 	for i = #tracers, 1, -1 do
 		local tracer = tracers[i]
-		local done = (now - tracer.startedAt) * tracer.speed
-		if done > tracer.travel and now > tracer.startedAt then
+		local age = tracer.held or now - tracer.startedAt
+		if age >= E.Tracer.Seconds and not tracer.held then
 			table.remove(tracers, i)
-			table.insert(freeTracers, tracer.part)
-			move(tracer.part, AWAY)
+			tracer.streak.beam.Enabled = false
+			table.insert(freeTracers, tracer.streak)
 		else
-			move(tracer.part, tracer.line * CFrame.new(0, 0, -math.min(done, tracer.travel) - tracer.length / 2))
+			drawTracer(tracer, age)
 		end
 	end
 	for i = #casings, 1, -1 do
@@ -133,7 +190,9 @@ local function step()
 	end
 
 	for i = #lights, 1, -1 do
-		if now >= lights[i].offAt then
+		local brightness = lightAt(now - lights[i].startedAt)
+		lights[i].light.Brightness = brightness
+		if brightness <= 0 then
 			lights[i].light.Enabled = false
 			table.remove(lights, i)
 		end
@@ -147,35 +206,47 @@ local function run()
 	Loop.add("Render", "Effects", step)
 end
 
--- A thin streak that flies from the muzzle to where the shot went.
-function Effects.tracer(from: Vector3, to: Vector3, gun: Config.Gun)
-	local look = E.Tracer
-	local distance = (to - from).Magnitude
-	if not Quality.On.Tracers or distance < look.MinDistance then
+local function makeStreak(): Streak
+	local home = getAnchor()
+	local tail, tip = Instance.new("Attachment"), Instance.new("Attachment")
+	tail.Parent, tip.Parent = home, home
+	local beam = Instance.new("Beam")
+	beam.Name = "Tracer"
+	beam.Attachment0, beam.Attachment1 = tail, tip
+	beam.FaceCamera = true
+	beam.Segments = 1
+	beam.LightInfluence = 0
+	beam.LightEmission = 1
+	beam.Brightness = E.Tracer.Brightness
+	beam.Transparency = NumberSequence.new(E.Tracer.Transparency)
+	beam.Parent = home
+	return { beam = beam, tail = tail, tip = tip }
+end
+
+-- A streak from the muzzle to where the shot went, most of the way long at once and gone a
+-- moment later.
+function Effects.tracer(from: Vector3, to: Vector3, gun: Config.Gun, held: number?)
+	if not Quality.On.Tracers or (to - from).Magnitude < E.Tracer.MinDistance then
 		return
 	end
-	local part: Part
+	getAnchor()
+	local streak: Streak
 	if #tracers >= Quality.Max.Tracers then
-		part = (table.remove(tracers, 1) :: Tracer).part
+		streak = (table.remove(tracers, 1) :: Tracer).streak
 	else
-		part = table.remove(freeTracers) or makePart()
+		streak = table.remove(freeTracers) or makeStreak()
 	end
-	local width = gun.Fx.TracerWidth
-	local length = math.min(look.Length, distance)
-	part.Size = Vector3.new(width, width, length)
-	part.Color = look.Color
-	part.Material = Enum.Material.Neon
-	part.Transparency = look.Transparency
-	local line = CFrame.lookAt(from, to)
-	part.CFrame = line * CFrame.new(0, 0, -length / 2) -- at once
-	table.insert(tracers, {
-		part = part,
-		line = line,
-		travel = distance - length,
-		speed = gun.Fx.TracerSpeed,
+	local tracer: Tracer = {
+		streak = streak,
+		from = from,
+		way = to - from,
+		width = gun.Fx.TracerWidth,
 		startedAt = os.clock(),
-		length = length,
-	})
+		held = held,
+	}
+	drawTracer(tracer, held or 0) -- at once
+	streak.beam.Enabled = true
+	table.insert(tracers, tracer)
 	run()
 end
 
@@ -240,35 +311,41 @@ function Effects.barrel(muzzle: Instance): Barrel
 	return barrel
 end
 
--- `size` in studs across. A different picture, size and turn every time.
+local function sizeFlash(barrel: Barrel, size: number)
+	if barrel.size == size then
+		return
+	end
+	barrel.size = size
+	for i, flash in barrel.flashes do
+		local middle = size / barrel.fills[i] -- the picture has an empty margin
+		local vary = middle * E.Flash.Vary
+		flash.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, middle, vary),
+			NumberSequenceKeypoint.new(1, middle, vary),
+		})
+	end
+end
+
+-- `size` in studs across. A different size and turn every time.
 function Effects.flash(barrel: Barrel, size: number, detail: number)
 	if Quality.On.Flash and #barrel.flashes > 0 and size > 0 then
-		if barrel.size ~= size then
-			barrel.size = size
-			for i, flash in barrel.flashes do
-				local middle = size / barrel.fills[i] -- the picture has an empty margin
-				local vary = middle * E.Flash.Vary
-				flash.Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, middle, vary),
-					NumberSequenceKeypoint.new(1, middle, vary),
-				})
-			end
-		end
+		sizeFlash(barrel, size)
 		barrel.flashes[math.random(#barrel.flashes)]:Emit(1)
 	end
 	if Quality.On.Light and detail == 2 then
-		local offAt = os.clock() + E.Flash.LightTime
+		local now = os.clock()
+		barrel.light.Brightness = lightAt(0)
+		barrel.light.Enabled = true
 		for _, lit in lights do
 			if lit.light == barrel.light then
-				lit.offAt = offAt
+				lit.startedAt = now
 				return
 			end
 		end
 		if #lights >= Quality.Max.Lights then
 			(table.remove(lights, 1) :: any).light.Enabled = false
 		end
-		barrel.light.Enabled = true
-		table.insert(lights, { light = barrel.light, offAt = offAt })
+		table.insert(lights, { light = barrel.light, startedAt = now })
 		run()
 	end
 end
@@ -356,41 +433,100 @@ local function puffer(place: Attachment, look: Puff, name: string): ParticleEmit
 		fill = texture.Fill
 	end
 	emitter.Color = ColorSequence.new(look.Tint)
-	emitter.LightInfluence = 1
-	emitter.Lifetime = NumberRange.new(look.Time * 0.8, look.Time)
+	emitter.LightInfluence = look.LightInfluence
+	emitter.Lifetime = NumberRange.new(look.Time * 0.9, look.Time)
 	emitter.EmissionDirection = Enum.NormalId.Front
-	emitter.Speed = NumberRange.new(1, 3)
+	emitter.Speed = NumberRange.new(look.Speed * 0.5, look.Speed * 1.5)
 	emitter.SpreadAngle = Vector2.new(30, 30)
 	emitter.Drag = 4
 	emitter.Rotation = NumberRange.new(0, 360)
-	emitter.Size = NumberSequence.new(look.StartSize / fill, look.EndSize / fill)
-	emitter.Transparency = sequence(look.Transparency, 1)
+	-- Grows first, then only fades.
+	local grown = math.clamp(look.Grow / look.Time, 0.01, 1)
+	local first, last = look.StartSize / fill, look.EndSize / fill
+	emitter.Size = if grown == 1
+		then NumberSequence.new(first, last)
+		else NumberSequence.new({
+			NumberSequenceKeypoint.new(0, first),
+			NumberSequenceKeypoint.new(grown, last),
+			NumberSequenceKeypoint.new(1, last),
+		})
+	emitter.Transparency = if grown == 1
+		then sequence(look.Transparency, 1)
+		else NumberSequence.new({
+			NumberSequenceKeypoint.new(0, look.Transparency),
+			NumberSequenceKeypoint.new(grown, look.Transparency),
+			NumberSequenceKeypoint.new(1, 1),
+		})
 	emitter.Parent = place
 	return emitter
 end
 
 local function puff(at: Vector3, towards: Vector3, onBody: boolean)
-	if not anchor or not (anchor :: Part).Parent then
-		local part = makePart()
-		part.Name = "Impacts"
-		part.Size = Vector3.one * 0.1
-		part.Transparency = 1
-		part.CFrame = CFrame.identity
-		anchor = part
-		impacts, nextImpact = {}, 1
-	end
+	local home = getAnchor()
 	local impact = impacts[nextImpact]
 	if not impact then
 		local place = Instance.new("Attachment")
-		place.Parent = anchor
+		place.Parent = home
 		impact = { place = place, wall = puffer(place, E.Wall, "Wall"), blood = puffer(place, E.Blood, "Blood") }
 		impacts[nextImpact] = impact
 	end
-	impactsUntil[nextImpact] = os.clock() + E.Wall.Time
+	local look = if onBody then E.Blood else E.Wall
+	impactsUntil[nextImpact] = os.clock() + look.Time
 	nextImpact = nextImpact % Quality.Max.Impacts + 1
 	impact.place.CFrame = CFrame.lookAlong(at - towards * 0.15, -towards)
 	local emitter = if onBody then impact.blood else impact.wall
-	emitter:Emit(2)
+	emitter:Emit(look.Count)
+end
+
+-- One moment of a shot, `age` seconds after it, that stays until this is called again;
+-- without a barrel nothing is left of it. For the test panel's pictures.
+function Effects.still(barrel: Barrel?, gun: Config.Gun?, from: Vector3?, to: Vector3?, age: number)
+	for _, remove in stills do
+		remove()
+	end
+	table.clear(stills)
+	if not (barrel and gun and from and to) then
+		return
+	end
+	if age < E.Tracer.Seconds then
+		Effects.tracer(from, to, gun, age)
+		table.insert(stills, function()
+			for _, tracer in tracers do
+				tracer.held = nil -- which ends it
+			end
+		end)
+	end
+	local flash = barrel.flashes[1]
+	if flash and age < E.Flash.Time then
+		sizeFlash(barrel, gun.Fx.Flash)
+		flash.TimeScale = ALMOST_STILL
+		flash:Emit(1)
+		table.insert(stills, function()
+			flash:Clear()
+			flash.TimeScale = 1
+		end)
+	end
+	if age < E.Flash.LightTime then
+		barrel.light.Brightness = lightAt(age)
+		barrel.light.Enabled = true
+		table.insert(stills, function()
+			barrel.light.Enabled = false
+		end)
+	end
+	if age > E.Tracer.Arrive then
+		local place = Instance.new("Attachment")
+		place.CFrame = CFrame.new(to)
+		place.Parent = getAnchor()
+		local look = table.clone(E.Blood)
+		local size = look.StartSize + (look.EndSize - look.StartSize) * math.min(age / look.Grow, 1)
+		look.StartSize, look.EndSize = size, size
+		local blood = puffer(place, look, "Still")
+		blood.TimeScale = ALMOST_STILL
+		blood:Emit(1)
+		table.insert(stills, function()
+			place:Destroy()
+		end)
+	end
 end
 
 -- Where one shot's pellets ended: streaks to them, and a few puffs.
@@ -550,6 +686,7 @@ end
 function Effects.clear()
 	Loop.remove("Render", "Effects")
 	Loop.remove("Pose", "Flinch")
+	Effects.still(nil, nil, nil, nil, 0)
 	for _, flinch in flinches do
 		restore(flinch)
 	end

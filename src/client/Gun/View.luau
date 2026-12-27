@@ -9,6 +9,7 @@
 --             GunReloadAt, MoveState), for ourselves client/Gun, for the test panel's
 --             dummies the panel.
 --   shot()    everything that happens when it fires
+--   still()   one moment of a shot, for the test panel's pictures
 -- Runs in client/Gun/Loop, and only while someone has a gun out.
 
 local Players = game:GetService("Players")
@@ -35,7 +36,10 @@ export type Aim = {
 	still: boolean, -- in a crawl: not going anywhere
 	reload: number?, -- seconds into it; nil = not reloading
 	reloadKey: any, -- another one for every reload
+	shot: number?, -- held this many seconds after a shot (the test panel)
+	frozen: boolean?, -- the same for the movement clip: it stays as it is
 }
+type Jolt = { kick: number, tilt: number, roll: number } -- studs back, degrees up and over
 export type Options = {
 	own: boolean?, -- our own: follows the aim at once, and its sounds are everywhere
 	speed: (() -> number)?, -- of everything it does; nil = 1
@@ -49,6 +53,7 @@ type Rig = {
 	options: Options,
 	aim: Aim,
 	body: BodyJoints.Body,
+	joints: any, -- as they were when they were frozen
 	-- The gun. `out` = it's in the hands; otherwise only the arms go back.
 	out: boolean,
 	model: Model,
@@ -75,11 +80,11 @@ type Rig = {
 	-- The reload as it was last, and how much of it there still is once it's stopped.
 	loading: Moves.Step?,
 	loaded: number,
-	-- A shot throws these two; springs bring them back.
-	kick: number,
-	kickSpeed: number,
-	roll: number,
-	rollSpeed: number,
+	-- What the last shot does to it right now...
+	jolt: Jolt,
+	-- ...at most, and what the one before had left.
+	joltMost: Jolt,
+	joltBefore: Jolt,
 	-- Its own clock, which slow motion slows down.
 	time: number,
 	shotAt: number,
@@ -100,8 +105,7 @@ local FOLLOW = 14 -- how fast the others' aim is followed
 local PRONE_SECONDS = 0.3 -- into lying down and out of it
 local LATE_SECONDS = 0.1 -- into a reload that has begun already
 local MOVING = 0.5 -- studs/second; slower counts as lying still
-local MOST_KICK = 0.9
-local SPRING_STEP = 1 / 120 -- seconds; longer frames are cut into these
+local NO_JOLT: Jolt = { kick = 0, tilt = 0, roll = 0 }
 
 local NAMES: { BodyJoints.Name } = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
 
@@ -185,8 +189,19 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		gun = gun,
 		read = read,
 		options = options,
-		aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", still = true, reload = nil, reloadKey = nil },
+		aim = {
+			pitch = 0,
+			yaw = 0,
+			aiming = false,
+			state = "Walk",
+			still = true,
+			reload = nil,
+			reloadKey = nil,
+			shot = nil,
+			frozen = nil,
+		},
 		body = body,
+		joints = nil,
 		out = true,
 		model = model,
 		root = root,
@@ -219,10 +234,9 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		yaw = 0,
 		loading = nil,
 		loaded = 0,
-		kick = 0,
-		kickSpeed = 0,
-		roll = 0,
-		rollSpeed = 0,
+		jolt = NO_JOLT,
+		joltMost = NO_JOLT,
+		joltBefore = NO_JOLT,
 		time = 0,
 		shotAt = -math.huge,
 		burst = 0,
@@ -313,9 +327,11 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 		end
 	end
 
-	local since = now - rig.shotAt
-	if gun.Mode ~= "Pump" and since < BOLT_SECONDS then
-		moves.bolt = math.max(moves.bolt, math.sin(since / BOLT_SECONDS * math.pi))
+	local since = aim.shot or now - rig.shotAt
+	-- (and home again before the next one)
+	local working = math.min(BOLT_SECONDS, GunMath.interval(gun) * 0.9)
+	if gun.Mode ~= "Pump" and since < working then
+		moves.bolt = math.max(moves.bolt, math.sin(since / working * math.pi))
 	end
 	if now >= rig.pumpAt and rig.pumped < 1 then
 		local t = (now - rig.pumpAt) / Config.PumpSeconds
@@ -347,22 +363,31 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 	return moves
 end
 
--- A spring pulls the kick back to 0.
-local function settle(rig: Rig, dt: number)
-	local stiff, damp = rig.gun.Recoil.Stiff, rig.gun.Recoil.Damp
-	if math.abs(rig.kick) + math.abs(rig.kickSpeed) + math.abs(rig.roll) + math.abs(rig.rollSpeed) < 1e-3 then
-		rig.kick, rig.kickSpeed, rig.roll, rig.rollSpeed = 0, 0, 0, 0
+-- How far the last shot has thrown the gun, `since` seconds after it. It goes on from
+-- where the one before had got to.
+local function settle(rig: Rig, since: number)
+	local share = GunMath.kick(since, rig.gun.Recoil.Slower)
+	local before = math.clamp(1 - since / Config.Kick.Peak, 0, 1)
+	if share == 0 and before == 0 then
+		rig.jolt = NO_JOLT
 		return
 	end
-	local left = math.min(dt, 0.25)
-	while left > 0 do
-		local step = math.min(left, SPRING_STEP)
-		left -= step
-		rig.kickSpeed += (-stiff * rig.kick - damp * rig.kickSpeed) * step
-		rig.kick += rig.kickSpeed * step
-		rig.rollSpeed += (-stiff * rig.roll - damp * rig.rollSpeed) * step
-		rig.roll += rig.rollSpeed * step
-	end
+	local most, was = rig.joltMost, rig.joltBefore
+	rig.jolt = {
+		kick = most.kick * share + was.kick * before,
+		tilt = most.tilt * share + was.tilt * before,
+		roll = most.roll * share + was.roll * before,
+	}
+end
+
+local function throw(rig: Rig)
+	local K, size = Config.Kick, rig.gun.Recoil.Punch
+	rig.joltBefore = rig.jolt
+	rig.joltMost = {
+		kick = K.Back * size,
+		tilt = (K.UpLeast + math.random() * (K.Up - K.UpLeast)) * size,
+		roll = (math.random() * 2 - 1) * K.Roll * size,
+	}
 end
 
 local function update(rig: Rig, dt: number)
@@ -389,7 +414,7 @@ local function update(rig: Rig, dt: number)
 		aim.reload = nil
 	end
 	local moves = handle(rig, aim, dt)
-	settle(rig, dt)
+	settle(rig, aim.shot or rig.time - rig.shotAt)
 	if not Quality.On.Poses or (not rig.options.own and Effects.detail(rig.root.Position) == 0) then
 		return
 	end
@@ -406,7 +431,19 @@ local function update(rig: Rig, dt: number)
 	rig.yaw += (math.clamp(aim.yaw, -Config.MaxYaw, Config.MaxYaw) - rig.yaw) * follow
 
 	-- The clips, with the lean on top.
-	local result = Pose.solve(BodyJoints.read(body) :: any, rig.gun.Pose, {
+	local joints = BodyJoints.read(body) :: any
+	if not aim.frozen then
+		rig.joints = nil
+	else
+		if not rig.joints then
+			rig.joints = {}
+			for name, joint in joints do
+				rig.joints[name] = table.clone(joint)
+			end
+		end
+		joints = rig.joints
+	end
+	local result = Pose.solve(joints, rig.gun.Pose, {
 		lean = Lean.tiltOf(rig.char),
 		pitch = math.rad(rig.pitch),
 		yaw = math.rad(rig.yaw),
@@ -416,8 +453,9 @@ local function update(rig: Rig, dt: number)
 		prone = smooth(rig.prone),
 		carried = smooth(rig.carried),
 		leftFree = rig.leftFree,
-		kick = rig.kick,
-		roll = math.rad(rig.roll),
+		kick = rig.jolt.kick,
+		tilt = math.rad(rig.jolt.tilt),
+		roll = math.rad(rig.jolt.roll),
 		load = moves.load,
 		out = moves.out,
 		front = moves.front,
@@ -502,15 +540,27 @@ function View.shot(char: Model)
 	end
 	rig.shotAt = rig.time
 	rig.burst += 1
-	rig.kick = math.min(rig.kick + gun.Recoil.Kick * 2, MOST_KICK)
-	rig.kickSpeed = 0
-	rig.roll = (math.random() * 2 - 1) * gun.Recoil.Roll
-	rig.rollSpeed = 0
+	throw(rig)
 	if gun.Mode == "Pump" then
 		work(rig, Config.PumpDelay)
 	else
 		casing(rig)
 	end
+end
+
+-- Shows the flash, the light, the streak and the hit as they are `age` seconds after a
+-- shot straight ahead, and leaves them there until it's called without one.
+function View.still(char: Model, age: number?, distance: number?)
+	local rig = rigs[char]
+	if not (age and rig and rig.barrel) then
+		Effects.still(nil, rig and rig.gun, nil, nil, 0)
+		return
+	end
+	throw(rig)
+	rig.joltBefore = NO_JOLT
+	local from = rig.root.CFrame:PointToWorldSpace(rig.muzzle)
+	local to = from + rig.root.CFrame.LookVector * (distance or 0)
+	Effects.still(rig.barrel, rig.gun, from, to, age)
 end
 
 -- Works the pump or the bolt once.
@@ -554,6 +604,7 @@ local function readOther(char: Model): (aim: Aim) -> ()
 		local at = char:GetAttribute("GunReloadAt") :: number?
 		aim.reloadKey = at
 		aim.reload = if at then math.max(workspace:GetServerTimeNow() - at, 0) else nil
+		aim.shot = nil
 	end
 end
 

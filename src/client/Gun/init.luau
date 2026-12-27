@@ -7,8 +7,10 @@
 --   View          the gun's model, and puts that on every Survivor, on every screen
 --   Effects       tracer, flash, casing, puffs, smoke, sounds
 --   Crosshair     crosshair, hit marker, reload bar
+--   AimScreen     what aiming does to the screen
 --   Picture       a gun's picture for the hotbar and the loadout menu
--- The camera part is in CameraLock (setGun, kick), the numbers in shared/GunConfig.
+-- The camera part is in CameraLock (setGun, kick) and CameraShake (punch), the numbers in
+-- shared/GunConfig.
 --
 -- A shot goes from the muzzle to what the crosshair is on, looked for from beside the
 -- body on, so nothing behind the shoulder counts. A wall between those two stops it.
@@ -46,6 +48,9 @@ local Gun = {
 	-- For the test panel (client/GunLab): what it holds down for us. Reloading over and
 	-- over is only shown; it doesn't touch the ammo.
 	force = { fire = false, reload = false, aim = false, sprint = false },
+	-- Also the panel's: held in one moment. `reload` = 0 to 1 of a reload, `shot` = seconds
+	-- after a shot, `still` = standing there with nothing else going on.
+	held = nil :: { reload: number?, shot: number?, aiming: boolean?, still: boolean? }?,
 	keepsAmmo = false, -- its "no reload": bullets aren't counted here either
 	sent = 0, -- messages to the server so far
 }
@@ -59,6 +64,7 @@ local MAX_WAITING = 1.5 -- seconds after which an unanswered shot is forgotten
 local UP = Vector3.new(0, 1, 0)
 local TARGET_SECONDS = 0.25
 local BODY = 4 -- studs around a root that count as someone, for where the gun points
+local LAB_SHELLS = 3 -- shells of the test panel's endless reload
 
 local player = Players.LocalPlayer
 local request: RemoteEvent
@@ -91,11 +97,21 @@ local toldAt, toldPitch, toldYaw = 0, 0, 0
 local touchShown = false
 
 -- How it's held right now, for View.
-local mine: View.Aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", still = true, reload = nil, reloadKey = nil }
+local mine: View.Aim = {
+	pitch = 0,
+	yaw = 0,
+	aiming = false,
+	state = "Walk",
+	still = true,
+	reload = nil,
+	reloadKey = nil,
+	shot = nil,
+	frozen = nil,
+}
 
 local function readMine(aim: View.Aim)
 	aim.pitch, aim.yaw, aim.aiming, aim.state = mine.pitch, mine.yaw, mine.aiming, mine.state
-	aim.still = mine.still
+	aim.still, aim.shot, aim.frozen = mine.still, mine.shot, mine.frozen
 	aim.reload, aim.reloadKey = mine.reload, mine.reloadKey
 end
 
@@ -243,16 +259,10 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	end
 	bloom = math.min(bloom + gun.Spread.PerShot, gun.Spread.Max)
 	if Quality.On.Camera then
-		local force = (if aiming then Config.AimRecoil else 1) * (Config.LowRecoil[state] or 1)
-		local recoil = gun.Recoil
-		CameraLock.kick(
-			recoil.Up * force,
-			(math.random() * 2 - 1) * recoil.Side * force,
-			recoil.Recover,
-			recoil.Climb,
-			GunMath.interval(gun)
-		)
-		CameraShake.kick(recoil.Shake * force, 0.5, recoil.Punch * force)
+		local recoil, low = gun.Recoil, Config.LowRecoil[state] or 1
+		local up = recoil.Up * low * (if aiming then Config.AimRecoil else 1)
+		CameraLock.kick(up, recoil.Recover, recoil.Climb, GunMath.interval(gun))
+		CameraShake.punch(recoil.Punch * low, recoil.Slower)
 	end
 end
 
@@ -350,17 +360,21 @@ local function putAway()
 	table.clear(targets)
 	targetsAt = -math.huge
 	CameraLock.setGun(false, false)
-	PlayerCamera.holdZoom(false)
+	PlayerCamera.setGun(false, false)
 	Crosshair.update(false, 0, true, nil)
 	showTouch(false)
 end
 
 -- How far a reload is, in seconds, or the panel's endless one.
 local function reloadNow(gun: Config.Gun): (number?, any)
-	if reload then
+	local held = Gun.held
+	if held then
+		local seconds = GunMath.reloadSeconds(gun, LAB_SHELLS)
+		return if held.reload then held.reload * seconds else nil, "held"
+	elseif reload then
 		return math.max(workspace:GetServerTimeNow() - reload.at, 0) * GunTuning.slow, reload.at
 	elseif Gun.force.reload then
-		local seconds = if gun.Reload == "Shell" then Config.ShellStart + (gun.ShellSeconds or 1) * 3 else gun.ReloadSeconds
+		local seconds = GunMath.reloadSeconds(gun, LAB_SHELLS)
 		local time = os.clock() * GunTuning.slow
 		local turn = seconds + 0.6 -- a moment in between
 		if time % turn < seconds then
@@ -404,11 +418,14 @@ function Gun.update(dt: number)
 		trigger, clickUntil = false, 0
 		aimHeld = false
 	end
+	local held = Gun.held
 	local wantsAim = aimHeld or force.aim
-
 	local state = if force.sprint then "Sprint" else stateNow()
 	local wantsShot = trigger and gun.Mode == "Auto" or now <= clickUntil or force.fire
-	if force.sprint then
+	if held then
+		wantsShot, wantsAim = false, held.aiming == true
+		state = if held.still then "Walk" else state
+	elseif force.sprint then
 		wantsShot = false
 	elseif (wantsShot or wantsAim) and state == "Sprint" then
 		SprintInput.pause(Config.SprintDelay)
@@ -428,9 +445,10 @@ function Gun.update(dt: number)
 		sentAim = wantsAim
 		tell("Aim", wantsAim)
 	end
-	local aiming = wantsAim and (STEADY[state] == true or (state == "Crawl" and not lowered))
+	-- (A reload is seen from behind, whatever they hold.)
+	local aiming = wantsAim and reload == nil and (STEADY[state] == true or (state == "Crawl" and not lowered))
 	CameraLock.setGun(true, aiming)
-	PlayerCamera.holdZoom(aiming)
+	PlayerCamera.setGun(true, aiming)
 	bloom = math.max(bloom - gun.Spread.Recover * dt, 0)
 
 	-- Shooting. A click waits for the gun to come up.
@@ -448,13 +466,15 @@ function Gun.update(dt: number)
 				View.click(char)
 			end
 			clickUntil = 0
-		elseif now >= readyAt then
+		elseif now >= readyAt - dt / 2 then -- (in the frame that's closest to it)
 			if reload then
 				reload = nil -- between two shells; the server stops it by itself
 			end
 			clickUntil = 0
 			local rate = char:GetAttribute("Buff_FireRate") :: number?
-			readyAt = math.max(readyAt, now - dt) + GunMath.interval(gun, rate) / GunTuning.slow
+			-- Counted from when it should have been, so holding the trigger is even.
+			local from = if now - readyAt > dt * 1.5 then now else readyAt
+			readyAt = from + GunMath.interval(gun, rate) / GunTuning.slow
 			shoot(char, root, humanoid, gun, state, aiming)
 		end
 	end
@@ -471,12 +491,15 @@ function Gun.update(dt: number)
 	mine.pitch, mine.yaw, mine.aiming, mine.state = pitch, yaw, aiming, state
 	mine.still = not lowered
 	mine.reload, mine.reloadKey = elapsed, key
+	mine.shot = if held then held.shot else nil
+	mine.frozen = held ~= nil and held.still
 	tellAim(pitch, yaw)
 
 	local progress: number? = nil
 	if elapsed then
-		progress = if gun.Reload == "Shell"
-			then math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1) % 1
+		progress = if held
+			then held.reload
+			elseif gun.Reload == "Shell" then math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1) % 1
 			else elapsed / gun.ReloadSeconds
 	end
 	local camera = workspace.CurrentCamera
@@ -484,7 +507,7 @@ function Gun.update(dt: number)
 		and not LocalState.menuOpen
 		and camera ~= nil
 		and camera.CameraType == Enum.CameraType.Custom
-	Crosshair.update(inView, spreadNow(gun, state, aiming, humanoid), not up or loading, progress)
+	Crosshair.update(inView, spreadNow(gun, state, aiming, humanoid), not up or loading, progress, aiming)
 	showTouch(UserInputService.PreferredInput == Enum.PreferredInput.Touch)
 end
 

@@ -1,7 +1,7 @@
 --!strict
 -- A number above the body that was hit: pops in big, floats up and fades out.
 -- Only with HitFeedbackConfig.DamageNumbers on, or for a profile with a Number of its
--- own, which is smaller and starts where the shot hit. DamageNumber has the look.
+-- own, which is smaller and stays beside the head. DamageNumber has the look.
 -- The labels are used again, GunQuality.Max.DamageNumbers of them at most, and moved by
 -- one loop that only runs while there are any.
 
@@ -15,11 +15,13 @@ local Quality = require(Shared:WaitForChild("GunQuality"))
 
 local N = Config.DamageNumber
 
-export type Small = { TextSize: number, HeadTextSize: number }
+export type Small = { TextSize: number, HeadTextSize: number, Side: number, Rise: number, Pop: number }
 type Entry = {
 	gui: BillboardGui,
 	label: TextLabel,
 	size: number,
+	pop: number,
+	rise: number,
 	start: Vector3,
 	at: number, -- os.clock() it appeared
 	fade: number, -- as last set
@@ -58,7 +60,7 @@ local function make(): Entry
 	label.TextStrokeColor3 = N.StrokeColor
 	label.Parent = gui
 	gui.Parent = folder
-	return { gui = gui, label = label, size = 0, start = Vector3.zero, at = 0, fade = -1 }
+	return { gui = gui, label = label, size = 0, pop = 1, rise = 0, start = Vector3.zero, at = 0, fade = -1 }
 end
 
 local function release(entry: Entry)
@@ -75,9 +77,9 @@ local function step()
 	for _, entry in live do
 		local age = now - entry.at
 		local rise = 1 - (1 - age / N.Life) ^ 2
-		entry.gui.StudsOffsetWorldSpace = entry.start + Vector3.new(0, N.Rise * rise, 0)
+		entry.gui.StudsOffsetWorldSpace = entry.start + Vector3.new(0, entry.rise * rise, 0)
 		local pop = math.clamp(age / math.max(N.PopTime, 0.001), 0, 1)
-		local size = math.round(entry.size * (N.PopScale + (1 - N.PopScale) * (1 - (1 - pop) ^ 3)))
+		local size = math.round(entry.size * (entry.pop + (1 - entry.pop) * (1 - (1 - pop) ^ 3)))
 		if entry.label.TextSize ~= size then
 			entry.label.TextSize = size
 		end
@@ -94,7 +96,7 @@ local function step()
 	end
 end
 
-function DamageNumbers.show(target: Model, amount: number, small: Small?, at: Vector3?, head: boolean?)
+function DamageNumbers.show(target: Model, amount: number, small: Small?, head: boolean?)
 	local part = target:FindFirstChild("Head") or target.PrimaryPart or target:FindFirstChild("HumanoidRootPart")
 	if not (part and part:IsA("BasePart")) or not Quality.On.DamageNumbers then
 		return
@@ -103,12 +105,17 @@ function DamageNumbers.show(target: Model, amount: number, small: Small?, at: Ve
 	local angle = math.random() * math.pi * 2
 	local side = math.random() * N.Spread
 	local start = Vector3.new(math.cos(angle) * side, N.Height, math.sin(angle) * side)
-	local textSize = N.TextSize
+	local textSize, pop, rise = N.TextSize, N.PopScale, N.Rise
+	local beside = Vector3.zero
 	if small then
-		textSize = if head then small.HeadTextSize else small.TextSize
-		if at then
-			start = at - part.Position + start * Vector3.new(1, 0.4, 1)
-		end
+		textSize, pop, rise = if head then small.HeadTextSize else small.TextSize, small.Pop, small.Rise
+		-- To the right as you see it, each one a little elsewhere.
+		start = Vector3.zero
+		beside = Vector3.new(
+			math.max(part.Size.X, part.Size.Z) / 2 + small.Side * (0.8 + math.random() * 0.6),
+			(math.random() - 0.5) * small.Side,
+			0
+		)
 	end
 
 	local entry: Entry
@@ -117,9 +124,11 @@ function DamageNumbers.show(target: Model, amount: number, small: Small?, at: Ve
 	else
 		entry = table.remove(free) or make()
 	end
-	entry.size, entry.start, entry.at, entry.fade = textSize, start, os.clock(), -1
+	entry.size, entry.pop, entry.rise = textSize, pop, rise
+	entry.start, entry.at, entry.fade = start, os.clock(), -1
 	entry.label.Text = text(amount)
-	entry.gui.Size = UDim2.fromOffset(textSize * 4 * N.PopScale, textSize * 2 * N.PopScale)
+	entry.gui.StudsOffset = beside
+	entry.gui.Size = UDim2.fromOffset(textSize * 4 * pop, textSize * 2 * pop)
 	entry.gui.Adornee = part
 	entry.gui.Enabled = true
 	table.insert(live, entry)

@@ -1,6 +1,7 @@
 --!strict
 -- The one place that shakes the camera and changes its field of view.
 --   kick: one hit that dies down by itself
+--   punch: one shot of the player's own gun (GunConfig.Punch)
 --   hold: a steady rumble, until release() with the same name
 -- It's added after Roblox's camera script and CameraLock have placed the camera,
 -- and taken off again before they run on the next frame, so it never builds up,
@@ -13,8 +14,13 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VfxConfig")).Shake
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("VfxConfig")).Shake
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local GunMath = require(Shared:WaitForChild("GunMath"))
 
+-- Degrees: up, to the left, over to the left, and wider.
+type Jolt = { up: number, side: number, roll: number, fov: number }
 type Hold = { move: number, turn: number, fov: number }
 type Applied = { camera: Camera, before: CFrame, after: CFrame, fovBefore: number, fovAfter: number }
 
@@ -31,6 +37,10 @@ local held: Hold = { move = 0, turn = 0, fov = 0 } -- what they add up to, eased
 local kickMove, kickTurn = 0, 0
 local push, shownPush = 0, 0
 local punch, shownPunch = 0, 0
+-- The last shot: what it does at most, what the one before had left, and when.
+local shot: { at: number, slower: number, most: Jolt, before: Jolt }? = nil
+local shotShown: Jolt = { up = 0, side = 0, roll = 0, fov = 0 }
+local shotHeld: number? = nil -- seconds after a shot, for the test panel
 local applied: Applied? = nil
 
 local function fading(value: number, halfLife: number, dt: number): number
@@ -79,6 +89,29 @@ local function undo()
 	end
 end
 
+-- What the last shot does right now. nil = nothing any more.
+local function shotNow(): Jolt?
+	local last = shot
+	if not last then
+		return nil
+	end
+	local age = shotHeld or os.clock() - last.at
+	local up, rest = GunMath.punch(age, last.slower)
+	-- Goes on from where the one before had got to.
+	local before = math.clamp(1 - age / GunConfig.Punch.Peak, 0, 1)
+	if up == 0 and rest == 0 and before == 0 then
+		shot = nil
+	end
+	local most, was = last.most, last.before
+	shotShown = {
+		up = most.up * up + was.up * before,
+		side = most.side * rest + was.side * before,
+		roll = most.roll * rest + was.roll * before,
+		fov = most.fov * rest + was.fov * before,
+	}
+	return if shot then shotShown else nil
+end
+
 local function stop()
 	running = false
 	RunService:UnbindFromRenderStep(UNDO)
@@ -108,7 +141,8 @@ local function update(dt: number)
 	local move = math.min(kickMove + held.move, Config.MaxAmount)
 	local turn = math.min(kickTurn + held.turn, Config.MaxAmount)
 	local fov = math.min(shownPunch + held.fov, Config.MaxFov)
-	if next(holds) == nil and move == 0 and turn == 0 and shownPush == 0 and fov == 0 then
+	local jolt = shotNow()
+	if next(holds) == nil and move == 0 and turn == 0 and shownPush == 0 and fov == 0 and not jolt then
 		stop()
 		return
 	end
@@ -127,6 +161,10 @@ local function update(dt: number)
 		math.rad(noise(5) * angle.Y * turn),
 		math.rad(noise(6) * angle.Z * turn)
 	)
+	if jolt then
+		offset *= CFrame.Angles(math.rad(jolt.up), math.rad(jolt.side), math.rad(jolt.roll))
+		fov += jolt.fov
+	end
 	local before, fovBefore = camera.CFrame, camera.FieldOfView
 	camera.CFrame = before * offset
 	camera.FieldOfView = math.clamp(fovBefore + fov, 1, 120)
@@ -160,6 +198,41 @@ function CameraShake.kick(amount: number, turnShare: number, fov: number)
 	push = math.min(push + amount * turnShare, Config.MaxAmount)
 	punch = math.min(punch + fov, Config.MaxFov)
 	start()
+end
+
+local function either(most: number, least: number): number
+	return (least + math.random() * (most - least)) * (if math.random() < 0.5 then -1 else 1)
+end
+
+-- One shot. `size` 1 = the full numbers of GunConfig.Punch, `slower` = x the time it
+-- takes to settle.
+function CameraShake.punch(size: number, slower: number)
+	local P = GunConfig.Punch
+	size *= P.Share
+	if size <= 0 then
+		return
+	end
+	shot = {
+		at = os.clock(),
+		slower = slower,
+		most = {
+			up = P.Up * size,
+			side = either(P.Side, 0) * size,
+			roll = either(P.Roll, P.RollLeast) * size,
+			fov = P.Fov * size,
+		},
+		before = if shot then shotShown else { up = 0, side = 0, roll = 0, fov = 0 },
+	}
+	start()
+end
+
+-- Holds the view as it is `age` seconds after a shot; nil lets go of it (client/GunLab).
+function CameraShake.holdPunch(age: number?, size: number, slower: number)
+	shotHeld = age
+	shot = nil
+	if age then
+		CameraShake.punch(size, slower)
+	end
 end
 
 -- Shakes this much until it's called again or released.

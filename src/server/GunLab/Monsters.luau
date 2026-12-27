@@ -430,10 +430,7 @@ local function bestTime(gun: GunConfig.Gun, health: number, distance: number): n
 	end
 	local shots = math.ceil(health / shot - 1e-6)
 	local reloads = (shots - 1) // gun.Mag
-	local reload = if gun.Reload == "Shell"
-		then GunConfig.ShellStart + (gun.ShellSeconds or 1) * gun.Mag
-		else gun.ReloadSeconds
-	return (shots - 1) * GunMath.interval(gun) + reloads * reload
+	return (shots - 1) * GunMath.interval(gun) + reloads * GunMath.reloadSeconds(gun)
 end
 
 -- One shot of the tester, after its damage (Guns.onShot).

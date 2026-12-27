@@ -30,8 +30,9 @@ export type Hold = {
 	prone: number, -- lying down: the upper body stays as the clip has it
 	carried: number, -- crawling along: in the right hand, which goes with the clip
 	leftFree: number, -- the left arm goes with the clip (vaults, wall runs)
-	kick: number,
-	roll: number, -- radians a shot has twisted it
+	kick: number, -- what a shot does to it: studs back, ...
+	tilt: number, -- ...radians up...
+	roll: number, -- ...and over to a side
 	-- The reload (Moves).
 	load: number, -- how much of it there is; then from Up to Out to Front
 	out: number,
@@ -187,8 +188,8 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local ready = CFrame.new(pivot)
 		* facing
 		* CFrame.Angles(pitch, 0, 0)
-		* CFrame.new(grip.at - pivot + Vector3.new(0, 0, input.kick * 0.5))
-		* CFrame.Angles(math.rad(6) * input.kick, 0, input.roll)
+		* CFrame.new(grip.at - pivot + Vector3.new(0, 0, input.kick))
+		* CFrame.Angles(input.tilt, 0, input.roll)
 		* grip.turn
 	ready = ready.Rotation + middle + input.lean * ready.Position
 	if input.lowered > 0 then

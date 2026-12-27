@@ -27,22 +27,16 @@ export type Spread = {
 	Recover: number, -- ...and lost again per second
 }
 export type Recoil = {
-	Up: number, -- degrees the camera is kicked, x AimRecoil while aiming
-	Side: number, -- at most, to either side at random
-	Kick: number, -- studs the gun jumps back in the hands...
-	Stiff: number, -- ...how hard it's pulled back to its place...
-	Damp: number, -- ...and how soon it stops there; low = it springs past it
-	Roll: number, -- degrees the gun is twisted at most, to either side at random
-	Recover: number, -- how fast the camera settles back (higher = faster)
-	Climb: number, -- degrees the camera goes up at most while the trigger is held
-	Shake: number, -- of the camera; 1 = the full sizes in VfxConfig.Shake
-	Punch: number, -- degrees the view widens for a moment
+	Punch: number, -- x everything a shot does to the view and to the gun (Punch, Kick); the Ranger's is 1
+	Slower: number, -- x the time both take to come back
+	Up: number, -- degrees the aim itself goes up per shot, x AimRecoil while aiming...
+	Climb: number, -- ...but no higher than this while the trigger is held...
+	Recover: number, -- ...and how fast it comes down again (higher = faster)
 }
 -- What a shot looks and sounds like, on top of Effects.
 export type Fx = {
 	Flash: number, -- studs across
-	TracerSpeed: number,
-	TracerWidth: number,
+	TracerWidth: number, -- at the muzzle
 	SmokeAfter: number, -- shots in a row before the barrel smokes when they stop
 	Volume: number, -- x Effects.Sound.Volume, only the shot itself
 	Pitch: number,
@@ -369,20 +363,49 @@ local GunConfig = {
 		StopSeconds = 0.15, -- until a reload that's stopped is gone
 	},
 
-	-- The camera with a gun out. The shoulder numbers replace CameraConfig.Lock's.
+	-- The camera with a gun out: studs to the right, up and back from the middle of the body
+	-- (HumanoidRootPart), and its FieldOfView. Walls bring it closer, never through them.
 	Camera = {
-		ShoulderX = 2,
-		ShoulderY = 0.6,
-		AimShoulderX = 1.9,
-		AimShoulderY = 0.85,
-		AimDistance = 5.5, -- studs, or closer if that's how far they had zoomed in
-		AimFov = 58,
+		Hold = { Right = 0, Up = 2.1, Back = 5.3, Fov = 70 },
+		Aim = { Right = 2, Up = 2, Back = 2.2, Fov = 87 }, -- close and wide
+		Zoom = { Min = 3.5, Max = 9, Step = 0.6 }, -- of Hold.Back, with the wheel
+		-- Into aiming and out of it: seconds until 80% of the way, and until all of it.
+		In = { Most = 0.1, All = 0.25 },
+		Out = { Most = 0.15, All = 0.3 },
+		-- The screen while aiming: soft dark corners, and a little less colour.
+		Corners = { Texture = "circle_5", Opacity = 0.55, Size = 0.8 }, -- Size: share of the screen
+		Saturation = -0.18,
+	},
+
+	-- What every shot does to the view, but never to where it's aimed: the numbers of a gun
+	-- with a Recoil.Punch of 1. Degrees and seconds. Not with "Reduce Motion".
+	Punch = {
+		Share = 1, -- of all of it ("camera shake" in the test panel)
+		Up = 1.5,
+		Side = 0.7, -- at most, to either side at random
+		Roll = 1.5, -- at most, either way...
+		RollLeast = 1, -- ...and at least
+		Fov = 2.5, -- wider
+		Peak = 0.02, -- until it's at its furthest
+		Back = 0.1, -- until it's back where it was...
+		Dip = 1, -- ...from where it goes this far below...
+		Settle = 0.16, -- ...and is still again this much later
+	},
+	-- The same for the gun in the hands. Studs, degrees, seconds.
+	Kick = {
+		Back = 0.1,
+		Up = 2,
+		UpLeast = 1,
+		Roll = 1,
+		Peak = 0.015,
+		Seconds = 0.08,
 	},
 	AimRecoil = 0.75,
-	LowRecoil = { Crouch = 0.8, Crawl = 0.55 } :: { [string]: number },
-	CrawlHeight = -1.9, -- of the gun, from the middle of the body, lying down
-	RecoilSnap = 28, -- how fast the kick comes (higher = harder)
+	LowRecoil = { Crouch = 0.8, Crawl = 0.55 } :: { [string]: number }, -- also x the punch
+	RecoilSnap = 28, -- how fast the climb comes (higher = harder)
 	RecoilFiring = 0.3, -- x Recover while the trigger is still held
+
+	CrawlHeight = -1.9, -- of the gun, from the middle of the body, lying down
 
 	-- How far the arms go along with looking up and down, degrees.
 	MaxPitch = 65,
@@ -416,23 +439,30 @@ local GunConfig = {
 	},
 
 	Effects = {
+		-- A streak that's there and gone. Only looks: the shot itself hits at once.
 		Tracer = {
-			Color = Color3.fromRGB(236, 230, 216),
-			Length = 9, -- of the streak
-			Transparency = 0.35,
+			Near = Color3.fromRGB(255, 186, 64), -- at the muzzle...
+			Far = Color3.fromRGB(232, 26, 18), -- ...and where it's going
+			First = 0.6, -- share of the way it covers in its first frame
+			Arrive = 0.02, -- seconds until its tip is there...
+			Seconds = 0.05, -- ...and until all of it is gone
+			TipWidth = 0.3, -- x the gun's TracerWidth
+			Brightness = 2.5,
+			Transparency = 0.1,
 			MinDistance = 6, -- closer shots have none
 		},
+		-- The flash is round and white, the light it throws on everything around warm.
 		Flash = {
-			Textures = { "light_2", "circle_5" }, -- keys of VfxConfig.Textures
-			Tint = Color3.fromRGB(255, 236, 200),
-			Vary = 0.3, -- 0 to 1: random difference in size
-			Brightness = 2,
-			Time = 0.05,
-			Transparency = 0.1,
-			LightColor = Color3.fromRGB(255, 214, 160),
-			LightRange = 11,
-			LightBrightness = 2.2,
-			LightTime = 0.05,
+			Textures = { "circle_5" }, -- keys of VfxConfig.Textures
+			Tint = Color3.fromRGB(255, 255, 255),
+			Vary = 0.12, -- 0 to 1: random difference in size
+			Brightness = 3,
+			Time = 0.035,
+			Transparency = 0,
+			LightColor = Color3.fromRGB(255, 150, 58),
+			LightRange = 18,
+			LightBrightness = 3.2,
+			LightTime = 0.08, -- it fades until then
 		},
 		Casing = {
 			Size = Vector3.new(0.07, 0.07, 0.17),
@@ -447,18 +477,27 @@ local GunConfig = {
 		Wall = {
 			Textures = { "smoke_2", "smoke_3", "smoke_4" },
 			Tint = Color3.fromRGB(150, 146, 140),
+			LightInfluence = 1,
 			StartSize = 0.4,
 			EndSize = 1.8,
+			Grow = 0.4,
 			Time = 0.4,
 			Transparency = 0.3,
+			Speed = 2,
+			Count = 2,
 		},
+		-- A red dot that opens up where someone was hit, and slowly fades.
 		Blood = {
-			Textures = { "smoke_2", "smoke_3", "smoke_4" },
-			Tint = Color3.fromRGB(70, 6, 8),
-			StartSize = 0.5,
-			EndSize = 2.1,
-			Time = 0.38,
+			Textures = { "circle_5" },
+			Tint = Color3.fromRGB(196, 10, 12),
+			LightInfluence = 0.4, -- 1 = as dark as the place
+			StartSize = 0.25,
+			EndSize = 2,
+			Grow = 0.1, -- seconds
+			Time = 1.1,
 			Transparency = 0.1,
+			Speed = 0,
+			Count = 1,
 		},
 		-- Out of the barrel after a longer burst.
 		Smoke = {
@@ -482,13 +521,13 @@ local GunConfig = {
 		Line = Vector2.new(2, 7), -- pixels: thickness, length of one crosshair line
 		MinGap = 4, -- from the middle
 		Blocked = 0.65, -- transparency while it can't fire
-		Dot = 2,
-		-- The hit marker appears Pop times as far out and shrinks to its size at once.
-		Hit = { Length = 8, Thickness = 2, Gap = 6, Seconds = 0.16, Pop = 1.5, Color = Color3.new(1, 1, 1) },
-		HeadHit = { Length = 14, Thickness = 3, Gap = 7, Seconds = 0.26, Pop = 1.8, Color = Color3.new(1, 1, 1) },
-		KillHit = { Length = 18, Thickness = 4, Gap = 8, Seconds = 0.42, Pop = 2.1, Color = Color3.fromRGB(196, 38, 34) },
-		PopSeconds = 0.05,
-		ReloadBar = { Size = Vector2.new(86, 3), Below = 34, TrackTransparency = 0.55 },
+		Dot = 2, -- while aiming it's all there is
+		-- The hit marker, a thin X: appears Pop times as far out and shrinks to its size at once.
+		Hit = { Length = 6, Thickness = 1, Gap = 4, Seconds = 0.15, Pop = 1.3, Color = Color3.new(1, 1, 1) },
+		HeadHit = { Length = 9, Thickness = 1, Gap = 4, Seconds = 0.2, Pop = 1.5, Color = Color3.new(1, 1, 1) },
+		KillHit = { Length = 12, Thickness = 2, Gap = 5, Seconds = 0.35, Pop = 1.8, Color = Color3.fromRGB(196, 38, 34) },
+		PopSeconds = 0.04,
+		ReloadBar = { Size = Vector2.new(64, 4), TrackTransparency = 0.4 }, -- in the middle, instead of the crosshair
 		LowAmmo = 0.25, -- share of the magazine; from here the number is red
 		LowColor = Color3.fromRGB(196, 38, 34),
 	},
@@ -522,12 +561,8 @@ local GunConfig = {
 			DropTo = 110,
 			MinDamage = 0.6,
 			Spread = { Hip = 1.5, Aim = 0.3, Moving = 0.6, Slide = 3, Crouch = 0.7, Crawl = 0.45, PerShot = 0.35, Max = 1.6, Recover = 5 },
-			Recoil = {
-				Up = 1, Side = 0.25, Kick = 0.14,
-				Stiff = 480, Damp = 28, Roll = 2,
-				Recover = 10, Climb = 4, Shake = 0.05, Punch = 0.5,
-			},
-			Fx = { Flash = 1.4, TracerSpeed = 900, TracerWidth = 0.05, SmokeAfter = 6, Volume = 1, Pitch = 1 },
+			Recoil = { Punch = 0.8, Slower = 1, Up = 0.15, Climb = 0.8, Recover = 8 },
+			Fx = { Flash = 0.5, TracerWidth = 0.24, SmokeAfter = 6, Volume = 1, Pitch = 1 },
 			Mag = 12,
 			Spare = 24,
 			Reload = "Mag",
@@ -562,12 +597,8 @@ local GunConfig = {
 			DropTo = 80,
 			MinDamage = 0.45,
 			Spread = { Hip = 2.2, Aim = 0.7, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.16, Max = 1.8, Recover = 6 },
-			Recoil = {
-				Up = 0.34, Side = 0.2, Kick = 0.07,
-				Stiff = 640, Damp = 36, Roll = 1.2,
-				Recover = 9, Climb = 3, Shake = 0.028, Punch = 0.15,
-			},
-			Fx = { Flash = 1.1, TracerSpeed = 950, TracerWidth = 0.04, SmokeAfter = 14, Volume = 1.8, Pitch = 3 },
+			Recoil = { Punch = 0.6, Slower = 1, Up = 0.07, Climb = 0.8, Recover = 6 },
+			Fx = { Flash = 0.45, TracerWidth = 0.2, SmokeAfter = 14, Volume = 1.8, Pitch = 3 },
 			Mag = 40,
 			Spare = 80,
 			Reload = "Mag",
@@ -596,18 +627,14 @@ local GunConfig = {
 			Damage = 1.7,
 			Head = 1.5,
 			Pellets = 1,
-			FireRate = 17,
+			FireRate = 20,
 			Range = 150,
 			DropFrom = 22,
 			DropTo = 65,
 			MinDamage = 0.4,
 			Spread = { Hip = 2.4, Aim = 0.8, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.18, Max = 2, Recover = 6 },
-			Recoil = {
-				Up = 0.36, Side = 0.24, Kick = 0.07,
-				Stiff = 640, Damp = 36, Roll = 1.4,
-				Recover = 9, Climb = 3.2, Shake = 0.03, Punch = 0.16,
-			},
-			Fx = { Flash = 1.2, TracerSpeed = 900, TracerWidth = 0.04, SmokeAfter = 14, Volume = 0.9, Pitch = 1.1 },
+			Recoil = { Punch = 0.6, Slower = 1, Up = 0.06, Climb = 0.8, Recover = 6 },
+			Fx = { Flash = 0.45, TracerWidth = 0.2, SmokeAfter = 14, Volume = 0.9, Pitch = 1.1 },
 			Mag = 25,
 			Spare = 75,
 			Reload = "Mag",
@@ -636,18 +663,14 @@ local GunConfig = {
 			Damage = 2.3,
 			Head = 1.5,
 			Pellets = 1,
-			FireRate = 9.5,
+			FireRate = 8.5,
 			Range = 300,
 			DropFrom = 70,
 			DropTo = 170,
 			MinDamage = 0.65,
 			Spread = { Hip = 2.4, Aim = 0.4, Moving = 0.9, Slide = 3.5, Crouch = 0.65, Crawl = 0.4, PerShot = 0.3, Max = 2.2, Recover = 5 },
-			Recoil = {
-				Up = 0.8, Side = 0.4, Kick = 0.13,
-				Stiff = 340, Damp = 25, Roll = 2.4,
-				Recover = 7, Climb = 6, Shake = 0.07, Punch = 0.4,
-			},
-			Fx = { Flash = 1.9, TracerSpeed = 900, TracerWidth = 0.06, SmokeAfter = 10, Volume = 2, Pitch = 0.9 },
+			Recoil = { Punch = 1.25, Slower = 1, Up = 0.18, Climb = 1.5, Recover = 5 },
+			Fx = { Flash = 0.7, TracerWidth = 0.32, SmokeAfter = 10, Volume = 2, Pitch = 0.9 },
 			Mag = 30,
 			Spare = 45,
 			Reload = "Mag",
@@ -675,22 +698,18 @@ local GunConfig = {
 			Damage = 1.9,
 			Head = 1.5,
 			Pellets = 1,
-			FireRate = 11.5,
+			FireRate = 10,
 			Range = 300,
 			DropFrom = 65,
 			DropTo = 160,
 			MinDamage = 0.6,
 			Spread = { Hip = 2, Aim = 0.3, Moving = 0.8, Slide = 3, Crouch = 0.65, Crawl = 0.4, PerShot = 0.2, Max = 1.8, Recover = 6 },
-			Recoil = {
-				Up = 0.5, Side = 0.22, Kick = 0.09,
-				Stiff = 400, Damp = 27, Roll = 1.6,
-				Recover = 8, Climb = 4.5, Shake = 0.045, Punch = 0.3,
-			},
-			Fx = { Flash = 1.6, TracerSpeed = 1000, TracerWidth = 0.05, SmokeAfter = 12, Volume = 1, Pitch = 1.4 },
+			Recoil = { Punch = 1, Slower = 1, Up = 0.12, Climb = 1, Recover = 5 },
+			Fx = { Flash = 0.6, TracerWidth = 0.28, SmokeAfter = 12, Volume = 1, Pitch = 1.4 },
 			Mag = 30,
 			Spare = 60,
 			Reload = "Mag",
-			ReloadSeconds = 2.2,
+			ReloadSeconds = 3.7,
 			ReloadTurn = 70,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
@@ -720,12 +739,8 @@ local GunConfig = {
 			DropTo = 45,
 			MinDamage = 0.2,
 			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0, Max = 0, Recover = 1 },
-			Recoil = {
-				Up = 3.2, Side = 0.6, Kick = 0.3,
-				Stiff = 150, Damp = 14, Roll = 4,
-				Recover = 5.5, Climb = 7, Shake = 0.34, Punch = 2.2,
-			},
-			Fx = { Flash = 2.8, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
+			Recoil = { Punch = 2.6, Slower = 2.5, Up = 0.6, Climb = 1, Recover = 5 },
+			Fx = { Flash = 1.1, TracerWidth = 0.18, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
 			Mag = 5,
 			Spare = 5,
 			Reload = "Shell",
@@ -760,12 +775,8 @@ local GunConfig = {
 			DropTo = 40,
 			MinDamage = 0.2,
 			Spread = { Hip = 5.2, Aim = 3.8, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0.5, Max = 1.5, Recover = 3 },
-			Recoil = {
-				Up = 1.9, Side = 0.5, Kick = 0.2,
-				Stiff = 210, Damp = 17, Roll = 3,
-				Recover = 6, Climb = 7, Shake = 0.22, Punch = 1.4,
-			},
-			Fx = { Flash = 2.4, TracerSpeed = 750, TracerWidth = 0.05, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
+			Recoil = { Punch = 2, Slower = 1, Up = 0.4, Climb = 1.2, Recover = 6 },
+			Fx = { Flash = 0.9, TracerWidth = 0.18, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
 			Mag = 8,
 			Spare = 12,
 			Reload = "Shell",
@@ -800,12 +811,8 @@ local GunConfig = {
 			DropTo = 160,
 			MinDamage = 0.6,
 			Spread = { Hip = 3.2, Aim = 0.9, Moving = 1.6, Slide = 4, Crouch = 0.5, Crawl = 0.3, PerShot = 0.12, Max = 1.6, Recover = 4 },
-			Recoil = {
-				Up = 0.5, Side = 0.35, Kick = 0.1,
-				Stiff = 260, Damp = 19, Roll = 3,
-				Recover = 6, Climb = 5, Shake = 0.075, Punch = 0.28,
-			},
-			Fx = { Flash = 2.1, TracerSpeed = 950, TracerWidth = 0.065, SmokeAfter = 12, Volume = 1.2, Pitch = 0.8 },
+			Recoil = { Punch = 1.1, Slower = 1, Up = 0.11, Climb = 1.3, Recover = 4.5 },
+			Fx = { Flash = 0.65, TracerWidth = 0.32, SmokeAfter = 12, Volume = 1.2, Pitch = 0.8 },
 			Mag = 80,
 			Spare = 40,
 			Reload = "Mag",

@@ -39,11 +39,11 @@
 --                  whatever this says. Only the animations stop, never the
 --                  movement or the server. 0 = none.
 --   Number         damage numbers for this profile even with DamageNumbers off:
---                  { TextSize, HeadTextSize }, small and at the place that was hit
+--                  { TextSize, HeadTextSize, Side (studs beside the head), Rise, Pop }
 --   Marker         true: a hit marker on the attacker's crosshair (client/Gun)
 --   Private        true: only the attacker and the target are told, nobody else
 --   KillSound      instead of Sound for the hit that kills; HeadSound for a headshot
--- A gun's hit also says Headshot (true / false) and At (where it hit).
+-- A gun's hit also says Headshot (true / false).
 --
 -- Camera shake never happens with Roblox's "Reduce Motion" setting on, and goes
 -- through client/CameraShake, so it never fights the camera lock or the aim.
@@ -116,7 +116,7 @@ local HitFeedbackConfig = {
 			KillSound = { SoundId = "", Volume = 1.1, PlaybackSpeed = 0.8, PitchVary = 0.03, MaxDistance = 90 },
 			HitStop = 0,
 			Private = true,
-			Number = { TextSize = 16, HeadTextSize = 21 },
+			Number = { TextSize = 15, HeadTextSize = 18, Side = 0.8, Rise = 0.7, Pop = 1.25 },
 			Marker = true,
 		},
 	},

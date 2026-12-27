@@ -32,7 +32,6 @@ type Profile = {
 	KillSound: Sound?,
 	-- Only from the guns:
 	Headshot: boolean?,
-	At: Vector3?,
 }
 
 local HitFeedback = {}
@@ -171,7 +170,7 @@ local function onHit(rawAttacker: any, rawTarget: any, dealt: any, _source: any,
 		and dealt > 0
 		and showsNumber(attacker, target, mine)
 	then
-		DamageNumbers.show(target, dealt, small, profile.At, profile.Headshot)
+		DamageNumbers.show(target, dealt, small, profile.Headshot)
 	end
 end
 

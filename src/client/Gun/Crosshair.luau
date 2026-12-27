@@ -1,7 +1,8 @@
 --!strict
 -- What's in the middle of the screen with a gun out: four plain white lines that open
--- with the spread, the hit marker (bigger for a headshot), and the thin bar of a reload.
--- White with a hard black outline, red for a kill. Only what changed is written.
+-- with the spread, only a tiny dot while aiming, or the thin bar of a reload; and the hit
+-- marker, a small X (bigger for a headshot). White with a hard black outline, red for a
+-- kill. Only what changed is written.
 -- GunConfig.Hud.
 
 local Players = game:GetService("Players")
@@ -30,6 +31,7 @@ local hitLook = H.Hit
 local hitShown = false
 -- As last written.
 local wasMiddle, wasFade, wasReload = -1, -1, -1
+local wasLines, wasDot = true, true
 
 local function box(parent: Instance, size: UDim2): (Frame, UIStroke)
 	local frame = Instance.new("Frame")
@@ -77,7 +79,7 @@ local function drawHit()
 end
 
 -- Every frame. `spread` in degrees; `reload` = how far it is, 0 to 1, or nil.
-function Crosshair.update(visible: boolean, spread: number, blocked: boolean, reload: number?)
+function Crosshair.update(visible: boolean, spread: number, blocked: boolean, reload: number?, aiming: boolean?)
 	visible = visible and Quality.On.Hud
 	if gui.Enabled ~= visible then
 		gui.Enabled = visible
@@ -85,9 +87,21 @@ function Crosshair.update(visible: boolean, spread: number, blocked: boolean, re
 	if not visible then
 		return
 	end
+	local showsDot = reload == nil
+	local showsLines = showsDot and not aiming
+	if showsLines ~= wasLines then
+		wasLines = showsLines
+		for _, line in lines do
+			line.frame.Visible = showsLines
+		end
+	end
+	if showsDot ~= wasDot then
+		wasDot = showsDot
+		dot.Visible = showsDot
+	end
 	local camera = workspace.CurrentCamera
 	local gap = H.MinGap
-	if camera then
+	if camera and showsLines then
 		local half = camera.ViewportSize.Y / 2
 		gap = math.max(gap, half * math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)))
 	end
@@ -153,7 +167,7 @@ function Crosshair.init()
 	end
 
 	track = box(gui, UDim2.fromOffset(bar.X, bar.Y))
-	track.Position = MIDDLE + UDim2.fromOffset(0, H.ReloadBar.Below)
+
 	track.BackgroundColor3 = H.Outline
 	track.BackgroundTransparency = H.ReloadBar.TrackTransparency
 	track.Visible = false

@@ -42,6 +42,7 @@ local Display = {
 	turning = false,
 	hidden = { Flash = false, Casings = false, Sounds = false } :: { [string]: boolean },
 	only = nil :: number?, -- one gun at a time
+	heldReload = nil :: number?, -- 0 to 1: all of them stay at this share of a reload
 }
 
 local CLIPS = { "Idle", "Walk", "Sprint", "CrouchIdle" }
@@ -133,14 +134,21 @@ local function makeBody(): Model?
 	return body
 end
 
+local function reloadSeconds(gun: GunConfig.Gun): number
+	return GunMath.reloadSeconds(gun, math.min(gun.Mag, 3))
+end
+
 local function readFor(dummy: Dummy): (aim: View.Aim) -> ()
 	return function(aim)
 		aim.pitch, aim.yaw = 0, 0
 		aim.aiming = Display.stance == "Aim"
 		aim.state = (STATES :: any)[Display.stance]
 		aim.still = true
-		aim.reload = if dummy.reloadAt then clock - dummy.reloadAt else nil
-		aim.reloadKey = dummy.reloads
+		aim.reload = if Display.heldReload
+			then Display.heldReload * reloadSeconds(dummy.gun)
+			elseif dummy.reloadAt then clock - dummy.reloadAt
+			else nil
+		aim.reloadKey = if Display.heldReload then "held" else dummy.reloads
 	end
 end
 
@@ -271,13 +279,6 @@ local function build()
 	end
 end
 
-local function reloadSeconds(gun: GunConfig.Gun): number
-	if gun.Reload == "Shell" then
-		return GunConfig.ShellStart + (gun.ShellSeconds or 1) * math.min(gun.Mag, 3)
-	end
-	return gun.ReloadSeconds
-end
-
 -- How long a single move takes, before a repeated one starts again.
 local function secondsOf(move: string, gun: GunConfig.Gun): number
 	if move == "Reload" then
@@ -385,6 +386,7 @@ function Display.remove()
 	lastMove = nil
 	Display.firing, Display.looped, Display.paused, Display.turning, Display.only = false, false, false, false, nil
 	Display.stance = "Hold"
+	Display.heldReload = nil
 end
 
 function Display.setOnly(index: number?)

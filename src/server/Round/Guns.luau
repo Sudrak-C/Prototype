@@ -159,7 +159,7 @@ local function startReload(holder: Holder)
 	local now = workspace:GetServerTimeNow()
 	local gun = weapon.gun
 	holder.steadyAt = now
-	local seconds = if gun.Reload == "Shell" then Config.ShellStart + (gun.ShellSeconds or 1) else gun.ReloadSeconds
+	local seconds = GunMath.reloadSeconds(gun, 1)
 	holder.reloadAt = now + seconds / devOf(holder).slow
 	holder.char:SetAttribute("GunReloadAt", now)
 	Movement.slow(holder.char, if gun.ReloadWalk ~= 1 then gun.ReloadWalk else nil, "GunReload")
@@ -341,14 +341,14 @@ local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector
 
 	local ends, onBody = {}, {}
 	local landed: { Landed } = {}
-	local totals: { [Model]: { target: Targets.Target, damage: number, head: boolean, at: Vector3 } } = {}
+	local totals: { [Model]: { target: Targets.Target, damage: number, head: boolean } } = {}
 	for i, way in pellets do
 		local claim = claims[i]
 		local hit = if claim then check(claim.shape, claim.root, claim.spots, origin, way, gun.Range, claim.head) else nil
 		if claim and hit and not cast(origin, way * math.max(hit.distance - LIMITS.WallSlack, 0)) then
 			local at = origin + way * hit.distance
 			local model = claim.target.model
-			local total = totals[model] or { target = claim.target, damage = 0, head = false, at = at }
+			local total = totals[model] or { target = claim.target, damage = 0, head = false }
 			totals[model] = total
 			local damage = GunMath.damageAt(gun, hit.distance) * (if hit.head then gun.Head else 1)
 			total.damage += damage
@@ -389,7 +389,7 @@ local function shoot(holder: Holder, gun: Config.Gun, id: number, origin: Vector
 			amount = total.damage,
 			source = gun.Id,
 			parryable = false,
-			feedback = { Profile = "Gun", Headshot = total.head, At = total.at },
+			feedback = { Profile = "Gun", Headshot = total.head },
 		})
 	end
 	if Guns.onShot then

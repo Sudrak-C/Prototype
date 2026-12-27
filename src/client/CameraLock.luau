@@ -7,8 +7,9 @@
 -- In free mode attacks go where the body faces, unless FaceCameraOnM1 or
 -- FaceCameraOnAbility is on in CameraConfig. A click can also turn the body to
 -- its target for a moment (turnTo).
--- With a gun out (client/Gun: setGun) it's always locked, whatever they chose, with
--- GunConfig.Camera's shoulder; aiming also moves the camera closer, and shots kick it.
+-- With a gun out (client/Gun: setGun) it's always locked, whatever they chose, and the
+-- camera is where GunConfig.Camera says: behind them, or close over the right shoulder
+-- and wider while aiming. Shots make the aim climb a little (kick).
 -- setHeight moves it down with a body that crouches or crawls (client/SurvivorMovement).
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
@@ -22,10 +23,12 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("CameraConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local GunMath = require(Shared:WaitForChild("GunMath"))
 local Registry = require(Shared:WaitForChild("CharacterRegistry"))
 local Targets = require(Shared:WaitForChild("Targets"))
 local Types = require(Shared:WaitForChild("CombatTypes"))
 local CameraShake = require(script.Parent.CameraShake)
+local AimScreen = require(script.Parent.Gun.AimScreen)
 local LocalState = require(script.Parent.LocalState)
 local PlayerCamera = require(script.Parent.PlayerCamera)
 
@@ -56,6 +59,7 @@ local side: number? = nil -- 1 = right, -1 = left, in between while it changes
 local room = 1 -- the share of it that fits before a wall
 local shift = Vector3.zero -- in the world, as last given to the camera
 local focusFromRoot: Vector3? = nil -- what the camera orbits without it
+local focusUp = 1.5 -- how far that is above the body's middle, standing
 -- How far up the body's posture moves the camera, on its way from one to the other.
 local height, heightFrom, heightGoal = 0, 0, 0
 local heightAt, heightSeconds = 0, 0
@@ -64,11 +68,14 @@ local bodyFree = false -- something else turns the body (client/SurvivorMovement
 -- With a gun. The blends go from 0 to 1.
 local gunOut, gunAiming = false, false
 local gunBlend, aimBlend = 0, 0
-local kickGoal, kickShown = Vector2.zero, Vector2.zero -- degrees up and right
+local aimIn = false -- into aiming, or out of it...
+local aimFrom, aimSince = 0, -math.huge -- ...from here, since then
+local kickGoal, kickShown = 0, 0 -- degrees up
 local kickRecover = 8 -- GunConfig's Recoil.Recover of the last shot
 local firingUntil = 0
 local mouseFree = false -- setMouseFree
 local away = false -- setAway
+local heldLook: Vector3? = nil -- holdLook
 local zoomedFov: { before: number, set: number }? = nil
 -- Turning to a target, in free mode.
 local aimTurn: {
@@ -174,6 +181,11 @@ function CameraLock.setAway(on: boolean)
 	away = on
 end
 
+-- Keeps the camera looking this way; nil lets go of it (client/GunLab).
+function CameraLock.holdLook(look: Vector3?)
+	heldLook = look
+end
+
 -- Moves the camera to `studs` above its normal place, in `seconds`: fast first, then
 -- slower (Quad Out).
 function CameraLock.setHeight(studs: number, seconds: number)
@@ -185,19 +197,11 @@ function CameraLock.setGun(out: boolean, aiming: boolean)
 	gunOut, gunAiming = out, out and aiming
 end
 
--- How far the camera has moved in to aim, 0 to 1.
-function CameraLock.aimed(): number
-	return aimBlend
-end
-
 -- One shot, in degrees. It settles back by itself, slower while more shots follow, so
 -- holding the trigger climbs, but never more than `climb`. `interval` = seconds between
--- two shots.
-function CameraLock.kick(up: number, right: number, recover: number, climb: number, interval: number)
-	kickGoal = Vector2.new(
-		math.max(math.min(kickGoal.X + up, climb), kickGoal.X),
-		math.clamp(kickGoal.Y + right, -climb / 2, climb / 2)
-	)
+-- two shots. (The punch of a shot, which doesn't move the aim, is CameraShake's.)
+function CameraLock.kick(up: number, recover: number, climb: number, interval: number)
+	kickGoal = math.max(math.min(kickGoal + up, climb), kickGoal)
 	kickRecover = recover
 	firingUntil = os.clock() + math.min(interval * 1.5, 0.2)
 end
@@ -376,46 +380,57 @@ local function mix(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
 
--- The gun's part of the camera, just after Roblox's script: a shot's kick, and closer
--- and with a narrower view while aiming.
+-- The gun's part of the camera, just after Roblox's script: how far away it is and how
+-- wide it looks, and the climb of the shots.
 local function updateGun(dt: number)
 	local camera = workspace.CurrentCamera
 	if not camera or camera.CameraType ~= Enum.CameraType.Custom then
-		kickGoal, kickShown = Vector2.zero, Vector2.zero
+		kickGoal, kickShown = 0, 0
 		zoomedFov = nil -- whoever has the camera now also has its view
+		AimScreen.set(0)
 		return
 	end
-	local turn = Vector2.zero
-	if kickGoal ~= Vector2.zero or kickShown ~= Vector2.zero then
+	local turn = 0
+	if kickGoal ~= 0 or kickShown ~= 0 then
 		local recover = kickRecover * (if os.clock() < firingUntil then GunConfig.RecoilFiring else 1)
 		kickGoal *= math.exp(-recover * dt)
-		local shown = kickShown:Lerp(kickGoal, 1 - math.exp(-GunConfig.RecoilSnap * dt))
-		if kickGoal.Magnitude < 0.002 and shown.Magnitude < 0.002 then
-			kickGoal, shown = Vector2.zero, Vector2.zero
+		local shown = mix(kickShown, kickGoal, 1 - math.exp(-GunConfig.RecoilSnap * dt))
+		if math.abs(kickGoal) < 0.002 and math.abs(shown) < 0.002 then
+			kickGoal, shown = 0, 0
 		end
 		turn = shown - kickShown
 		kickShown = shown
 	end
 
-	-- Roblox's camera goes on from where it's turned to, so only the change is added.
+	-- Roblox's camera is further away than the gun's and has looked for walls on the way
+	-- there, so this one never gets into any.
 	local focus = camera.Focus.Position
 	local distance = (camera.CFrame.Position - focus).Magnitude
 	PlayerCamera.measure(distance)
-	local look = camera.CFrame.LookVector
-	local closer = mix(distance, math.min(distance, GunConfig.Camera.AimDistance), smooth(aimBlend))
-	if turn.Magnitude > 1e-4 or closer < distance then
-		local pitch = math.asin(math.clamp(look.Y, -1, 1))
-		local newPitch = math.clamp(pitch + math.rad(turn.X), -1.35, 1.35)
-		local newYaw = math.atan2(-look.X, -look.Z) - math.rad(turn.Y)
-		look = (CFrame.Angles(0, newYaw, 0) * CFrame.Angles(newPitch, 0, 0)).LookVector
+	local settings = GunConfig.Camera
+	local out = smooth(gunBlend)
+	local closer = distance
+	if out > 0 then
+		local hold = mix(PlayerCamera.wanted(), PlayerCamera.wantedWithGun(), out)
+		closer = math.min(distance, mix(hold, settings.Aim.Back, aimBlend))
+	end
+	-- It goes on from where it's turned to, so only the change of the climb is added.
+	if math.abs(turn) > 1e-4 or closer < distance then
+		local look = camera.CFrame.LookVector
+		if turn ~= 0 then
+			local pitch = math.asin(math.clamp(look.Y, -1, 1))
+			local newPitch = math.clamp(pitch + math.rad(turn), -1.35, 1.35)
+			look = (CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(newPitch, 0, 0)).LookVector
+		end
 		camera.CFrame = CFrame.lookAlong(focus - look * closer, look)
 		lastLook = look
 	end
 
-	if aimBlend > 0 then
+	AimScreen.set(aimBlend)
+	if out > 0 then
 		local view = zoomedFov
 		local before = if view then view.before else camera.FieldOfView
-		camera.FieldOfView = mix(before, math.min(before, GunConfig.Camera.AimFov), smooth(aimBlend))
+		camera.FieldOfView = mix(mix(before, settings.Hold.Fov, out), settings.Aim.Fov, aimBlend)
 		zoomedFov = { before = before, set = camera.FieldOfView }
 	elseif zoomedFov then
 		if math.abs(camera.FieldOfView - zoomedFov.set) < 0.01 then
@@ -467,6 +482,19 @@ local function updateHeight(): boolean
 	return true
 end
 
+local function updateAim()
+	local wants = gunAiming and locked
+	local now = os.clock()
+	if wants ~= aimIn then
+		aimIn, aimFrom, aimSince = wants, aimBlend, now
+	end
+	local goal = if wants then 1 else 0
+	if aimBlend ~= goal then
+		local span = if wants then GunConfig.Camera.In else GunConfig.Camera.Out
+		aimBlend = mix(aimFrom, goal, GunMath.arrive(now - aimSince, span))
+	end
+end
+
 -- Slides the camera over the shoulder. Runs just before Roblox's camera script,
 -- which then orbits the shifted point with its usual distance and collision.
 local function updateOffset(dt: number)
@@ -478,9 +506,10 @@ local function updateOffset(dt: number)
 	local step = dt / math.max(settings.LockOffsetBlendTime, 0.001)
 	local newSide = approach(side or wantedSide(), wantedSide(), step * 2)
 	side = newSide
-	blend = approach(blend, if locked and not firstPerson then 1 else 0, step)
+	-- (With a gun Roblox's camera is only ever that close because of a wall.)
+	blend = approach(blend, if locked and (gunOut or not firstPerson) then 1 else 0, step)
 	gunBlend = approach(gunBlend, if gunOut then 1 else 0, step)
-	aimBlend = approach(aimBlend, if gunAiming and locked then 1 else 0, dt / math.max(GunConfig.AimSeconds, 0.001))
+	updateAim()
 	local moved = updateHeight()
 	local low = Vector3.new(0, height, 0)
 	if blend == 0 then
@@ -494,10 +523,9 @@ local function updateOffset(dt: number)
 	local scale = Registry.get(Players.LocalPlayer:GetAttribute("Character")).LockOffsetScale or 1
 	local sideways = smooth((newSide + 1) / 2) * 2 - 1
 	local plain = Vector3.new(settings.LockShoulderOffsetX * sideways, settings.LockShoulderOffsetY, 0) * scale
-	local gun = GunConfig.Camera
-	local aim = smooth(aimBlend)
+	local hold, aim = GunConfig.Camera.Hold, GunConfig.Camera.Aim
 	-- Always over the right shoulder, where the gun is.
-	local withGun = Vector3.new(mix(gun.ShoulderX, gun.AimShoulderX, aim), mix(gun.ShoulderY, gun.AimShoulderY, aim), 0)
+	local withGun = Vector3.new(mix(hold.Right, aim.Right, aimBlend), mix(hold.Up, aim.Up, aimBlend) - focusUp, 0)
 	local move = camera.CFrame:VectorToWorldSpace(plain:Lerp(withGun, smooth(gunBlend))) * smooth(blend)
 	if move.Magnitude > 0.01 then
 		-- Gives way to a wall at once, and comes back smoothly.
@@ -515,7 +543,8 @@ end
 local function rememberFocus(b: Body)
 	local camera = workspace.CurrentCamera
 	if camera and camera.CameraType == Enum.CameraType.Custom and camera.CameraSubject == b.humanoid then
-		focusFromRoot = camera.Focus.Position - b.root.Position - shift
+		local from = camera.Focus.Position - b.root.Position - shift
+		focusFromRoot, focusUp = from, from.Y - height
 	end
 end
 
@@ -549,6 +578,11 @@ local function update(dt: number)
 		easeStart = os.clock()
 	end
 
+	local held, camera = heldLook, workspace.CurrentCamera
+	if held and camera and camera.CameraType == Enum.CameraType.Custom then
+		local focus = camera.Focus.Position
+		camera.CFrame = CFrame.lookAlong(focus - held * (camera.CFrame.Position - focus).Magnitude, held)
+	end
 	easeCamera()
 	updateGun(dt)
 	updateMouse()
@@ -570,7 +604,7 @@ local function onCharacter(char: Model)
 	attackUntil = 0
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0
-	blend, room, shift, focusFromRoot = 0, 1, Vector3.zero, nil
+	blend, room, shift, focusFromRoot, focusUp = 0, 1, Vector3.zero, nil, 1.5
 	height, heightFrom, heightGoal = 0, 0, 0
 	gunOut, gunAiming = false, false
 	local humanoid = char:WaitForChild("Humanoid", 10)
