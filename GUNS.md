@@ -13,7 +13,8 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 |---|---|
 | 1, 2 | take the gun; the same key again puts it away |
 | Left mouse button | fire; hold it with an automatic gun |
-| Right mouse button | hold to aim |
+| Right mouse button | hold to aim: the camera goes close and wide |
+| Mouse wheel | the camera closer or further away, with the gun out |
 | R | reload; firing on empty does it too |
 
 | Name | Model | |
@@ -21,8 +22,8 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | Warden | USP | reliable sidearm |
 | Wasp | MP7A1 | fast, short range |
 | Shrike | Kriss Vector .45 | even faster, even shorter |
-| Kodiak | AKM | all-round, hits and kicks hard |
-| Ranger | M4A1 | all-round, accurate |
+| Kodiak | AKM | all-round, slower shots that hit and kick hard |
+| Ranger | M4A1 | all-round, accurate, even fire, long reload |
 | Mule | Mossberg | slow pump shotgun, big damage up close |
 | Breaker | Spas 12 | quicker, weaker shotgun |
 | Hail | M249 | huge magazine, slow to carry, 5 seconds to reload |
@@ -35,15 +36,52 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | `shared/GunMath.luau`, `GunRay.luau`, `GunModel.luau` | spread and damage, what a shot hits, the model |
 | `server/Round/Guns.luau` | decides everything: ammo, fire rate, reloads, hits |
 | `server/Round/GunDev.luau` | the commands and the range |
-| `client/Gun/` | keys, poses, effects, crosshair, pictures |
+| `client/Gun/` | keys (`init`), the gun on a body (`View`, `Pose`, `Moves`), effects, crosshair, the look of aiming, pictures |
 | `shared/GunQuality.luau` | the limits: how many effects at once, how far away they show, how often the network is told |
 | `shared/GunPacket.luau` | shots packed small for the other players |
 | `client/SoundPool.luau`, `VfxPool.luau` | sounds and effect parts, used again and again |
-| `client/CameraLock.luau` | the camera with a gun: shoulder, aiming, recoil |
+| `client/CameraLock.luau`, `PlayerCamera.luau` | the camera with a gun: where it is, aiming, the climb |
+| `client/CameraShake.luau` | the punch of a shot |
 
 The models are in the place, not in the repo: **ReplicatedStorage.GunPack**. Rojo leaves that
 folder alone. Without it, or without one of the models, there's a warning in the output and a
 plain block takes the gun's place.
+
+## How a gun is held
+
+A gun has a `Pose`, made of one of four sets in `GunConfig`: `PISTOL` (Warden), `SMG` (Wasp,
+Shrike), `RIFLE` (Kodiak, Ranger, Hail) and `SHOTGUN` (Mule, Breaker). A set has a stance for
+everything they do:
+
+| Stance | When |
+|---|---|
+| `Hold`, `Aim` | also while walking, crouching, sliding and jumping |
+| `Sprint` | lowered: sprint, vault, wall run, blocked |
+| `Crawl` | lying still. While crawling on, the right hand carries it lowered |
+| `Up`, `Out`, `Front` | the three poses of a reload |
+
+- A stance says where the gun is (`At`, `Turn`), how far the body twists (`Twist`), and where on
+  the end of each arm the grip lies (`Right`, `Left`). The arms follow from that, so the hands are
+  always on the grips. Try it out with the POSE sliders of the test panel.
+- The grips lie at the **end** of the arm blocks, never inside: arms are 1 stud thick and hide a
+  gun completely otherwise.
+- `Scale` makes our copy of a gun bigger, with its muzzle and grips. `GunPack` stays as it is.
+- The movement's lean goes on under it: legs and hips keep it, arms, head and gun stay on the aim.
+- `Crawl` as a `MoveState`: they shoot only while lying still, very steadily (`Spread` x the
+  state's number in `GunConfig`).
+
+## Shots and camera
+
+The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and `Effects` in
+`GunConfig`.
+
+- **The camera makes the punch, the gun barely moves.** `Punch` is what one shot of the Ranger does
+  to the view; `Recoil.Punch` of a gun is x that, `Recoil.Slower` x its time. It never moves the
+  aim. Only the climb does that (`Recoil.Up`, at most `Recoil.Climb`).
+- The camera's places are counted from the HumanoidRootPart. Walls bring it closer.
+- **A reload** is one timeline in shares of `ReloadSeconds`, so a slower gun does the same slower.
+  `ReloadTurn` is how far the upper body twists. It's only looks: the real body and its hitbox
+  don't turn. The camera is the one behind them until it's over, even while aiming is held.
 
 ## What keeps them cheap
 
@@ -69,14 +107,21 @@ every click. F6 gives the mouse to the gun and back.
 | GUNS | takes a gun; makes you the Survivor first |
 | QUICK, LOOP, CAMERA | ammo cheats, slow motion, repeating a move, flying around |
 | LAG CHECK | live numbers, a switch for everything that costs speed, RUN TEST |
+| MATCH VIEW, RELOAD | 1 to 12 hold you and the camera like the reference pictures; a slider holds a reload anywhere |
+| CAMERA AND SHOT | where the camera is, the punch of a shot, "camera shake" 0 to 150%; for all guns, on your screen |
 | SLIDERS | the numbers of the gun you picked; COPY VALUES to save them in `GunConfig` |
 | GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only |
+| MOVEMENT | any movement clip on a dummy, the Survivor's speeds and lean (`SURVIVOR_MOVEMENT.md`) |
 | MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
 | SOUNDS | every sound of the old guns in `ServerStorage.OldGuns`, to play and try out |
 
 Closing it takes away everything it made. Changed numbers count for the whole server until
-RESET THIS GUN, or until the last one who changed some leaves. The code is in
-`client/GunLab`, `server/GunLab`, `shared/GunTuning` and `shared/GunLabConfig`.
+RESET, or until the last one who changed some leaves; what says "your screen" is only there. The
+code is in `client/GunLab`, `server/GunLab`, `shared/GunTuning`, `MovementTuning`, `LiveNumbers`
+and `GunLabConfig`.
+
+The game's own Lighting shines on the display too, and its Bloom makes bright things glow. Keep
+the display's colours and lamps (`GunLabConfig.Display`) dark enough.
 
 ## Add or swap a gun
 
@@ -88,7 +133,8 @@ RESET THIS GUN, or until the last one who changed some leaves. The code is in
      without a rotation. All three are optional.
    - Attachments in `Root`: `Muzzle`, `Eject`, `RightGrip`, `LeftGrip`.
    - The right size for an R6 body: a rifle is about 3.5 studs long, a pistol 1.3.
-2. Add an entry to `Guns` in `GunConfig`, with the model's name as `Model`. The menu, the
+2. Add an entry to `Guns` in `GunConfig`, with the model's name as `Model`, one of the four pose
+   sets, and a `Scale`. The menu, the
    hotbar, its picture and the commands follow by themselves.
 3. `Reload = "Mag"` needs a `Mag`. Without one use `"Tilt"`. `"Shell"` loads one at a time.
 

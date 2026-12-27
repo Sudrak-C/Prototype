@@ -1,6 +1,6 @@
 # The Survivor's movement
 
-Crouch, slide, slide jump, vault, wall run and wall jump, for the **Survivor only**.
+Crouch, crawl, lean, slide, slide jump, vault, wall run and wall jump, for the **Survivor only**.
 Every number, key and animation is in `src/shared/SurvivorMovementConfig.luau`, with an
 `Enabled` switch for each move. Hunters, Saviors and the lobby avatars don't use any of it.
 
@@ -12,7 +12,8 @@ only a slide jump clears. `/parkour` again removes it.
 
 | Key | Does |
 |---|---|
-| **C** | crouch on or off; while sprinting: slide |
+| **C** | crouch on or off; while sprinting: slide; while crawling: up into the crouch |
+| **Z** | crawl on or off, also straight from standing |
 | **Shift** | sprint |
 | **Space** | jump; in a slide: slide jump; next to a wall in the air: wall jump; in a wall run: off the wall |
 | none | vault: sprint into a ledge. Wall run: sprint along a wall in the air |
@@ -26,8 +27,13 @@ only a slide jump clears. `/parkour` again removes it.
 - A vault always goes up to exactly the height of the ledge. Past the far side of a thin one
   they go on and fall.
 - The same wall can't be run twice, and there's one wall jump, until you land.
+- **Crawling** is slow (4) and flat: it fits under things a crouch doesn't. There's no jump, slide
+  or sprint in it, and no getting up where there's no room. Z ends it back in whatever it began
+  from. Off the ground for half a second, they're upright again.
+- **Landings** only play a clip, by how far they fell (`Playback.Land`): no damage, no slowing,
+  and moving cancels them.
 - A stun, a grab, a push, a move lock, a lever, the helicopter, using an item or dying ends
-  every move at once, and the crouch too.
+  every move at once, and the crouch and crawl too.
 
 ## The body
 
@@ -35,23 +41,40 @@ The Survivor always has an **R6** version of the player's own avatar, whatever t
 avatar setting is (`server/Round/SurvivorBody.luau`). Layered 3D clothing doesn't show on R6;
 classic shirts, pants and accessories do. The loadout menu shows the same body.
 
+## Where it comes from
+
+Idle, walk, sprint, jump, fall, ladder, crouch, crawl and the landings are the clips of "Ultimate
+R6 Movement System", and it should feel the same: the blend times, clip speeds, camera heights
+and the lean are copied from that file (`Playback`, `CameraDown`, `Lean`). Slide, vault, wall run
+and wall jump are from the older parkour kit, and blend into those.
+
+- A clip's speed follows how fast they go, so the feet don't slide: `Playback.WalkAt` is the speed
+  at which it fits when played normally. Walking backwards plays the walk in reverse.
+- **The lean** (`client/Lean`, its sums in `shared/LeanMath`) tilts the body the way they go,
+  turns legs and torso towards it, and lunges at the start of a sprint. Everyone sees it on every
+  Survivor within `Lean.Distance`. `Lean.Enabled = false` turns it off. None in a crawl, a slide,
+  a vault or on a wall.
+- The lean and the guns turn the same joints. Both go through `client/BodyJoints` in one loop
+  (`client/Gun/Loop`): the clip first, then the lean, then the gun.
+
 ## Who decides what
 
 | Part | Does |
 |---|---|
-| `client/SurvivorMovement` | reads the keys, starts a move at once, does its physics and animations |
+| `client/SurvivorMovement` | reads the keys, starts a move at once, does its physics and animations (`Moves`; `Posture` for crouch and crawl; `Locomotion` for the clips between moves) |
+| `client/Lean.luau` | the lean of every Survivor nearby |
 | `server/Round/SurvivorMoves.luau` | checks each move (sprinting, cooldown, blocked, the wall), takes the stamina, cancels what isn't allowed, sets `MoveState` |
 | `server/Sprint.luau` | the stamina and whether someone is sprinting |
-| `server/Combat/Movement.luau` | the only thing that sets WalkSpeed. Crouching is one of its slows |
+| `server/Combat/Movement.luau` | the only thing that sets WalkSpeed. Crouching and crawling are one of its slows |
 | `shared/MoveRules.luau` | what both sides must agree on: what blocks a move, and which state it is |
-| `client/CameraLock.luau` | turns the body, but lets go during a slide, vault or wall run |
+| `client/CameraLock.luau` | turns the body, but lets go during a slide, vault or wall run; the camera's height |
 | `client/Survivor/HoldArm.luau` | keeps the arm with an item out in front |
 
 ## For guns: one state
 
 What the Survivor is doing is always one of these:
 
-`Walk` (also standing still and ordinary jumps), `Crouch`, `Sprint`, `Slide` (a slide jump is
+`Walk` (also standing still and ordinary jumps), `Crouch`, `Crawl`, `Sprint`, `Slide` (a slide jump is
 `Sprint` or `Walk` again), `Vault`, `WallRun`, `WallJump` (also the jump off a wall run),
 `Blocked`.
 
@@ -63,6 +86,8 @@ local SurvivorMovement = require(script.Parent.SurvivorMovement)
 local state = SurvivorMovement.state()
 if state == "Blocked" or state == "Vault" then
 	return -- can't shoot
+elseif state == "Crawl" and not SurvivorMovement.isLyingStill() then
+	return -- the hands are busy crawling
 end
 local spread = SPREAD[state]
 ```
@@ -87,8 +112,14 @@ local state = character:GetAttribute("MoveState")
 The guns themselves are in `GUNS.md`. They stop a sprint with `SprintInput.pause`, and slow the
 walk with `Movement.slow`. Q is still free.
 
+Hunters hit a crawling Survivor like any other: their attacks look for the HumanoidRootPart, which
+stays where it is while the body lies under it.
+
 ## Changing things
 
+- **Speeds and lean, live:** F8, section MOVEMENT. It plays any clip on a dummy, and COPY VALUES
+  gives the numbers to put into the config. The four speeds count for every Survivor on that
+  server until RESET; the rest is only your screen.
 - **An animation:** its id under `Animations`. Whether it loops and its priority are set in
   `client/SurvivorMovement/Anims.luau`, not taken from the upload. The id must belong to the
   owner of the game, or it won't play.
