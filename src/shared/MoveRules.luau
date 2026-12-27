@@ -4,7 +4,9 @@
 
 local Config = require(script.Parent.SurvivorMovementConfig)
 
-export type State = "Walk" | "Crouch" | "Sprint" | "Slide" | "Vault" | "WallRun" | "WallJump" | "Blocked"
+export type State = "Walk" | "Crouch" | "Crawl" | "Sprint" | "Slide" | "Vault" | "WallRun" | "WallJump" | "Blocked"
+-- How low they are, besides any move.
+export type Posture = "Stand" | "Crouch" | "Crawl"
 export type Wall = { normal: Vector3, offset: number }
 
 -- Like workspace:Raycast(origin, direction), without the parameters.
@@ -16,7 +18,11 @@ local MoveRules = {}
 -- own body has it.
 MoveRules.ATTRIBUTE = "MoveState"
 
+-- True during a slide jump, which has no MoveState of its own.
+MoveRules.LEAPING = "Leaping"
+
 local FLAT = Vector3.new(1, 0, 1)
+local STAND_HEIGHT = 3 -- from an R6 body's middle to the floor
 
 local CHARACTER_BLOCKS = { "Stunned", "MoveLocked", "Busy", "Held", "UsingItem" }
 local PLAYER_BLOCKS = { "PullingLever", "BoardingHeli", "InHeli" }
@@ -59,17 +65,34 @@ function MoveRules.isBlocked(player: Player, char: Model): boolean
 		or root:FindFirstChild("Knockback") ~= nil -- Combat/Status, while it pushes
 end
 
-function MoveRules.stateOf(blocked: boolean, move: string?, crouched: boolean, sprinting: boolean): State
+function MoveRules.stateOf(blocked: boolean, move: string?, posture: Posture, sprinting: boolean): State
 	if blocked then
 		return "Blocked"
 	end
 	local own = if move then STATES[move] else nil
 	if own then
 		return own
-	elseif crouched then
-		return "Crouch"
+	elseif posture ~= "Stand" then
+		return posture
 	end
 	return if sprinting then "Sprint" else "Walk"
+end
+
+-- The posture the server has them in. Crouching is also set while they crawl.
+function MoveRules.postureOf(char: Model): Posture
+	if char:GetAttribute("Crawling") == true then
+		return "Crawl"
+	end
+	return if char:GetAttribute("Crouching") == true then "Crouch" else "Stand"
+end
+
+
+-- Whether nothing solid is over them within `height` of the floor. `ball` is a caster()
+-- with Posture.RoomRadius; `middle` is where their root is.
+function MoveRules.hasRoom(ball: Cast, middle: Vector3, height: number): boolean
+	local radius = Config.Posture.RoomRadius
+	local above = radius + 0.3 -- where the look starts, clear of the floor
+	return ball(middle + Vector3.new(0, above - STAND_HEIGHT, 0), Vector3.new(0, height - radius - above, 0)) == nil
 end
 
 -- Sprinting for real: the server allows it and the body is being moved.

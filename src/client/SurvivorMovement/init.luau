@@ -1,12 +1,14 @@
 --!strict
--- The Survivor's own movement: crouch, slide, vault, wall run and the jumps out of
--- them. client/Round starts it with every Survivor body (the ones with the attribute
+-- The Survivor's own movement: crouch, crawl, slide, vault, wall run and the jumps out
+-- of them. client/Round starts it with every Survivor body (the ones with the attribute
 -- MoveState) on that player's own client, in and out of rounds, and for nobody else.
 -- A move starts here at once and is reported to the server (Round/SurvivorMoves),
 -- which can cancel it. Numbers, keys and clips: shared/SurvivorMovementConfig.
+--   Posture      crouch and crawl
 --   Probe        finds ledges and walls
 --   Moves        the physics of each move
 --   Locomotion   the animations in between, played by Anims
+-- The lean is client/Lean, because it's for everyone's Survivor.
 --
 -- For guns: SurvivorMovement.state() (SURVIVOR_MOVEMENT.md).
 
@@ -23,11 +25,12 @@ local LocalState = require(script.Parent.LocalState)
 local Anims = require(script.Anims)
 local Locomotion = require(script.Locomotion)
 local Moves = require(script.Moves)
+local Posture = require(script.Posture)
 local Probe = require(script.Probe)
 
 local SurvivorMovement = {}
 
-local CROUCH_ACTION = "SurvivorCrouch"
+local CROUCH_ACTION, CRAWL_ACTION = "SurvivorCrouch", "SurvivorCrawl"
 local TOUCH_JUMP_GAP = 0.2 -- a held touch button keeps asking to jump
 local FLAT = Vector3.new(1, 0, 1)
 
@@ -37,6 +40,7 @@ local remote: RemoteEvent
 -- All for the body it was started with.
 local body: Moves.Body? = nil
 local locomotion: Locomotion.Locomotion? = nil
+local posture: Posture.Posture? = nil
 local connections: { RBXScriptConnection } = {}
 local move: Moves.Move? = nil
 local moveId = 0
@@ -49,30 +53,18 @@ local used: { MoveRules.Wall } = {} -- run along since the last landing
 local wallJumps = 0
 -- Stamina the server hasn't taken off the bar yet.
 local owed, owedUntil = 0, 0
--- Our own crouch key, until the server has answered.
-local crouchGuess, guessUntil = false, 0
 local touchJumpAt = 0
 
 local function isBlocked(b: Moves.Body): boolean
 	return LocalState.usingItem or MoveRules.isBlocked(player, b.char)
 end
 
-local function isCrouched(b: Moves.Body): boolean
-	if os.clock() < guessUntil then
-		return crouchGuess
-	end
-	return b.char:GetAttribute("Crouching") == true
-end
-
-local function setCrouched(b: Moves.Body, on: boolean)
-	if isCrouched(b) ~= on then
-		crouchGuess, guessUntil = on, os.clock() + Config.AnswerTime
-		remote:FireServer("Crouch", on)
-	end
+local function postureNow(): MoveRules.Posture
+	return if posture then posture:now() else "Stand"
 end
 
 local function isSprinting(b: Moves.Body): boolean
-	return MoveRules.isSprinting(b.char, b.humanoid) and not isCrouched(b)
+	return MoveRules.isSprinting(b.char, b.humanoid) and postureNow() == "Stand"
 end
 
 -- What they're doing now, a moment ahead of the attribute MoveState on their
@@ -82,7 +74,22 @@ function SurvivorMovement.state(): MoveRules.State
 	if not b then
 		return "Blocked"
 	end
-	return MoveRules.stateOf(isBlocked(b), if move then move.name else nil, isCrouched(b), isSprinting(b))
+	return MoveRules.stateOf(isBlocked(b), if move then move.name else nil, postureNow(), isSprinting(b))
+end
+
+-- The same for the lean, which also stops for a slide jump.
+function SurvivorMovement.leanState(): string
+	return if move and move.name == "SlideJump" then "Leap" else SurvivorMovement.state()
+end
+
+-- In a crawl: lying still, and not on the way down or up. A gun can only be used then.
+function SurvivorMovement.isLyingStill(): boolean
+	local b, p = body, posture
+	return b ~= nil
+		and p ~= nil
+		and p.going == nil
+		and p:now() == "Crawl"
+		and b.humanoid.MoveDirection.Magnitude < 0.1
 end
 
 local function canStart(name: string): boolean
@@ -145,7 +152,9 @@ local function run(name: string, start: () -> Moves.Move, wall: RaycastResult?)
 	end
 	readyAt[name] = os.clock() + (settings.Cooldown or 0)
 	lockJump(settings.JumpLock or 0)
-	crouchGuess, guessUntil = false, os.clock() + Config.AnswerTime
+	if posture then
+		posture:drop(true) -- the server stands them up with it
+	end
 
 	l:onMove()
 	local new = start()
@@ -253,15 +262,20 @@ local function pressJump()
 end
 
 local function pressCrouch()
-	local b = body
-	if not b or not listening(b) then
+	local b, p = body, posture
+	if not (b and p) or not listening(b) then
 		return
-	elseif isCrouched(b) then
-		setCrouched(b, false)
 	elseif isSprinting(b) and Config.Slide.Enabled then
 		trySlide(b)
-	elseif isFree() and Probe.isGrounded(b) and Config.Crouch.Enabled then
-		setCrouched(b, true)
+	elseif isFree() and Probe.isGrounded(b) then
+		p:pressCrouch()
+	end
+end
+
+local function pressCrawl()
+	local b, p = body, posture
+	if b and p and listening(b) and isFree() and Probe.isGrounded(b) then
+		p:pressCrawl()
 	end
 end
 
@@ -289,8 +303,8 @@ local function updateGround(b: Moves.Body)
 	end
 end
 
-local function updateJump(b: Moves.Body)
-	local allowed = isFree() and os.clock() >= jumpLockedUntil
+local function updateJump(b: Moves.Body, p: Posture.Posture)
+	local allowed = isFree() and os.clock() >= jumpLockedUntil and p:canStand()
 	if allowed ~= jumpAllowed then
 		jumpAllowed = allowed
 		b.humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, allowed)
@@ -299,8 +313,8 @@ end
 
 -- Every frame, before physics.
 function SurvivorMovement.step(dt: number)
-	local b, l = body, locomotion
-	if not (b and l) then
+	local b, l, p = body, locomotion, posture
+	if not (b and l and p) then
 		return
 	end
 	b.anims:update()
@@ -309,6 +323,7 @@ function SurvivorMovement.step(dt: number)
 	if isBlocked(b) then
 		endMove(b, true)
 		b.anims:releaseAir()
+		p:drop()
 	elseif move then
 		local current = move
 		if not current.step(dt) then
@@ -327,8 +342,9 @@ function SurvivorMovement.step(dt: number)
 		end
 	end
 
-	updateJump(b)
-	l:update(dt, if move and not move.open then move.name else nil, isSprinting(b), isCrouched(b))
+	p:update(not inAir)
+	updateJump(b, p)
+	l:update(dt, if move then move.name else nil, isSprinting(b), p:pose(), p.going ~= nil)
 end
 
 local function connect(signal: RBXScriptSignal, handler: (...any) -> ())
@@ -369,19 +385,23 @@ function SurvivorMovement.start(char: Model, humanoid: Humanoid, root: BasePart)
 	body = new
 	local newLocomotion = Locomotion.new(new)
 	locomotion = newLocomotion
+	local newPosture = Posture.new(new, function(kind)
+		remote:FireServer("Posture", kind)
+	end)
+	posture = newPosture
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 
 	connect(humanoid.StateChanged, function(_, state)
 		if state == Enum.HumanoidStateType.Jumping then
-			setCrouched(new, false)
+			newPosture:drop()
 		end
 		newLocomotion:onState(state)
 	end)
-	connect(char:GetAttributeChangedSignal("Crouching"), function()
-		if (char:GetAttribute("Crouching") == true) == crouchGuess then
-			guessUntil = 0 -- the server agrees; from here on it leads
-		end
-	end)
+	for _, name in { "Crouching", "Crawling" } do
+		connect(char:GetAttributeChangedSignal(name), function()
+			newPosture:onAnswer()
+		end)
+	end
 	connect(player:GetAttributeChangedSignal("Stamina"), function()
 		owed = 0
 	end)
@@ -408,6 +428,13 @@ function SurvivorMovement.start(char: Model, humanoid: Humanoid, root: BasePart)
 		return Enum.ContextActionResult.Sink
 	end, true, table.unpack(Config.Keys.Crouch))
 	ContextActionService:SetTitle(CROUCH_ACTION, "Crouch")
+	ContextActionService:BindAction(CRAWL_ACTION, function(_, state)
+		if state == Enum.UserInputState.Begin then
+			pressCrawl()
+		end
+		return Enum.ContextActionResult.Sink
+	end, true, table.unpack(Config.Keys.Crawl))
+	ContextActionService:SetTitle(CRAWL_ACTION, "Crawl")
 end
 
 -- The body is gone, or it's nobody's Survivor any more.
@@ -422,16 +449,20 @@ function SurvivorMovement.stop()
 	end
 	table.clear(connections)
 	ContextActionService:UnbindAction(CROUCH_ACTION)
+	ContextActionService:UnbindAction(CRAWL_ACTION)
+	if posture then
+		posture:stop()
+	end
 	b.anims:destroy()
 	b.align:Destroy()
 	b.attachment:Destroy()
 	b.humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 	b.humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-	body, locomotion = nil, nil
+	body, locomotion, posture = nil, nil, nil
 	table.clear(readyAt)
 	table.clear(used)
 	wallJumps, jumpLockedUntil, jumpAllowed = 0, 0, true
-	inAir, owed, guessUntil = false, 0, 0
+	inAir, owed = false, 0
 end
 
 function SurvivorMovement.init()

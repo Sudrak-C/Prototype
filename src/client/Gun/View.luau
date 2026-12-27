@@ -20,6 +20,8 @@ local GunMath = require(Shared:WaitForChild("GunMath"))
 local GunModel = require(Shared:WaitForChild("GunModel"))
 local MoveRules = require(Shared:WaitForChild("MoveRules"))
 local Quality = require(Shared:WaitForChild("GunQuality"))
+local BodyJoints = require(script.Parent.Parent.BodyJoints)
+local Lean = require(script.Parent.Parent.Lean)
 local Effects = require(script.Parent.Effects)
 local Loop = require(script.Parent.Loop)
 local Moves = require(script.Parent.Moves)
@@ -45,8 +47,7 @@ type Rig = {
 	read: (aim: Aim) -> (),
 	options: Options,
 	aim: Aim,
-	joints: { any }, -- as in NAMES
-	now: { [string]: Pose.Joint },
+	body: BodyJoints.Body,
 	-- The gun. `out` = it's in the hands; otherwise only the arms go back.
 	out: boolean,
 	model: Model,
@@ -96,15 +97,7 @@ local FAST, SLOW = 26, 14 -- how fast the eased things follow
 local MOST_KICK = 0.9
 local SPRING_STEP = 1 / 120 -- seconds; longer frames are cut into these
 
-local NAMES = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
-local JOINTS = {
-	{ "HumanoidRootPart", "RootJoint" },
-	{ "Torso", "Neck" },
-	{ "Torso", "Right Shoulder" },
-	{ "Torso", "Left Shoulder" },
-	{ "Torso", "Right Hip" },
-	{ "Torso", "Left Hip" },
-}
+local NAMES: { BodyJoints.Name } = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
 
 local rigs: { [Model]: Rig } = {}
 
@@ -131,31 +124,6 @@ local function heightOf(part: BasePart, root: BasePart): number
 		+ math.abs(place.ZVector.Y * part.Size.Z)
 end
 
--- A Motor6D, or an AnimationConstraint on newer avatars.
-local function jointsOf(char: Model): { any }?
-	local list = {}
-	for i, path in JOINTS do
-		local parent = char:FindFirstChild(path[1])
-		local joint = parent and parent:FindFirstChild(path[2])
-		if not (joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint"))) then
-			return nil
-		end
-		list[i] = joint
-	end
-	return list
-end
-
-local function placesOf(joint: any): Pose.Joint
-	if joint:IsA("Motor6D") then
-		return { C0 = joint.C0, C1 = joint.C1, Transform = joint.Transform }
-	end
-	local first, second = joint.Attachment0, joint.Attachment1
-	return {
-		C0 = if first then first.CFrame else CFrame.identity,
-		C1 = if second then second.CFrame else CFrame.identity,
-		Transform = joint.Transform,
-	}
-end
 
 local function approach(value: number, goal: number, step: number): number
 	return if value < goal then math.min(value + step, goal) else math.max(value - step, goal)
@@ -183,8 +151,8 @@ end
 
 local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), options: Options, last: Rig?): Rig?
 	local torso = char:FindFirstChild("Torso")
-	local joints = jointsOf(char)
-	if not (joints and torso and torso:IsA("BasePart")) then
+	local body = BodyJoints.of(char)
+	if not (body and torso and torso:IsA("BasePart")) then
 		return nil
 	end
 	local model = GunModel.make(gun)
@@ -201,10 +169,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 	holder.Parent = root
 	model:PivotTo(torso.CFrame * holder.Transform)
 
-	local now: { [string]: Pose.Joint } = {}
-	for i, name in NAMES do
-		now[name] = placesOf(joints[i])
-	end
+
 	local mag = GunModel.joint(model, "Mag")
 	local bolt = GunModel.joint(model, "Bolt")
 	local pump = GunModel.joint(model, "Pump")
@@ -217,8 +182,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		read = read,
 		options = options,
 		aim = { pitch = 0, yaw = 0, aiming = false, state = "Walk", reload = nil, reloadKey = nil },
-		joints = joints,
-		now = now,
+		body = body,
 		out = true,
 		model = model,
 		root = root,
@@ -376,8 +340,8 @@ local function settle(rig: Rig, dt: number)
 end
 
 local function update(rig: Rig, dt: number)
-	local joints, now = rig.joints, rig.now
-	if not rig.char:IsDescendantOf(workspace) or not joints[1].Parent or not joints[2].Parent then
+	local body = rig.body
+	if not rig.char:IsDescendantOf(workspace) or not BodyJoints.isWhole(body) then
 		forget(rig.char) -- came apart, or went away
 		return
 	end
@@ -416,10 +380,9 @@ local function update(rig: Rig, dt: number)
 	rig.belt += (moves.belt - rig.belt) * fast
 	rig.tilt += (moves.tilt - rig.tilt) * fast
 
-	for i, name in NAMES do
-		now[name].Transform = joints[i].Transform
-	end
-	local result = Pose.solve(now :: any, rig.gun.Pose, {
+	-- The clips, with the lean on top.
+	local result = Pose.solve(BodyJoints.read(body) :: any, rig.gun.Pose, {
+		lean = Lean.tiltOf(rig.char),
 		pitch = math.rad(rig.pitch),
 		yaw = math.rad(rig.yaw),
 		hold = rig.hold,
@@ -433,8 +396,8 @@ local function update(rig: Rig, dt: number)
 		left = rig.left,
 		belt = rig.belt,
 	})
-	for i, name in NAMES do
-		joints[i].Transform = (result :: any)[name]
+	for _, name in NAMES do
+		BodyJoints.write(body, name, (result :: any)[name])
 	end
 	if not rig.out then
 		return -- only the arms still go back

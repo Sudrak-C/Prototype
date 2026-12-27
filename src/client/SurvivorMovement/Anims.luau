@@ -13,27 +13,43 @@ local LOOPED = {
 	Walk = true,
 	Sprint = true,
 	Fall = true,
+	Climb = true,
+	CrouchIdle = true,
+	CrouchWalk = true,
+	CrawlIdle = true,
+	Crawl = true,
 	SlideLoop = true,
 	WallRunLeft = true,
 	WallRunRight = true,
-	CrouchIdle = true,
-	CrouchWalk = true,
 }
 -- Everything else is Action.
 local PRIORITY = {
 	Idle = Enum.AnimationPriority.Idle,
 	Walk = Enum.AnimationPriority.Movement,
-	Fall = Enum.AnimationPriority.Movement,
 	Sprint = Enum.AnimationPriority.Movement,
-	SprintStart = Enum.AnimationPriority.Movement,
+	Jump = Enum.AnimationPriority.Movement,
+	Fall = Enum.AnimationPriority.Movement,
+	Climb = Enum.AnimationPriority.Movement,
 	CrouchIdle = Enum.AnimationPriority.Movement,
 	CrouchWalk = Enum.AnimationPriority.Movement,
+	CrawlIdle = Enum.AnimationPriority.Movement,
+	Crawl = Enum.AnimationPriority.Movement,
 }
--- These go on after their move, until they're done or the feet touch the ground.
+local P = Config.Playback
+-- These play once over the others and blend out into them when they're done, in this many
+-- seconds. The first two go on after their move, until the feet touch the ground.
 local AIR = { "WallJumpLeft", "WallJumpRight" }
+local ONCE: { [string]: number } = {
+	WallJumpLeft = P.MoveBlend,
+	WallJumpRight = P.MoveBlend,
+	LandSoft = P.FadeElse,
+	LandShort = P.FadeElse,
+	LandLong = P.FadeElse,
+	CrouchToCrawl = P.FadeLow,
+	CrawlToCrouch = P.FadeLow,
+}
 local END_MARGIN = 0.04 -- seconds; a clip is let go this long before it runs out
 local LAST_FRAME = 0.005 -- the same for one that has to show its last frame
-local LOOP_FADE = 0.1
 local SPEED_STEP = 0.03 -- smaller speed changes aren't worth sending to everyone
 
 local Anims = {}
@@ -51,6 +67,10 @@ export type Anims = typeof(setmetatable(
 local function setUp(name: string, track: AnimationTrack)
 	track.Looped = LOOPED[name] == true
 	track.Priority = PRIORITY[name] or Enum.AnimationPriority.Action
+end
+
+function Anims.isLooped(name: string): boolean
+	return LOOPED[name] == true
 end
 
 -- `names`: only these clips; nil = all.
@@ -78,10 +98,15 @@ function Anims.update(self: Anims)
 			self.loading[name] = nil
 		end
 	end
-	for _, name in AIR do
+	for name, fade in ONCE do
 		local track = self.tracks[name]
-		if track and track.IsPlaying and track.Length > 0 and track.TimePosition >= track.Length - END_MARGIN then
-			self:release(name)
+		if
+			track
+			and track.IsPlaying
+			and track.Length > 0
+			and track.TimePosition >= track.Length - END_MARGIN * math.max(track.Speed, 1)
+		then
+			self:release(name, fade)
 		end
 	end
 end
@@ -108,13 +133,13 @@ function Anims.hold(self: Anims, name: string)
 	end
 end
 
--- Blends a move's clip into whatever is under it. It stands still meanwhile: a clip
--- that runs out while it fades would snap.
-function Anims.release(self: Anims, name: string)
+-- Blends a clip that plays once into whatever is under it. It stands still meanwhile: a
+-- clip that runs out while it fades would snap.
+function Anims.release(self: Anims, name: string, fade: number?)
 	local track = self.tracks[name]
-	if track and track.IsPlaying then
+	if track and track.IsPlaying and track.WeightTarget > 0 then
 		track:AdjustSpeed(0)
-		track:Stop(Config.Playback.MoveBlend)
+		track:Stop(fade or P.MoveBlend)
 	end
 end
 
@@ -146,6 +171,7 @@ function Anims.timeLeft(self: Anims, name: string): number
 	return (track.Length - track.TimePosition) / track.Speed
 end
 
+-- Below 0 it plays backwards.
 function Anims.setSpeed(self: Anims, name: string, speed: number)
 	local track = self.tracks[name]
 	if track and track.IsPlaying and math.abs(track.Speed - speed) > SPEED_STEP then
@@ -153,17 +179,21 @@ function Anims.setSpeed(self: Anims, name: string, speed: number)
 	end
 end
 
--- The one clip under all others; nil = none.
-function Anims.setLoop(self: Anims, name: string?, fade: number?)
+-- The one clip under all others; nil = none. It starts `at` seconds into the clip.
+function Anims.setLoop(self: Anims, name: string?, fade: number, at: number?)
 	if self.loop == name then
 		return
 	end
 	if self.loop then
-		self:stop(self.loop, fade or LOOP_FADE)
+		self:stop(self.loop, fade)
 	end
 	self.loop = name
 	if name then
-		self:play(name, fade or LOOP_FADE)
+		self:play(name, fade)
+		local track = self.tracks[name]
+		if track and at and track.Length > at then
+			track.TimePosition = at
+		end
 	end
 end
 

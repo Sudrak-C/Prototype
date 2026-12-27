@@ -1,15 +1,18 @@
 --!strict
--- The one update loop of all guns. Each part of client/Gun asks for its turn while it has
--- something to do and gives it back afterwards; with nobody asking, nothing runs.
+-- The one update loop of all guns, and of the Survivors' lean (client/Lean). Each part
+-- asks for its turn while it has something to do and gives it back afterwards; with
+-- nobody asking, nothing runs.
 --   Render   once a frame, after the camera (our own gun, the effects)
---   Pose     once a frame, after the animations (the arms, everyone's guns)
+--   Pose     once a frame, after the animations (the lean, the arms, everyone's guns)
 
 local RunService = game:GetService("RunService")
 
-type Turn = { name: string, run: (dt: number) -> () }
+type Turn = { name: string, run: (dt: number) -> (), first: boolean }
 type Stage = "Render" | "Pose"
 
-local Loop = {}
+local Loop = {
+	frame = 0, -- another number for every Pose stage
+}
 
 local NAME = "Gun"
 local turns: { [string]: { Turn } } = { Render = {}, Pose = {} }
@@ -32,6 +35,7 @@ local function start(stage: Stage)
 		end)
 	else
 		posing = RunService.PreSimulation:Connect(function(dt)
+			Loop.frame += 1
 			runAll(turns.Pose, dt)
 		end)
 	end
@@ -46,15 +50,20 @@ local function stop(stage: Stage)
 	end
 end
 
--- Runs `run` every frame from now on. Asking twice is the same as asking once.
-function Loop.add(stage: Stage, name: string, run: (dt: number) -> ())
+-- Runs `run` every frame from now on. Asking twice is the same as asking once. `first`:
+-- before all the others.
+function Loop.add(stage: Stage, name: string, run: (dt: number) -> (), first: boolean?)
 	local list = turns[stage]
 	for _, turn in list do
 		if turn.name == name then
 			return
 		end
 	end
-	table.insert(list, { name = name, run = run })
+	local place = #list + 1
+	while not first and place > 1 and list[place - 1].first do
+		place -= 1
+	end
+	table.insert(list, place, { name = name, run = run, first = first == true })
 	if #list == 1 then
 		start(stage)
 	end

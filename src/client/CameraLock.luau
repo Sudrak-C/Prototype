@@ -9,6 +9,7 @@
 -- its target for a moment (turnTo).
 -- With a gun out (client/Gun: setGun) it's always locked, whatever they chose, with
 -- GunConfig.Camera's shoulder; aiming also moves the camera closer, and shots kick it.
+-- setHeight moves it down with a body that crouches or crawls (client/SurvivorMovement).
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
 local GuiService = game:GetService("GuiService")
@@ -55,6 +56,9 @@ local side: number? = nil -- 1 = right, -1 = left, in between while it changes
 local room = 1 -- the share of it that fits before a wall
 local shift = Vector3.zero -- in the world, as last given to the camera
 local focusFromRoot: Vector3? = nil -- what the camera orbits without it
+-- How far up the body's posture moves the camera, on its way from one to the other.
+local height, heightFrom, heightGoal = 0, 0, 0
+local heightAt, heightSeconds = 0, 0
 local attackUntil = 0
 local bodyFree = false -- something else turns the body (client/SurvivorMovement)
 -- With a gun. The blends go from 0 to 1.
@@ -168,6 +172,13 @@ end
 -- While something else has the camera and the body has to stay as it is (client/GunLab).
 function CameraLock.setAway(on: boolean)
 	away = on
+end
+
+-- Moves the camera to `studs` above its normal place, in `seconds`: fast first, then
+-- slower (Quad Out).
+function CameraLock.setHeight(studs: number, seconds: number)
+	heightFrom, heightGoal = height, studs
+	heightAt, heightSeconds = os.clock(), seconds
 end
 
 function CameraLock.setGun(out: boolean, aiming: boolean)
@@ -443,6 +454,19 @@ local function roomFor(b: Body, move: Vector3): number
 	return if wall then math.clamp(wall.Distance / move.Magnitude, 0, 1) else 1
 end
 
+-- True if it moved.
+local function updateHeight(): boolean
+	if height == heightGoal then
+		return false
+	end
+	local t = if heightSeconds > 0 then math.clamp((os.clock() - heightAt) / heightSeconds, 0, 1) else 1
+	height = mix(heightFrom, heightGoal, 1 - (1 - t) ^ 2)
+	if t == 1 then
+		height = heightGoal
+	end
+	return true
+end
+
 -- Slides the camera over the shoulder. Runs just before Roblox's camera script,
 -- which then orbits the shifted point with its usual distance and collision.
 local function updateOffset(dt: number)
@@ -457,10 +481,12 @@ local function updateOffset(dt: number)
 	blend = approach(blend, if locked and not firstPerson then 1 else 0, step)
 	gunBlend = approach(gunBlend, if gunOut then 1 else 0, step)
 	aimBlend = approach(aimBlend, if gunAiming and locked then 1 else 0, dt / math.max(GunConfig.AimSeconds, 0.001))
+	local moved = updateHeight()
+	local low = Vector3.new(0, height, 0)
 	if blend == 0 then
-		if shift ~= Vector3.zero then
+		if moved or shift ~= Vector3.zero then
 			shift, room = Vector3.zero, 1
-			b.humanoid.CameraOffset = b.baseOffset
+			b.humanoid.CameraOffset = b.baseOffset + low
 		end
 		return
 	end
@@ -482,7 +508,7 @@ local function updateOffset(dt: number)
 	shift = move
 	-- CameraOffset is relative to the body. Converted, so the camera doesn't
 	-- swing while the body is still turning.
-	b.humanoid.CameraOffset = b.baseOffset + b.root.CFrame:VectorToObjectSpace(move)
+	b.humanoid.CameraOffset = b.baseOffset + low + b.root.CFrame:VectorToObjectSpace(move)
 end
 
 -- Runs after Roblox's camera script: where its focus is without our shift.
@@ -545,6 +571,7 @@ local function onCharacter(char: Model)
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0
 	blend, room, shift, focusFromRoot = 0, 1, Vector3.zero, nil
+	height, heightFrom, heightGoal = 0, 0, 0
 	gunOut, gunAiming = false, false
 	local humanoid = char:WaitForChild("Humanoid", 10)
 	local root = char:WaitForChild("HumanoidRootPart", 10)

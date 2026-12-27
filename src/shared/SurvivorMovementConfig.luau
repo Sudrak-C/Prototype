@@ -3,6 +3,7 @@
 -- body uses it (the one with the attribute MoveState); Hunters and Saviors never do.
 -- How it works, and how a gun reads it: SURVIVOR_MOVEMENT.md.
 --   client/SurvivorMovement         the moves themselves
+--   client/Lean                     the lean of every Survivor nearby
 --   server/Round/SurvivorMoves      checks them, takes the stamina, sets MoveState
 --   server/Round/SurvivorBody       the R6 body
 --
@@ -23,6 +24,7 @@ export type Vault = {
 local SurvivorMovementConfig = {
 	Keys = {
 		Crouch = { Enum.KeyCode.C }, -- crouch on/off, or slide while sprinting
+		Crawl = { Enum.KeyCode.Z }, -- crawl on/off; Crouch while crawling = back to a crouch
 		-- Slide jump, wall jump, off a wall run. Jumping itself is Roblox's own.
 		Jump = { Enum.KeyCode.Space, Enum.KeyCode.ButtonA },
 	},
@@ -31,7 +33,35 @@ local SurvivorMovementConfig = {
 	Walk = { Speed = 16 },
 	Sprint = { Speed = 24 }, -- drain and regeneration: MatchConfig.Sprint
 
-	Crouch = { Enabled = true, Speed = 8 },
+	-- CameraDown: how far the camera goes down with the body, in CameraSeconds.
+	Crouch = {
+		Enabled = true,
+		Speed = 8,
+		CameraDown = 1.5,
+		CameraSeconds = 0.25, -- also when standing up again
+	},
+	Crawl = {
+		Enabled = true,
+		Speed = 4,
+		SpeedMeanwhile = 0, -- while going down or up
+		-- Going down or up. The clip is fitted in. Straight from standing they first go
+		-- into the crouch, FromStanding seconds of the DownSeconds.
+		DownSeconds = 0.45,
+		FromStanding = 0.12,
+		UpSeconds = 0.45,
+		CameraDown = 2.8,
+		CameraSeconds = 0.35, -- also from the crawl back to the crouch
+	},
+	-- For both.
+	Posture = {
+		Cooldown = 0.2, -- between two of these keys
+		MaxAirTime = 0.5, -- off the ground this long: up again...
+		AirCameraSeconds = 0.2, -- ...and the camera with it
+		-- Room they need above the floor to get up into this. A crawl is 2.3 high.
+		StandRoom = 5.05,
+		CrouchRoom = 4.4,
+		RoomRadius = 0.4, -- how thick the look for that is
+	},
 
 	Slide = {
 		Enabled = true,
@@ -195,16 +225,23 @@ local SurvivorMovementConfig = {
 
 	-- "" = none. Looping and priority: LOOPED and PRIORITY in client/SurvivorMovement/Anims.
 	Animations = {
-		Idle = "rbxassetid://132035919924509",
-		Walk = "rbxassetid://83921043896901",
-		SprintStart = "rbxassetid://103257304134112",
-		-- The kit's SprintStop clip (rbxassetid://107185739784942) was taken out on purpose.
-		Sprint = "rbxassetid://138345375971151",
-		CrouchIdle = "rbxassetid://132511067279609",
-		CrouchWalk = "rbxassetid://102690788848622",
-		Jump = "rbxassetid://99584600676265",
-		Fall = "rbxassetid://80383214706963",
-		LandHard = "rbxassetid://108904698582558",
+		-- From "Ultimate R6 Movement System" (named SurvivorR6_... in the group).
+		Idle = "rbxassetid://76020145357824",
+		Walk = "rbxassetid://100161641829880",
+		Sprint = "rbxassetid://75047855584504",
+		Jump = "rbxassetid://103015936959393",
+		Fall = "rbxassetid://139251570009539",
+		Climb = "rbxassetid://102313163799291",
+		CrouchIdle = "rbxassetid://116586046531053",
+		CrouchWalk = "rbxassetid://119349447361857",
+		CrouchToCrawl = "rbxassetid://120238940434441",
+		CrawlIdle = "rbxassetid://97081763523226",
+		Crawl = "rbxassetid://95082472104737",
+		CrawlToCrouch = "rbxassetid://119886584425827",
+		LandSoft = "rbxassetid://80867835713514",
+		LandShort = "rbxassetid://96263529917270",
+		LandLong = "rbxassetid://121520846549979",
+		-- From the parkour kit (Survivor_... in the group).
 		SlideStart = "rbxassetid://78784570240485",
 		SlideLoop = "rbxassetid://96296600139087",
 		SlideJump = "rbxassetid://86192480430992",
@@ -219,14 +256,54 @@ local SurvivorMovementConfig = {
 
 	-- How the clips are played.
 	Playback = {
-		WalkSpeedAtOne = 14.5, -- the walk clip at normal speed fits this walk speed
-		WalkMax = 0.97,
-		SprintStartSeconds = 0.8, -- of the starting clip, before the loop
-		SprintEndBlend = 0.2, -- seconds from the sprint into standing or walking
-		MoveBlend = 0.15, -- seconds from a move's clip into what comes after
-		AirSprint = 0.25, -- speed of the sprint clip in the air
-		HardLandSpeed = 100, -- falling at least this fast plays LandHard
-		HardLandCancel = 0.35, -- moving stops it after this long
+		-- The speed at which a clip played at 1 fits the feet, as in the file they're from.
+		-- Walking backwards plays the walk in reverse.
+		WalkAt = 14.5,
+		SprintAt = 27 / 1.3,
+		CrouchWalkAt = 6,
+		CrawlAt = 3,
+		ClimbAt = 12,
+		-- Seconds from one clip into the next, also from that file.
+		Fades = {
+			["Idle>Walk"] = 0.25,
+			["Walk>Idle"] = 0.3,
+			["Walk>Sprint"] = 0.18,
+			["Sprint>Walk"] = 0.22,
+			["Sprint>Idle"] = 0.3,
+		} :: { [string]: number },
+		FadeTo = { Jump = 0.1, Fall = 0.3, Climb = 0.1 } :: { [string]: number },
+		FadeLow = 0.2, -- into, out of and within the crouch and the crawl
+		FadeElse = 0.28,
+		CrawlClipFade = 0.1, -- into the clips that go down and up
+		MoveBlend = 0.15, -- from a parkour move's clip into what comes after
+		-- Landings: which clip, by how far below the start of the fall. They only play:
+		-- no damage and no slower walking.
+		Land = {
+			ShortFrom = 4,
+			LongFrom = 15,
+			MinAirTime = 0.15, -- a step down isn't a landing
+			Cancel = 0.1, -- moving stops the clip, but it's seen this long
+		},
+	},
+
+	-- The Survivor leans into the way they move, turns the legs and the torso that way,
+	-- and throws themselves forward when a sprint starts. Every number is the one of the
+	-- "Turning" script of the same file, and shared/LeanMath does the same sums.
+	-- With a gun out the legs and hips keep it; the arms, head and gun stay on the aim.
+	Lean = {
+		Enabled = true,
+		Distance = 150, -- studs from the camera; further away nobody leans
+		-- How far they tilt: radians for every stud per second.
+		Tilt = { Walk = 0.020, Sprint = 0.007, Crouch = 0.025 },
+		TiltSpeed = 5, -- how fast the tilt follows
+		StateSpeed = 4, -- how fast it goes from one of the three to another
+		LegTurn = 40, -- degrees the legs turn towards the way they go...
+		TorsoTurn = 40, -- ...and the torso
+		LegShift = 40 / 140, -- studs the legs move to the side with it
+		Smoothing = 0.005, -- of the joints: the share that's left after a second
+		Lunge = 0.6, -- radians, at the start of a sprint
+		LungeFade = 4.0, -- how fast that's gone
+		HeadShare = 0.35, -- how much of the lunge the head goes along with
 	},
 
 	-- The arm with an item in it stays out in front, whatever the body does.

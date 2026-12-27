@@ -19,6 +19,7 @@ export type Joints = {
 	leftLeg: Joint,
 }
 export type Hold = {
+	lean: CFrame, -- how the body tilts with the way it moves, in its own space (client/Lean)
 	pitch: number, -- radians, up is +
 	yaw: number, -- radians from where the body faces, left is +
 	hold: number, -- all of these 0 to 1: how much of the pose there is at all
@@ -118,7 +119,9 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local aim = CFrame.Angles(0, input.yaw, 0) * CFrame.Angles(input.pitch, 0, 0)
 
 	-- The upper body turns sideways behind the gun and leans a little with it.
-	local turned = CFrame.Angles(0, input.yaw, 0)
+	-- It keeps the lean's tilt, or the hips would come apart from the legs.
+	local turned = input.lean
+		* CFrame.Angles(0, input.yaw, 0)
 		* CFrame.Angles(input.pitch * LEAN, 0, 0)
 		* CFrame.Angles(0, -math.rad(pose.Twist), 0)
 	local torso = CFrame.new(middle) * before.Rotation:Lerp(turned, steady * input.twist)

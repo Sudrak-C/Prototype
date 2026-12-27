@@ -23,7 +23,9 @@ local function update(dt: number)
 		if not char or not MoveRules.isSurvivorBody(char) then
 			continue
 		end
-		local goal = if char:FindFirstChild("HeldItem") then 1 else 0 -- server/Round/Items
+		-- Not in a crawl: the arms carry them then.
+		local crawling = char:GetAttribute(MoveRules.ATTRIBUTE) == "Crawl"
+		local goal = if not crawling and char:FindFirstChild("HeldItem") then 1 else 0 -- server/Round/Items
 		local blend = blends[char] or 0
 		local step = dt / math.max(Config.BlendSeconds, 0.001)
 		blend = if blend < goal then math.min(blend + step, goal) else math.max(blend - step, goal)

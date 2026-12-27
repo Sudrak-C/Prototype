@@ -1,13 +1,16 @@
 --!strict
--- The Survivor's crouch and parkour, checked. Their own client starts a move at once
+-- The Survivor's crouch, crawl and parkour, checked. Their own client starts a move at once
 -- (client/SurvivorMovement) and says so here; this makes sure it was allowed, takes
 -- the stamina, and cancels it if not. It also ends every move when something else
 -- happens to them (MoveRules.isBlocked), and sets the character attribute MoveState.
 -- Numbers: shared/SurvivorMovementConfig.
 --   MoveRequest (client -> server)   ("Start", id, move, wallPoint?, wallNormal?)
---                                    ("End", id) | ("Crouch", on)
+--                                    ("End", id) | ("Posture", "Stand" | "Crouch" | "Crawl")
 --   MoveRequest (server -> client)   ("Cancel", id)
---   character attributes             MoveState; Crouching (no sprinting, server/Sprint)
+--   character attributes             MoveState; Crouching (also in a crawl: no sprinting,
+--                                    server/Sprint); Crawling; Leaping (a slide jump)
+-- Whether there's room to stand up is only checked by the client: standing in a gap that's
+-- too low gives nobody anything.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,7 +28,9 @@ type Mover = {
 	root: BasePart,
 	cast: MoveRules.Cast,
 	castWide: MoveRules.Cast,
-	crouched: boolean,
+	castRoom: MoveRules.Cast,
+	posture: MoveRules.Posture,
+	settledAt: number?, -- when they're all the way down or up; nil = they are
 	move: string?, -- what they're doing now...
 	id: number, -- ...the client's number for it...
 	endsAt: number, -- ...and when it has to be over
@@ -112,13 +117,31 @@ local RULES: { [string]: Rule } = {
 local movers: { [Player]: Mover } = {}
 local remote: RemoteEvent
 
-local function setCrouched(mover: Mover, on: boolean)
-	if mover.crouched == on then
+local function slowDown(mover: Mover)
+	local speed: number? = nil
+	if mover.settledAt then
+		speed = Config.Crawl.SpeedMeanwhile
+	elseif mover.posture ~= "Stand" then
+		speed = if mover.posture == "Crawl" then Config.Crawl.Speed else Config.Crouch.Speed
+	end
+	Movement.slow(mover.char, if speed then speed / Config.Walk.Speed else nil, "CrouchSlow")
+end
+
+local function setPosture(mover: Mover, posture: MoveRules.Posture)
+	local last = mover.posture
+	if last == posture then
 		return
 	end
-	mover.crouched = on
-	mover.char:SetAttribute("Crouching", if on then true else nil)
-	Movement.slow(mover.char, if on then Config.Crouch.Speed / Config.Walk.Speed else nil, "CrouchSlow")
+	mover.posture = posture
+	mover.settledAt = nil
+	if posture == "Crawl" then
+		mover.settledAt = os.clock() + Config.Crawl.DownSeconds
+	elseif last == "Crawl" and posture == "Crouch" then
+		mover.settledAt = os.clock() + Config.Crawl.UpSeconds
+	end
+	mover.char:SetAttribute("Crawling", if posture == "Crawl" then true else nil)
+	mover.char:SetAttribute("Crouching", if posture ~= "Stand" then true else nil)
+	slowDown(mover)
 end
 
 local function finish(mover: Mover)
@@ -131,9 +154,13 @@ end
 
 local function publish(mover: Mover, blocked: boolean)
 	local sprinting = MoveRules.isSprinting(mover.char, mover.humanoid)
-	local state = MoveRules.stateOf(blocked, mover.move, mover.crouched, sprinting)
+	local state = MoveRules.stateOf(blocked, mover.move, mover.posture, sprinting)
 	if mover.char:GetAttribute(MoveRules.ATTRIBUTE) ~= state then
 		mover.char:SetAttribute(MoveRules.ATTRIBUTE, state)
+	end
+	local leaping = if mover.move == "SlideJump" then true else nil
+	if mover.char:GetAttribute(MoveRules.LEAPING) ~= leaping then
+		mover.char:SetAttribute(MoveRules.LEAPING, leaping)
 	end
 end
 
@@ -193,7 +220,7 @@ local function tryStart(mover: Mover, id: number, name: string, point: any, norm
 		mover.wallMoveAt = now
 	end
 	finish(mover)
-	setCrouched(mover, false)
+	setPosture(mover, "Stand")
 	mover.move, mover.id = name, id
 	mover.endsAt = now + rule.Seconds + late
 	mover.readyAt[name] = now + rule.Cooldown
@@ -232,9 +259,13 @@ local function step()
 				remote:FireClient(player, "Cancel", mover.id)
 				finish(mover)
 			end
-			setCrouched(mover, false)
+			setPosture(mover, "Stand")
 		elseif mover.move and now >= mover.endsAt then
 			finish(mover)
+		end
+		if mover.settledAt and now >= mover.settledAt then
+			mover.settledAt = nil
+			slowDown(mover)
 		end
 		if MoveRules.isSprinting(mover.char, mover.humanoid) then
 			mover.sprintedAt = now
@@ -261,7 +292,9 @@ function SurvivorMoves.attach(player: Player, char: Model)
 		root = root,
 		cast = MoveRules.caster(char),
 		castWide = MoveRules.caster(char, WIDE),
-		crouched = false,
+		castRoom = MoveRules.caster(char, Config.Posture.RoomRadius),
+		posture = "Stand",
+		settledAt = nil,
 		move = nil,
 		id = 0,
 		endsAt = 0,
@@ -291,16 +324,28 @@ function SurvivorMoves.init()
 			end
 		elseif kind == "End" and what == mover.id then
 			finish(mover)
-		elseif kind == "Crouch" and typeof(what) == "boolean" then
-			local allowed = Config.Crouch.Enabled and not mover.move and not MoveRules.isBlocked(player, mover.char)
-			setCrouched(mover, what and allowed)
+		elseif kind == "Posture" then
+			if what == "Stand" then
+				setPosture(mover, "Stand")
+			elseif what == "Crouch" or what == "Crawl" then
+				local settings = if what == "Crawl" then Config.Crawl else Config.Crouch
+				-- (Out of a crawl they always get back up through the crouch.)
+				local allowed = settings.Enabled or mover.posture == "Crawl"
+				if allowed and not mover.move and not MoveRules.isBlocked(player, mover.char) then
+					setPosture(mover, what)
+				end
+			end
 		end
 	end)
-	-- Pressing sprint stands up.
+	-- Pressing sprint stands up out of a crouch, where there's room.
 	Sprint.onPress = function(player)
 		local mover = movers[player]
-		if mover then
-			setCrouched(mover, false)
+		if
+			mover
+			and mover.posture == "Crouch"
+			and MoveRules.hasRoom(mover.castRoom, mover.root.Position, Config.Posture.StandRoom)
+		then
+			setPosture(mover, "Stand")
 		end
 	end
 	RunService.Heartbeat:Connect(step)
