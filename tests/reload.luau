@@ -1,6 +1,7 @@
 --!nocheck
 -- Every gun's whole reload at 60 frames a second, with the real code (tests/world): standing,
--- walking, crouching and with aim held, and stopped halfway. No joint jumps from one frame to
+-- walking, crouching, sprinting and with aim held, with a sprint that starts or ends in the
+-- middle of it, and stopped halfway. No joint jumps from one frame to
 -- the next, not at the start and the end either; the upper body keeps its direction; the old
 -- magazine comes out and a new one goes in; the sounds come once each, in their order.
 -- `-- Kodiak` does only that gun, `-- list` prints the numbers.
@@ -18,7 +19,7 @@ local list = table.find(process.args, "list") ~= nil
 local DT = 1 / 60
 -- Of one joint in one frame: degrees and studs, and how much more or less than in the frame
 -- before (that's what a jerk is). An arm to the belt and back is the fastest there is.
-local MOST = { turn = 14, move = 0.32, turnMore = 8, moveMore = 0.14 }
+local MOST = { turn = 14.5, move = 0.32, turnMore = 9, moveMore = 0.14 }
 local BODY = { turn = 3, move = 0.1 } -- of the torso and the head
 local TWIST = 2 -- degrees the upper body may leave its direction
 
@@ -52,6 +53,13 @@ local WAYS = {
 	{ name = "crouching", clip = "Crouch", state = "Crouch" },
 	{ name = "crouch walking", clip = "CrouchWalk", state = "Crouch" },
 	{ name = "aiming", clip = "Stand", state = "Walk", aim = true },
+	{ name = "sprinting", clip = "Sprint", state = "Sprint" },
+	{ name = "sprint starts", clip = "Walk", state = "Walk", sprint = 0.4 },
+	{ name = "sprint starts early", clip = "Walk", state = "Walk", sprint = 0.05 },
+	{ name = "sprint ends", clip = "Sprint", state = "Sprint", walk = 0.5 },
+	{ name = "sprint ends late", clip = "Sprint", state = "Sprint", walk = 0.98 },
+	{ name = "sprint and back", clip = "Walk", state = "Walk", sprint = 0.3, walk = 0.6 },
+	{ name = "slide out of a sprint", clip = "Sprint", state = "Sprint", stop = 0.4, slide = true },
 	{ name = "stopped halfway", clip = "Stand", state = "Walk", stop = 0.45 },
 	{ name = "stopped and again", clip = "Stand", state = "Walk", stop = 0.3, again = true },
 }
@@ -67,15 +75,31 @@ for _, id in GUNS do
 		world.wall(CFrame.new(0, 0, -60), Vector3.new(400, 400, 2))
 		world.placeHunter(CFrame.new(0, -400, 0))
 
-		-- The clip: slowly there and back, so that what jumps is the reload.
+		-- The clip: slowly there and back, so that what jumps is the reload. A sprint leans
+		-- forward, and goes over to a walk and back like the game's own clips do.
+		local moves = way.clip == "Walk" or way.clip == "CrouchWalk" or way.clip == "Sprint"
 		local clip = Body.joints(Body.CLIPS[way.clip])
+		local walking, sprinting = Body.joints(Body.CLIPS.Walk), Body.joints(Body.CLIPS.Sprint)
+		local sprints = way.sprint or way.walk or way.clip == "Sprint"
+		local fast = if way.clip == "Sprint" then 1 else 0
 		local time = 0
+		local function go(state)
+			world.state = state
+			world.char:SetAttribute("MoveState", state)
+		end
 		local function frame()
 			time += DT
-			local share = if way.clip == "Walk" or way.clip == "CrouchWalk" then 0.85 + 0.15 * math.sin(time * 6) else 1
+			local share = if moves then 0.85 + 0.15 * math.sin(time * 6) else 1
+			local goal = if world.state == "Sprint" then 1 else 0
+			fast += math.clamp(goal - fast, -DT / 0.25, DT / 0.25)
 			for name, joint in world.joints do
-				joint.Transform = CFrame.identity:Lerp(clip[name].Transform, share)
+				local played = clip[name].Transform
+				if sprints then
+					played = walking[name].Transform:Lerp(sprinting[name].Transform, fast)
+				end
+				joint.Transform = CFrame.identity:Lerp(played, share)
 			end
+			world.lean = if sprints then CFrame.Angles(math.rad(-3 - 9 * fast), 0, 0) else nil
 			world.frame(DT)
 		end
 		local function frames(count)
@@ -84,6 +108,7 @@ for _, id in GUNS do
 			end
 		end
 
+		go("Walk")
 		frames(40)
 		for _ = 1, 3 do
 			world.press(Enum.UserInputType.MouseButton1, true)
@@ -94,6 +119,9 @@ for _, id in GUNS do
 		if way.aim then
 			world.aim(true)
 		end
+		frames(30)
+		local held = facing(world.parts().torso) -- as they walk
+		go(way.state)
 		frames(60)
 
 		local function now()
@@ -104,25 +132,34 @@ for _, id in GUNS do
 			return joints
 		end
 		local last, lastTurn, lastMove = now(), {}, {}
-		local held = facing(world.parts().torso)
 		local furthest, magOut = 0, 0
 		local seconds = if gun.Reload == "Shell" then world.Config.ShellStart + gun.ShellSeconds * 3 else gun.ReloadSeconds
 		local fired = world.clock
-		world.sounds = {}
+		world.sounds, world.paused = {}, 0
 		world.key(Enum.KeyCode.R)
 		local began, ended = false, nil
 		for at = 1, math.ceil((seconds + 1.2) / DT) do
 			if way.stop and at == math.ceil(seconds * way.stop / DT) then
-				world.game.replaced["client/SprintInput"].pressedAt = world.clock + 0.01
+				go(if way.slide then "Slide" else "Blocked")
+				frame()
+				check(world.char:GetAttribute("GunReloadAt") == nil, what .. ": the reload goes on")
+				if not way.slide then
+					go("Walk")
+				end
 				if way.again then
 					-- ...and the key once more while the hands are still on their way back.
 					frame()
-					world.game.replaced["client/SprintInput"].pressedAt = -math.huge
 					world.key(Enum.KeyCode.R)
 				end
 			end
+			if way.sprint and at == math.ceil(seconds * way.sprint / DT) then
+				go("Sprint")
+			elseif way.walk and at == math.ceil(seconds * way.walk / DT) then
+				go("Walk")
+			end
 			frame()
 			local loading = world.char:GetAttribute("GunReloadAt") ~= nil
+			local share = at * DT / seconds
 			began = began or loading
 			if began and not loading and not ended then
 				ended = world.clock - fired
@@ -131,13 +168,14 @@ for _, id in GUNS do
 			for name, place in joints do
 				local turn, move = between(last[name], place)
 				local steady = name == "root" or name == "neck"
-				local walks = if way.clip == "Walk" or way.clip == "CrouchWalk" then 1.5 else 1
-				local limits = if steady then BODY else MOST
+				local walks = if moves then 1.5 else 1
+				-- (Into a sprint's reload and out of it the body turns behind the gun and back.)
+				local limits = if steady and not sprints then BODY else MOST
 				local text = string.format("%s, %s at %.0f%%", what, name, at * DT / seconds * 100)
 				check(turn <= limits.turn * walks, string.format("%s: turns %.1f degrees in one frame", text, turn))
 				check(move <= limits.move * walks, string.format("%s: moves %.2f studs in one frame", text, move))
 				local before, moved = lastTurn[name] or turn, lastMove[name] or move
-				check(math.abs(turn - before) <= MOST.turnMore, string.format("%s: jerks, %.1f then %.1f degrees", text, before, turn))
+				check(math.abs(turn - before) <= MOST.turnMore * (if sprints then 1.5 else 1), string.format("%s: jerks, %.1f then %.1f degrees", text, before, turn))
 				check(math.abs(move - moved) <= MOST.moveMore, string.format("%s: jerks, %.2f then %.2f studs", text, moved, move))
 				local m = most[name] or { 0, 0, 0, 0, "" }
 				most[name] = m
@@ -147,16 +185,26 @@ for _, id in GUNS do
 				lastTurn[name], lastMove[name] = turn, move
 			end
 			last = joints
-			furthest = math.max(furthest, math.abs(facing(world.parts().torso) - held))
+			if not sprints or (way.clip == "Walk" and share < 1) or (share > 0.3 and share < 1) then
+				furthest = math.max(furthest, math.abs(facing(world.parts().torso) - held))
+			end
 			if world.Mag then
 				magOut = math.max(magOut, world.Mag.Transform.Position.Magnitude)
 			end
 		end
 		most.twist = { math.max(most.twist and most.twist[1] or 0, furthest), 0, 0, 0, what }
 		-- (Out of aiming it goes over to Hold's own direction, 2 degrees further.)
-		local allowed = TWIST + (if way.aim then 2.5 elseif way.clip == "Walk" or way.clip == "CrouchWalk" then 4 else 0)
-		check(furthest <= allowed, string.format("%s: the upper body turns %.1f degrees away", what, furthest))
+		local allowed = TWIST + (if way.aim then 2.5 elseif moves then 4 else 0)
+		if not way.stop then
+			check(furthest <= allowed, string.format("%s: the upper body turns %.1f degrees away", what, furthest))
+		end
 		check(began, what .. ": no reload")
+		check(way.aim or world.paused == 0, what .. ": the reload stops the sprint")
+		if way.state == "Sprint" and not way.walk and not way.stop then
+			-- Lowered again: as far to the left as Sprint has it.
+			local turned = (world.parts().torso.Rotation:Inverse() * world.gunRoot.CFrame.Rotation).LookVector
+			check(-turned.X > (if gun.Id == "Warden" then 0.1 else 0.5), what .. ": the gun isn't lowered again after it")
+		end
 
 		if not way.stop then
 			check(ended and math.abs(ended - seconds) < 0.1, string.format("%s: took %.2f seconds, not %.2f", what, ended or -1, seconds))

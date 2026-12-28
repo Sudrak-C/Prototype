@@ -1,8 +1,9 @@
 --!strict
 -- What's in the middle of the screen with a gun out, all of it plain flat white:
 --   most guns   four short lines around a dot; only the dot while aiming
---   shotguns    two curved lines, parts of one circle: the real spread, so the pellets
---               land inside it whatever the screen, the zoom and the field of view
+--   shotguns    four curved lines, one in each corner, around a dot. They're parts of one
+--               circle: the real spread, so the pellets land inside it whatever the
+--               screen, the zoom and the field of view
 --   a reload    a thin bar below, and the crosshair fades while the gun can't fire
 --   a hit       a small X, bigger for a headshot, red for a kill
 -- It opens and closes smoothly. Only what changed is written, and in whole pixels, so
@@ -31,8 +32,7 @@ local moved = Vector2.zero -- pixels from the middle
 local wasScreen = Vector2.zero
 local lines: { { frame: Frame, way: Vector2 } } = {}
 local dot: Frame
-local ring: Frame
-local ringStroke: UIStroke
+local rings: { { frame: Frame, stroke: UIStroke } } = {}
 local marks: { { frame: Frame, way: Vector2 } } = {}
 local track: Frame
 local fill: Frame
@@ -113,9 +113,11 @@ local function drawRing(fieldOfView: number)
 	local radius = Crosshair.radius(shown, fieldOfView, gui.AbsoluteSize.Y)
 	if radius ~= wasRadius then
 		wasRadius = radius
-		-- (The stroke is around the frame.)
-		local size = radius * 2 - H.Ring.Thickness
-		ring.Size = UDim2.fromOffset(size, size)
+		-- (The stroke is around the frame. An even size, or it isn't exactly in the middle.)
+		local size = radius * 2 - H.Ring.Thickness // 2 * 2
+		for _, ring in rings do
+			ring.frame.Size = UDim2.fromOffset(size, size)
+		end
 	end
 end
 
@@ -146,7 +148,11 @@ function Crosshair.update(gun: Config.Gun?, spread: number, blocked: boolean, re
 		shownGun = gun
 		shown, fade, aimed = spread, goalFade, goalAimed
 		wasLineFade = -1
-		ring.Visible = shotgun
+		for _, ring in rings do
+			ring.frame.Visible = shotgun
+		end
+		local size = if shotgun then H.Ring.Dot else H.Dot
+		dot.Size = UDim2.fromOffset(size, size)
 	end
 	shown = towards(shown, spread, if spread > shown then H.OpenSpeed else H.CloseSpeed, dt)
 	fade = towards(fade, goalFade, H.FadeSpeed, dt)
@@ -161,7 +167,9 @@ function Crosshair.update(gun: Config.Gun?, spread: number, blocked: boolean, re
 	if fade ~= wasDotFade then
 		wasDotFade = fade
 		dot.BackgroundTransparency = fade
-		ringStroke.Transparency = fade
+		for _, ring in rings do
+			ring.stroke.Transparency = fade
+		end
 	end
 	local lineFade = if shotgun then 1 else 1 - (1 - fade) * (1 - aimed)
 	if lineFade ~= wasLineFade then
@@ -233,15 +241,17 @@ function Crosshair.hit(kind: string)
 	hitAt, hitLook, hitShown = now, look, false
 end
 
--- A round frame with only a stroke, whose top and bottom a gradient hides: what's left are
--- two curved lines of the same circle, H.Ring.Degrees long each.
-local function makeRing()
-	ring = box(all, UDim2.fromOffset(0, 0))
+-- A round frame with only a stroke, of which a gradient hides all but the left and the right
+-- end: two curved lines of the same circle, H.Ring.Degrees long each. Turned by `degrees`
+-- they're in two opposite corners.
+local function makeRing(degrees: number)
+	local ring = box(all, UDim2.fromOffset(0, 0))
 	ring.Name = "Ring"
 	ring.BackgroundTransparency = 1
+	ring.Rotation = degrees
 	ring.Visible = false
 	round(ring)
-	ringStroke = Instance.new("UIStroke")
+	local ringStroke = Instance.new("UIStroke")
 	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	ringStroke.Color = H.Color
 	ringStroke.Thickness = H.Ring.Thickness
@@ -259,6 +269,7 @@ local function makeRing()
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	gradient.Parent = ringStroke
+	table.insert(rings, { frame = ring, stroke = ringStroke })
 end
 
 function Crosshair.init()
@@ -281,7 +292,8 @@ function Crosshair.init()
 		frame.AnchorPoint = (Vector2.one - way) / 2 -- by its inner end: offsets are whole pixels
 		table.insert(lines, { frame = frame, way = way })
 	end
-	makeRing()
+	makeRing(45)
+	makeRing(-45)
 	dot = box(all, UDim2.fromOffset(H.Dot, H.Dot))
 	dot.Name = "Dot"
 	for _, way in { Vector2.new(1, 1), Vector2.new(-1, 1), Vector2.new(1, -1), Vector2.new(-1, -1) } do

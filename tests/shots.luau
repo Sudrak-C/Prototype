@@ -106,7 +106,9 @@ local function shoot(world, what, bodies)
 	-- The barrel, once it's up: at the same place, if that's not right in front of it.
 	if (goal - start).Magnitude >= 6 then
 		-- (Once the gun has come back from the kick.)
-		world.frames(math.ceil(world.Config.Kick.Seconds * world.gun.Recoil.Slower * 60) + 3)
+		local smooth = world.gun.Recoil.Smooth
+		local seconds = if smooth then smooth.Peak + smooth.Settle else world.Config.Kick.Seconds
+		world.frames(math.ceil(seconds * world.gun.Recoil.Slower * 60) + 3)
 		local muzzle, barrel = world.muzzleNow(), world.gunRoot.CFrame.LookVector
 		local now, from = crosshair(world)
 		local way = if now then (now - muzzle).Unit else barrel
@@ -237,11 +239,14 @@ for _, id in GUNS do
 	end
 end
 
--- 3. The crosshair on the screen, while a burst shakes the view: on what's being shot at.
+-- 3. The crosshair on the screen, while a burst shakes the view and the aim climbs: on what's
+-- being shot at, near and far.
 for _, id in GUNS do
-	for _, aiming in { false, true } do
+	for _, case in { { false, 40 }, { true, 8 }, { true, 40 }, { true, 140 } } do
+		local aiming, away = table.unpack(case)
 		local world = newWorld(id)
-		world.wall(CFrame.new(0, 0, -40), Vector3.new(400, 400, 2))
+		away = math.min(away, world.gun.Range * 0.85)
+		world.wall(CFrame.new(0, 0, -away), Vector3.new(400, 400, 2))
 		world.aim(aiming)
 		world.look = look(5, 10)
 		world.settle()
@@ -264,7 +269,7 @@ for _, id in GUNS do
 				local shown = all.Position
 				local off = math.sqrt((place.X * scale - shown.X.Offset) ^ 2 + (-place.Y * scale - shown.Y.Offset) ^ 2)
 				worst.pixels = math.max(worst.pixels, off)
-				check(off < 2, string.format("%s %s frame %d: the crosshair is %.1f pixels beside the bullet", id, if aiming then "aim" else "hip", frame, off))
+				check(off < 2, string.format("%s %s wall %.0f frame %d: the crosshair is %.1f pixels beside the bullet", id, if aiming then "aim" else "hip", away, frame, off))
 			end
 		end
 	end

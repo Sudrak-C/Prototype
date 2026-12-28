@@ -40,7 +40,8 @@ export type Aim = {
 	shot: number?, -- held this many seconds after a shot (the test panel)
 	frozen: boolean?, -- the same for the movement clip: it stays as it is
 }
-type Jolt = { kick: number, tilt: number, roll: number } -- studs back, degrees up and over
+-- Studs back, degrees up and over, and degrees the upper body is pushed back.
+type Jolt = { kick: number, tilt: number, roll: number, push: number }
 export type Options = {
 	own: boolean?, -- our own: follows the aim at once, and its sounds are everywhere
 	speed: (() -> number)?, -- of everything it does; nil = 1
@@ -77,6 +78,7 @@ type Rig = {
 	hold: number,
 	aimed: number,
 	lowered: number,
+	soft: boolean, -- up for a reload in a sprint, or down after it: slower
 	prone: number,
 	carried: number,
 	leftFree: number,
@@ -121,7 +123,7 @@ local LEVEL_UP, LEVEL_DOWN = 0.05, 0.25 -- seconds
 local SWAY_STILL = 0.35
 local SWAY_SECONDS = 0.4 -- from one to the other
 local SWAY_SPEED = Vector3.new(1.7, 1.1, 2.3) -- radians/second: up and down, sideways, over
-local NO_JOLT: Jolt = { kick = 0, tilt = 0, roll = 0 }
+local NO_JOLT: Jolt = { kick = 0, tilt = 0, roll = 0, push = 0 }
 
 local NAMES: { BodyJoints.Name } = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
 
@@ -262,6 +264,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		hold = if last then last.hold else 0, -- from one gun to the other
 		aimed = 0,
 		lowered = 1, -- comes up from below
+		soft = false,
 		prone = if last then last.prone else 0,
 		carried = 0,
 		leftFree = 0,
@@ -327,7 +330,7 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 	local elapsed = aim.reload
 	local key = if elapsed then aim.reloadKey else nil
 	if key ~= rig.reload then
-		if rig.reload ~= nil and key == nil and gun.Mode == "Pump" and now - rig.shotAt > 0.3 and not LOWERED[aim.state] then
+		if rig.reload ~= nil and key == nil and gun.Mode == "Pump" and now - rig.shotAt > 0.3 and (aim.state == "Sprint" or not LOWERED[aim.state]) then
 			work(rig, 0) -- the last shell is in
 		end
 		rig.reload = key
@@ -399,8 +402,8 @@ end
 -- How far the last shot has thrown the gun, `since` seconds after it. It goes on from
 -- where the one before had got to.
 local function settle(rig: Rig, since: number)
-	local share = GunMath.kick(since, rig.gun.Recoil.Slower)
-	local before = math.clamp(1 - since / Config.Kick.Peak, 0, 1)
+	local share = GunMath.kick(since, rig.gun.Recoil)
+	local before = GunMath.leftOver(since, Config.Kick.Peak, rig.gun.Recoil)
 	if share == 0 and before == 0 then
 		rig.jolt = NO_JOLT
 		return
@@ -410,16 +413,19 @@ local function settle(rig: Rig, since: number)
 		kick = most.kick * share + was.kick * before,
 		tilt = most.tilt * share + was.tilt * before,
 		roll = most.roll * share + was.roll * before,
+		push = most.push * share + was.push * before,
 	}
 end
 
 local function throw(rig: Rig)
-	local K, size = Config.Kick, rig.gun.Recoil.Punch
+	local K, recoil = Config.Kick, rig.gun.Recoil
+	local size = recoil.Punch * Config.Punch.Share
 	rig.joltBefore = rig.jolt
 	rig.joltMost = {
-		kick = K.Back * size,
+		kick = math.min(K.Back * size, K.BackMost),
 		tilt = (K.UpLeast + math.random() * (K.Up - K.UpLeast)) * size,
-		roll = (math.random() * 2 - 1) * K.Roll * size,
+		roll = (math.random() * 2 - 1) * K.Roll * size * (recoil.Shake or 1),
+		push = (recoil.Shoulder or 0) * size,
 	}
 end
 
@@ -455,13 +461,23 @@ local function update(rig: Rig, dt: number)
 	end
 
 	local lying = aim.state == "Crawl"
-	rig.lowered = approach(rig.lowered, if LOWERED[aim.state] then 1 else 0, raise)
+	-- A reload brings it up in a sprint too, as softly as the hands go over to it and back.
+	-- (It goes down again once the left hand is halfway back.)
+	local loading = aim.state == "Sprint" and (aim.reload ~= nil or (rig.soft and rig.mixed < 0.5))
+	local low = if LOWERED[aim.state] and not loading then 1 else 0
+	if loading then
+		rig.soft = true
+	elseif rig.lowered == low then
+		rig.soft = false
+	end
+	rig.lowered = approach(rig.lowered, low, if rig.soft then dt / Config.Reload.MixSeconds else raise)
 	rig.prone = approach(rig.prone, if lying then 1 else 0, dt / PRONE_SECONDS)
 	-- Getting up it comes back as slowly as the body, or it would whip around.
 	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, if lying then raise else dt / PRONE_SECONDS)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
 	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / (Config.AimSeconds * heavy))
-	local leveled = sinceShot < LEVEL_FOR
+	local smoothly = rig.gun.Recoil.Smooth -- (not down again before the kick is over)
+	local leveled = sinceShot < (if smoothly then math.max(LEVEL_FOR, smoothly.Peak + smoothly.Settle + 0.1) else LEVEL_FOR)
 	rig.level = approach(rig.level, if leveled then 1 else 0, dt / (if leveled then LEVEL_UP else LEVEL_DOWN))
 	local lean = Lean.tiltOf(rig.char)
 	local wantedPitch, wantedYaw = aim.pitch, aim.yaw
@@ -502,6 +518,7 @@ local function update(rig: Rig, dt: number)
 		kick = rig.jolt.kick,
 		tilt = math.rad(rig.jolt.tilt),
 		roll = math.rad(rig.jolt.roll),
+		push = math.rad(rig.jolt.push),
 		stock = rig.stock,
 		level = smooth(rig.level),
 		sway = swayOf(rig, dt),

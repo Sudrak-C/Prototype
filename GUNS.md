@@ -13,9 +13,9 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 |---|---|
 | 1, 2 | take the gun; the same key again puts it away |
 | Left mouse button | fire; hold it with an automatic gun |
-| Right mouse button | hold to aim: the camera goes close and wide |
+| Right mouse button | hold to aim: everything gets bigger, but not your own body |
 | Mouse wheel | the camera closer or further away, with the gun out |
-| R | reload; firing on empty does it too |
+| R | reload, also while sprinting; firing on empty does it too |
 
 | Name | Model | |
 |---|---|---|
@@ -40,7 +40,8 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | `shared/GunQuality.luau` | the limits: how many effects at once, how far away they show, how often the network is told |
 | `shared/GunPacket.luau` | shots packed small for the other players |
 | `client/SoundPool.luau`, `VfxPool.luau` | sounds and effect parts, used again and again |
-| `client/CameraLock.luau`, `PlayerCamera.luau` | the camera with a gun: where it is, aiming, the climb |
+| `client/CameraLock.luau`, `PlayerCamera.luau` | the camera with a gun: where it is, aiming, turning it by the climb |
+| `client/Gun/Climb.luau` | how far the aim climbs while firing |
 | `client/CameraShake.luau` | the punch of a shot |
 | `tests/` | checks that run without Studio, see the end |
 
@@ -57,7 +58,7 @@ everything they do:
 | Stance | When |
 |---|---|
 | `Hold`, `Aim` | also while walking, crouching, sliding and jumping |
-| `Sprint` | lowered: sprint, vault, wall run, blocked |
+| `Sprint` | lowered: sprint (but not in a reload), vault, wall run, blocked |
 | `Crawl` | lying still. While crawling on, the right hand carries it lowered |
 | `Up`, `Out`, `Front` | the three poses of a reload; the body keeps the `Twist` it had |
 
@@ -91,9 +92,20 @@ everything they do:
 The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and `Effects` in
 `GunConfig`.
 
-- **The camera makes the punch, the gun barely moves.** `Punch` is what one shot of the Ranger does
-  to the view; `Recoil.Punch` of a gun is x that, `Recoil.Slower` x its time. It never moves the
-  aim. Only the climb does that (`Recoil.Up`, at most `Recoil.Climb`).
+- **The kick** of a shot shakes the view and throws the gun, but never moves the aim. `Punch` and
+  `Kick` are the Ranger's; `Recoil.Punch` of a gun is x that, `Recoil.Slower` x its time. The
+  shotguns have `Recoil.Smooth` instead: one soft move up, one back. `Shoulder` pushes the upper
+  body back too (shotguns and the Hail). "camera shake" in the panel scales all of it.
+- **The climb** moves the real aim up while they fire, so they have to pull the mouse down.
+  `Recoil.Rise` is degrees a second, for the shotguns degrees a shot. It starts softly, is the same
+  at every frame rate and while aiming, 20% less crouching, and goes on for the whole magazine. When
+  they stop, `Recoil.Return` of it comes back, but never to below where they started. A shotgun has
+  stopped after 0.45 seconds without a shot (`Climb.Pause`), so the Mule comes back after each one.
+  The Warden has the old way: a small step per shot (`Up`, `Climb`, `Recover`).
+- **Aiming** narrows the view to 55 degrees, so targets are bigger. The own body stays as big as it
+  was with 87 (`Aim.BackFov`), because the camera goes further back for it by itself
+  (`GunMath.camera`): 4 studs instead of 2.2. Change `Aim.Fov`, or "AIM ZOOM" in the panel, and the
+  rest follows. What's in front of or behind the middle of the body moves a little on the screen.
 - The camera's places are counted from the HumanoidRootPart. With a gun out it's over the **right
   shoulder** (`Camera.Hold`: 1.75 right, 2.4 up, 5.3 back), so the crosshair is never on the own
   body. The wheel changes only how far back. Aiming goes on from there in one move. Walls bring it
@@ -105,8 +117,8 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
   shot shakes the view it stays on the place the bullets go to.
 - **The crosshair** (`Hud` in `GunConfig`) is plain white without any outline. Most guns have four
   short lines around a dot, and only the dot while aiming. They open with the spread but aren't its
-  real size: that would be far too wide. A shotgun has two curved lines instead, also while aiming.
-  They're parts of one circle, and that's the **real spread**, worked out from the screen's height
+  real size: that would be far too wide. A shotgun has four curved lines instead, one in each
+  corner, also while aiming. They're parts of one circle, and that's the **real spread**, worked out from the screen's height
   and the field of view. The gun is in front of the camera, so on a wall close by the pellets land
   in the inner part of it. While the gun can't fire everything is fainter; a reload adds a thin
   bar below.
@@ -118,6 +130,9 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
   The upper body stays as it was; only the arms, the gun and a little of the head move. Every part
   of it starts and ends gently, and `Reload.MixSeconds` takes it in and out, also when it's stopped
   halfway. The camera is the one of `Camera.Hold` until it's over, even while aiming is held.
+- **A reload goes on through a sprint**, and can start in one: the upper body comes up for it and
+  goes down again afterwards, while the legs and the lean keep sprinting. Starting to slide, a vault,
+  a wall run and everything that blocks them ends it, here and on the server.
 
 ## What keeps them cheap
 
@@ -147,8 +162,8 @@ panel fire and aim. F6 lets you look around with the mouse as in the game, and g
 | QUICK, LOOP, CAMERA | ammo cheats, slow motion, repeating a move, flying around |
 | LAG CHECK | live numbers, a switch for everything that costs speed, RUN TEST |
 | MATCH VIEW, RELOAD | 1 to 12 hold you and the camera like the reference pictures; a slider holds a reload anywhere |
-| CAMERA AND SHOT | NOT AIMING right, up and back, the same for aiming, the punch of a shot, "camera shake" 0 to 150%; for all guns, on your screen |
-| SLIDERS | the numbers of the gun you picked, first of all GUN HEIGHT for hold and aim; COPY VALUES to save them in `GunConfig` |
+| CAMERA AND SHOT | NOT AIMING right, up and back, the same for aiming, AIM ZOOM, the punch of a shot, "camera shake" 0 to 150%; for all guns, on your screen |
+| SLIDERS | the numbers of the gun you picked, first of all GUN HEIGHT for hold and aim, then KICK STRENGTH, CLIMB SPEED and how much of it comes back; COPY VALUES to save them in `GunConfig` |
 | GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only. ONE GUN, CLOSE UP and NEXT GUN show one alone, from the front, right, left and behind |
 | MOVEMENT | any movement clip on a dummy, the Survivor's speeds and lean (`SURVIVOR_MOVEMENT.md`) |
 | MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
@@ -221,7 +236,7 @@ They run the real code with [Lune](https://github.com/lune-org/lune), without St
 repo's folder:
 
 ```
-lune run tests/all                    everything, about 30 seconds
+lune run tests/all                    everything, about a minute
 lune run tests/poses -- list          the numbers of every pose
 lune run tests/shots -- Kodiak list   the shots of one gun
 ```
@@ -229,7 +244,9 @@ lune run tests/shots -- Kodiak list   the shots of one gun
 | | |
 |---|---|
 | `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down |
-| `reload` | every gun's whole reload at 60 frames a second: no joint jumps, the body doesn't turn, the magazine comes out, the sounds are in order; standing, walking, crouching, aiming, stopped halfway |
+| `reload` | every gun's whole reload at 60 frames a second: no joint jumps, the body doesn't turn, the magazine comes out, the sounds are in order; standing, walking, crouching, sprinting, aiming, with a sprint that starts or ends in it, stopped halfway |
+| `climb` | how fast the aim climbs at 30, 60 and 144 frames a second, what comes back, never below the start, no jumps; the shotguns' soft kick |
+| `zoom` | while aiming the own body is where it was on the screen, all the way in and out; the camera at walls behind |
 | `pellets` | 9 pellets fired, shown, checked and told to the others; spread over the circle and inside the crosshair on every screen; one hit per target; the crosshairs of all guns |
 | `shots` | crosshair, barrel, bullet and the server's hit are the same place: near, middle and far, hip and aim, every zoom, walls all around; nothing of the own body in the crosshair |
 

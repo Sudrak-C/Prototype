@@ -34,7 +34,8 @@ export type Hold = {
 	leftFree: number, -- the left arm goes with the clip (vaults, wall runs)
 	kick: number, -- what a shot does to it: studs back, ...
 	tilt: number, -- ...radians up...
-	roll: number, -- ...and over to a side
+	roll: number, -- ...over to a side...
+	push: number, -- ...and radians it pushes the upper body back, with the gun
 	stock: Vector3?, -- the end of the gun's stock, from its Root; nil = it has none
 	level: number, -- 0 to 1: how much of the stance's Turn is gone, for a shot from the hip
 	sway: CFrame, -- of the upper body, under a heavy gun
@@ -75,6 +76,7 @@ type Grip = {
 local Pose = {}
 
 local BELT = Vector3.new(-1.1, -1.15, -0.5)
+local BELT_IN = 0.6 -- how firmly the left arm's upper side looks inwards down there
 local HEAD_PITCH = 0.7 -- share of the looking up and down the head does...
 local LEAN = 0.45 -- ...and the upper body
 -- Aiming up or down it turns further behind a long gun, by these shares of it, or the left
@@ -82,6 +84,8 @@ local LEAN = 0.45 -- ...and the upper body
 local REACH_UP, REACH_DOWN = 0.27, 0.12
 local HEAD_LOAD = math.rad(9) -- it looks down at the gun a little during a reload
 local PIVOT = Vector3.new(0, 0.5, 0) -- a gun without a stock goes up and down around here
+local PUSH_TWIST = 0.6 -- a shot pushes the right shoulder back by this share of it
+local HIPS = Vector3.new(0, 1, 0) -- from them to the middle of the chest
 local TRIES = 4 -- of aimAt, each one closer
 -- Lying down the chest comes up with the aim. Further down the gun would be in the floor,
 -- further up the head in whatever they lie under.
@@ -176,6 +180,7 @@ type Where = {
 	kick: number,
 	tilt: number,
 	roll: number,
+	push: number,
 	stock: Vector3?,
 }
 
@@ -186,7 +191,13 @@ local function behind(grip: Grip, w: Where): CFrame
 	if w.stock then
 		twist += math.max(w.pitch * REACH_UP, -w.pitch * REACH_DOWN)
 	end
-	return w.lean * w.facing * CFrame.Angles(w.pitch * LEAN, 0, 0) * w.sway * CFrame.Angles(0, -twist, 0)
+	twist += w.push * PUSH_TWIST
+	return w.lean * w.facing * CFrame.Angles(w.pitch * LEAN + w.push, 0, 0) * w.sway * CFrame.Angles(0, -twist, 0)
+end
+
+-- How far a shot moves the middle of the chest: it leans back from the hips.
+local function pushed(w: Where): Vector3
+	return w.lean * w.facing * (CFrame.Angles(w.push, 0, 0) * HIPS - HIPS)
 end
 
 -- The gun along the aim, from the middle of the chest in the body's space, standing. Where
@@ -233,6 +244,7 @@ function Pose.aimAt(pose: Config.Pose, goal: Vector3, barrel: Vector3, lean: CFr
 		kick = 0,
 		tilt = 0,
 		roll = 0,
+		push = 0,
 		stock = stock,
 	}
 	local from = PIVOT
@@ -288,6 +300,7 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		kick = input.kick,
 		tilt = input.tilt,
 		roll = input.roll,
+		push = input.push * (1 - prone),
 		stock = input.stock,
 	}
 
@@ -298,8 +311,9 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		turned = turned:Lerp(lying * before.Rotation, prone)
 		held = held:Lerp(readyProne(grip, where), prone)
 	end
-	local torso = CFrame.new(middle) * before.Rotation:Lerp(turned, steady)
-	held += middle
+	local back = pushed(where)
+	local torso = CFrame.new(middle + back * steady) * before.Rotation:Lerp(turned, steady)
+	held += middle + back
 	if input.lowered > 0 then
 		local low = gripOf(pose.Sprint)
 		held = held:Lerp(torso * CFrame.new(low.at) * low.turn, input.lowered)
@@ -317,7 +331,10 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	-- The hands lie under the gun, however it's turned (but not with the muzzle straight up).
 	local up = gun.YVector + torso:VectorToObjectSpace(Vector3.yAxis)
 	local rightPlace, rightStretch = arm(1, gun.Position, grip.right, grip.rightRoll, up)
-	local leftPlace, leftStretch = arm(-1, leftGrip, grip.left, grip.leftRoll, up)
+	-- Down at the belt the arm points almost straight against `up`, and the least lean would spin
+	-- it around: its upper side looks inwards there, as it does without this standing still.
+	local leftUp = up + Vector3.xAxis * (BELT_IN * input.belt)
+	local leftPlace, leftStretch = arm(-1, leftGrip, grip.left, grip.leftRoll, leftUp)
 	rightPlace = rightClip:Lerp(rightPlace, weight * (1 - input.carried))
 	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - math.max(input.leftFree, input.carried)))
 

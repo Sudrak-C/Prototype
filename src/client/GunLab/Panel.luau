@@ -460,7 +460,7 @@ local function fillDisplay(body: Frame)
 	displayOn = Ui.toggle(top, "SHOW DISPLAY", Display.isShown(), showDisplay)
 	Ui.toggle(top, "turn the guns", Display.turning, Display.setTurning)
 	Ui.text(body, "all dummies", true)
-	Ui.choice(body, 3, {
+	local markStance = Ui.choice(body, 3, {
 		{ "Hold", "hold" },
 		{ "Aim", "aim" },
 		{ "Walk", "walk" },
@@ -493,6 +493,11 @@ local function fillDisplay(body: Frame)
 		Display.paused = on
 	end)
 	Ui.button(moves, "one frame", Display.step)
+	Ui.button(body, "reload while sprinting", function()
+		markStance("Sprint")
+		Display.setStance("Sprint")
+		Display.play("Reload")
+	end)
 	addSpeed(body)
 	Ui.text(body, "with (white = on)", true)
 	local with = Ui.grid(body, 3)

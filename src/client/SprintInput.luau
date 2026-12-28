@@ -8,9 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local SprintInput = {
-	pressedAt = -math.huge, -- os.clock() of the last time they asked to sprint
-}
+local SprintInput = {}
 
 local ACTION = "Sprint"
 
@@ -49,9 +47,6 @@ function SprintInput.init()
 			end
 		else
 			keyHeld = state == Enum.UserInputState.Begin
-		end
-		if state == Enum.UserInputState.Begin and (keyHeld or touchOn) then
-			SprintInput.pressedAt = os.clock()
 		end
 		push()
 		return Enum.ContextActionResult.Sink

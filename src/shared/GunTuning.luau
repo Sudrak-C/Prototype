@@ -28,16 +28,23 @@ local function field(key: string, label: string, min: number, max: number, step:
 	return { Key = key, Label = label, Min = min, Max = max, Step = step, Only = only }
 end
 
+-- Only the Warden's aim goes up in steps.
+local function hasSteps(gun: Config.Gun): boolean
+	return gun.Recoil.Up ~= nil
+end
+
 GunTuning.Fields = {
 	field("Damage", "damage", 0, 40, 0.1),
 	field("FireRate", "fire rate", 0.5, 25, 0.1),
 	field("Spread.Hip", "spread, hip", 0, 12, 0.1),
 	field("Spread.Aim", "spread, aiming", 0, 12, 0.1),
-	field("Recoil.Punch", "shot punch (camera and gun)", 0, 5, 0.05),
+	field("Recoil.Punch", "KICK STRENGTH", 0, 6, 0.05),
+	field("Recoil.Rise", "CLIMB SPEED (shotguns: per shot)", 0, 8, 0.1),
+	field("Recoil.Return", "CLIMB, share that comes back", 0, 1, 0.01),
 	field("Recoil.Slower", "slower back after a shot", 0.5, 5, 0.1),
-	field("Recoil.Up", "climb per shot", 0, 2, 0.01),
-	field("Recoil.Climb", "climb at most", 0, 8, 0.1),
-	field("Recoil.Recover", "climb recovery", 1, 25, 0.5),
+	field("Recoil.Up", "step up per shot", 0, 2, 0.01, hasSteps),
+	field("Recoil.Climb", "steps up at most", 0, 8, 0.1, hasSteps),
+	field("Recoil.Recover", "steps, recovery", 1, 25, 0.5, hasSteps),
 	field("Fx.Flash", "flash size", 0, 6, 0.05),
 	field("Fx.TracerWidth", "tracer width", 0.02, 1, 0.01),
 	field("ReloadSeconds", "reload time", 0.3, 8, 0.1, function(gun: Config.Gun)
@@ -58,8 +65,8 @@ GunTuning.View = Live.of(Config, {
 	Live.field("Camera.Hold.Fov", "not aiming: field of view", 40, 110, 1),
 	Live.field("Camera.Aim.Right", "aiming: right", -3, 4, 0.05),
 	Live.field("Camera.Aim.Up", "aiming: up", 0, 5, 0.05),
-	Live.field("Camera.Aim.Back", "aiming: back", 1, 12, 0.1),
-	Live.field("Camera.Aim.Fov", "aiming: field of view", 40, 110, 1),
+	Live.field("Camera.Aim.Fov", "AIM ZOOM (field of view)", 40, 87, 1), -- moves the camera back by itself
+	Live.field("Camera.Aim.Back", "aiming: back, as with 87", 1, 4, 0.1),
 	Live.field("Camera.In.Most", "into aiming: 80% after", 0.02, 0.6, 0.01),
 	Live.field("Camera.In.All", "into aiming: done after", 0.03, 1, 0.01),
 	Live.field("Camera.Out.Most", "out of aiming: 80% after", 0.02, 0.6, 0.01),

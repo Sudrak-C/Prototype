@@ -9,6 +9,8 @@ local jobs = { { "tests/poses" }, { "tests/pellets" } }
 for gun in require("./guns") do
 	table.insert(jobs, { "tests/shots", gun })
 	table.insert(jobs, { "tests/reload", gun })
+	table.insert(jobs, { "tests/climb", gun })
+	table.insert(jobs, { "tests/zoom", gun })
 end
 
 local AT_ONCE = 9

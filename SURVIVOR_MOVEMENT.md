@@ -114,7 +114,7 @@ local state = character:GetAttribute("MoveState")
   wrong state. Always refuse `Blocked`.
 - To change what counts as blocked, change `MoveRules.isBlocked`; both sides follow.
 
-The guns themselves are in `GUNS.md`. They stop a sprint with `SprintInput.pause`, and slow the
+The guns themselves are in `GUNS.md`. Firing and aiming stop a sprint with `SprintInput.pause`, and slow the
 walk with `Movement.slow`. Q is still free.
 
 Hunters hit a crawling Survivor like any other: their attacks look for the HumanoidRootPart, which

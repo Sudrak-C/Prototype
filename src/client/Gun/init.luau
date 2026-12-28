@@ -6,10 +6,11 @@
 --   Pose, Moves   how the body holds it, and what the hands do; only sums
 --   View          the gun's model, and puts that on every Survivor, on every screen
 --   Effects       tracer, flash, casing, puffs, smoke, sounds
+--   Climb         how the aim goes up while firing; only sums, CameraLock turns the camera
 --   Crosshair     crosshair, hit marker, reload bar
 --   AimScreen     what aiming does to the screen
 --   Picture       a gun's picture for the hotbar and the loadout menu
--- The camera part is in CameraLock (setGun, kick) and CameraShake (punch), the numbers in
+-- The camera part is in CameraLock (setGun, climb, kick) and CameraShake (punch), the numbers in
 -- shared/GunConfig.
 --
 -- A shot always goes to exactly what the crosshair is on, looked for from beside the body
@@ -91,7 +92,7 @@ local raisedAt = 0 -- when it came up from being lowered
 local lowered = true
 local bloom = 0
 local sentAim = false
-local reload: { at: number, answered: boolean }? = nil
+local reload: { at: number, answered: boolean, sliding: boolean }? = nil -- sliding: begun in this slide
 local dryClick = false -- already clicked on empty with this press
 
 -- Shots the server hasn't dealt with: their bullets are gone from our count already.
@@ -241,7 +242,16 @@ local function spreadNow(gun: Config.Gun, state: string, aiming: boolean, humano
 	return GunMath.spread(gun, state, aiming, moving, bloom)
 end
 
-local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Config.Gun, state: string, aiming: boolean)
+-- `interval` = seconds until the next one can follow.
+local function shoot(
+	char: Model,
+	root: BasePart,
+	humanoid: Humanoid,
+	gun: Config.Gun,
+	state: string,
+	aiming: boolean,
+	interval: number
+)
 	local chest = GunMath.chest(root.Position, state)
 	local muzzle = View.muzzle(char) or chest + root.CFrame:VectorToWorldSpace(Vector3.new(1, 0, -2))
 	local cast = GunRay.caster(char)
@@ -303,9 +313,12 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	bloom = math.min(bloom + gun.Spread.PerShot, gun.Spread.Max)
 	if Quality.On.Camera then
 		local recoil, low = gun.Recoil, Config.LowRecoil[state] or 1
-		local up = recoil.Up * low * (if aiming then Config.AimRecoil else 1)
-		CameraLock.kick(up, recoil.Recover, recoil.Climb, GunMath.interval(gun))
-		CameraShake.punch(recoil.Punch * low, recoil.Slower)
+		if recoil.Up and recoil.Recover and recoil.Climb then
+			local up = recoil.Up * low * (if aiming then Config.AimRecoil else 1)
+			CameraLock.kick(up, recoil.Recover, recoil.Climb, GunMath.interval(gun))
+		end
+		CameraLock.climb(gun, interval, low, slowness())
+		CameraShake.punch(recoil, low)
 	end
 end
 
@@ -319,8 +332,7 @@ end
 local function startReload(state: string)
 	local gun, _, mag, spare = current()
 	if gun and not reload and mag < gun.Mag and spare > 0 and (isReady(state) or state == "Sprint") then
-		SprintInput.pause(Config.SprintDelay)
-		reload = { at = workspace:GetServerTimeNow(), answered = false }
+		reload = { at = workspace:GetServerTimeNow(), answered = false, sliding = state == "Slide" }
 		tell("Reload")
 	end
 end
@@ -338,12 +350,10 @@ local function followReload(char: Model, state: string)
 		reload = nil -- done, or it wouldn't
 		return
 	end
-	-- Asking to sprint again ends it, like any move that needs the hands.
-	local begun = os.clock() - (workspace:GetServerTimeNow() - mine.at)
-	if not (isReady(state) or state == "Sprint") or SprintInput.pressedAt > begun + 0.02 then
+	-- It goes on through a sprint, but any move that needs the hands ends it.
+	mine.sliding = mine.sliding and state == "Slide"
+	if not (isReady(state) or state == "Sprint") or (state == "Slide" and not mine.sliding) then
 		stopReload()
-	else
-		SprintInput.pause(0.1)
 	end
 end
 
@@ -517,8 +527,9 @@ function Gun.update(dt: number)
 			local rate = char:GetAttribute("Buff_FireRate") :: number?
 			-- Counted from when it should have been, so holding the trigger is even.
 			local from = if now - readyAt > dt * 1.5 then now else readyAt
-			readyAt = from + GunMath.interval(gun, rate) / GunTuning.slow
-			shoot(char, root, humanoid, gun, state, aiming)
+			local interval = GunMath.interval(gun, rate) / GunTuning.slow
+			readyAt = from + interval
+			shoot(char, root, humanoid, gun, state, aiming, interval)
 		end
 	end
 

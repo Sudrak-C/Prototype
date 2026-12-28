@@ -22,13 +22,16 @@ local function crosshairOf(world)
 	for _, gui in world.game.services.Players.LocalPlayer:FindFirstChild("PlayerGui").children do
 		if gui.Name == "GunCrosshair" then
 			local all = gui.children[1]
-			local parts = { gui = gui, all = all, lines = {}, marks = {} }
+			local parts = { gui = gui, all = all, lines = {}, marks = {}, rings = {} }
 			for _, child in all.children do
 				if child.Name == "Line" then
 					table.insert(parts.lines, child)
 				elseif child.Name == "Mark" then
 					table.insert(parts.marks, child)
 				else
+					if child.Name == "Ring" then
+						table.insert(parts.rings, child)
+					end
 					parts[child.Name] = child
 				end
 			end
@@ -60,6 +63,7 @@ for _, id in { "Mule", "Breaker" } do
 					world.state = if way == "crouch" then "Crouch" else "Walk"
 					world.char:SetAttribute("MoveState", world.state)
 					world.aim(way == "aim" or way == "just not aiming")
+					world.look = -Vector3.zAxis -- (the shots before made the aim climb)
 					world.settle()
 					world.settle()
 					world.refill()
@@ -145,6 +149,7 @@ for _, id in { "Mule", "Breaker" } do
 		for _ = 1, 20 do
 			world.walls = {}
 			world.wall(CFrame.new(0, 0, -200), Vector3.new(400, 400, 2))
+			world.look = -Vector3.zAxis
 			world.settle()
 			world.settle()
 			world.refill()
@@ -196,7 +201,7 @@ for id in require("./guns") do
 	local function strokes(of)
 		local count = 0
 		for _, child in of.children do
-			count += (if child.ClassName == "UIStroke" and of ~= hair.Ring then 1 else 0) + strokes(child)
+			count += (if child.ClassName == "UIStroke" and of.Name ~= "Ring" then 1 else 0) + strokes(child)
 		end
 		return count
 	end
@@ -217,6 +222,28 @@ for id in require("./guns") do
 	end
 	if gun.Pellets > 1 then
 		check(hair.Ring.Visible and not hair.lines[1].Visible, id .. ": not only the curved lines")
+		-- Four of them: two rings, each showing its left and its right end, turned to the corners.
+		check(#hair.rings == 2 and hair.rings[1].Rotation == 45 and hair.rings[2].Rotation == -45, id .. ": the curved lines aren't in the corners")
+		for _, ring in hair.rings do
+			local size, stroke = ring.Size, ring:FindFirstChildOfClass("UIStroke")
+			check(ring.Visible and size == hair.Ring.Size and size.X.Offset == size.Y.Offset and size.X.Offset % 2 == 0, id .. ": the circle isn't exactly in the middle")
+			check(stroke.Thickness == 3 and stroke.Color == H.Color and ring.BackgroundTransparency == 1, id .. ": the curved lines aren't 3 px of white")
+			-- How long: where the gradient, from top to bottom, shows it.
+			local seen = 0
+			for i = 0, 1799 do
+				local y = 0.5 + math.sin(math.rad(i / 5)) / 2
+				local keys = stroke:FindFirstChildOfClass("UIGradient").Transparency.Keypoints
+				for k = 2, #keys do
+					if y >= keys[k - 1].Time and y <= keys[k].Time then
+						local t = (y - keys[k - 1].Time) / (keys[k].Time - keys[k - 1].Time)
+						seen += if keys[k - 1].Value + (keys[k].Value - keys[k - 1].Value) * t < 0.5 then 1 else 0
+						break
+					end
+				end
+			end
+			check(math.abs(seen / 5 / 2 - 28) < 1, string.format("%s: the curved lines are %.0f degrees long", id, seen / 10))
+		end
+		check(hair.Dot.Size.X.Offset == H.Ring.Dot and hair.Dot.Visible ~= false, id .. ": no dot")
 	else
 		check(not hair.Ring.Visible and hair.lines[1].Visible, id .. ": not only the straight lines")
 		local rest, most = gap(), 0

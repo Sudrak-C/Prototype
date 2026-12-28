@@ -25,6 +25,12 @@ Body.CLIPS = {
 	CrouchWalk = { rightArm = { -0.204, -0.070, -0.162, -0.449, -0.894, -0.008, 0.7004 }, leftArm = { -0.235, -0.252, -0.123, -0.280, -0.438, -0.854, 1.7790 }, root = { -0.085, -0.303, -1.121, 0.886, -0.172, -0.430, 0.7958 }, neck = { 0, 0, 0, -0.683, 0.408, 0.605, 0.5148 }, rightLeg = { 0.242, 1.168, 0.019, 0.039, 0.213, 0.976, 1.1303 }, leftLeg = { -0.145, 0.124, 0.133, 0.443, 0.693, 0.569, 0.5322 } },
 }
 
+-- Not a real moment of the sprint clip: the walk's, swinging further.
+Body.CLIPS.Sprint = {}
+for name, k in Body.CLIPS.Walk do
+	Body.CLIPS.Sprint[name] = { k[1], k[2], k[3], k[4], k[5], k[6], k[7] * 1.5 }
+end
+
 function Body.joints(clip)
 	local joints = {}
 	for name, pair in Body.REST do
@@ -65,7 +71,7 @@ end
 function Body.hold(gun, moves, own)
 	local input = {
 		lean = CFrame.identity, pitch = 0, yaw = 0, hold = 1, aim = 0, lowered = 0, prone = 0, carried = 0, leftFree = 0,
-		kick = 0, tilt = 0, roll = 0, stock = Body.stock(gun), level = 0, sway = CFrame.identity,
+		kick = 0, tilt = 0, roll = 0, push = 0, stock = Body.stock(gun), level = 0, sway = CFrame.identity,
 		load = moves.load, out = moves.out, front = moves.front,
 		left = moves.left, along = moves.along, belt = moves.belt,
 	}

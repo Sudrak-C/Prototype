@@ -49,8 +49,8 @@ type Holder = {
 	wantsAim: boolean, -- the button is down...
 	aiming: boolean, -- ...and it's allowed right now
 	reloadAt: number?, -- when the magazine or the next shell is in; nil = not reloading
-	calmAt: number, -- last seen in a state that allows firing...
-	steadyAt: number, -- ...and reloading
+	reloadSliding: boolean, -- it began in the slide they're still in
+	calmAt: number, -- last seen in a state that allows firing
 }
 
 -- What the test panel (server/GunLab) changes for one player.
@@ -69,8 +69,8 @@ local LIMITS = Config.Server
 -- (And in a crawl, but only lying still.)
 local FIRE_STATES = { Walk = true, Crouch = true, Slide = true }
 local AIM_STATES = { Walk = true, Crouch = true }
--- A sprint is let go before a reload, so it gets a moment.
-local PASSING = { Sprint = true }
+-- A reload, besides what allows firing.
+local RELOAD_STATES = { Sprint = true }
 local SAMPLES = 8 -- places of a target looked at, at most
 local NORMAL: Dev = { infinite = false, noReload = false, slow = 1 }
 local NET = GunQuality.Network
@@ -154,12 +154,12 @@ local function startReload(holder: Holder)
 		return
 	end
 	local state = stateOf(holder)
-	if not (isReady(holder, state) or PASSING[state]) then
+	if not (isReady(holder, state) or RELOAD_STATES[state]) then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
 	local gun = weapon.gun
-	holder.steadyAt = now
+	holder.reloadSliding = state == "Slide"
 	local seconds = GunMath.reloadSeconds(gun, 1)
 	holder.reloadAt = now + seconds / devOf(holder).slow
 	holder.char:SetAttribute("GunReloadAt", now)
@@ -476,11 +476,13 @@ local function step()
 		local state = stateOf(holder)
 		local calm = isReady(holder, state) and not isBlocked(holder)
 		if calm then
-			holder.calmAt, holder.steadyAt = now, now
+			holder.calmAt = now
 		end
 		updateAiming(holder)
-		-- Anything but a sprint that's just ending puts an end to a reload.
-		if not calm and (not PASSING[state] or now - holder.steadyAt > LIMITS.StateSeconds) then
+		-- A reload goes on through a sprint. Any other move ends it, and so does a new slide.
+		holder.reloadSliding = holder.reloadSliding and state == "Slide"
+		local steady = calm or (RELOAD_STATES[state] == true and not isBlocked(holder))
+		if not steady or (state == "Slide" and not holder.reloadSliding) then
 			stopReload(holder)
 		end
 		if holder.reloadAt and now >= holder.reloadAt then
@@ -591,8 +593,8 @@ function Guns.give(player: Player, char: Model, ids: { [number]: string })
 		wantsAim = false,
 		aiming = false,
 		reloadAt = nil,
+		reloadSliding = false,
 		calmAt = -math.huge,
-		steadyAt = -math.huge,
 	}
 	for slot, id in ids do
 		local gun = GunMath.get(id)

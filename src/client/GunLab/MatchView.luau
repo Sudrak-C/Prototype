@@ -40,7 +40,7 @@ local function letGoOfBody()
 	end
 	last.root.Anchored = false
 	View.still(last.char, nil)
-	CameraShake.holdPunch(nil, 0, 1)
+	CameraShake.holdPunch(nil)
 	CameraLock.holdLook(nil)
 end
 
@@ -80,7 +80,7 @@ function MatchView.show(index: number): boolean
 			return
 		end
 		Gun.held = { aiming = view.Aiming, shot = age, still = true }
-		CameraShake.holdPunch(age, gun.Recoil.Punch, gun.Recoil.Slower)
+		CameraShake.holdPunch(age, gun.Recoil)
 		local muzzle = View.muzzle(char)
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
@@ -99,7 +99,7 @@ function MatchView.hold(share: number?)
 		-- Nothing of a shot that was held, or is about to be.
 		turn += 1
 		View.still(body.char, nil)
-		CameraShake.holdPunch(nil, 0, 1)
+		CameraShake.holdPunch(nil)
 		Gun.held = { reload = share, still = true }
 	else
 		Gun.held = if share then { reload = share } else nil

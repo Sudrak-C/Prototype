@@ -165,7 +165,7 @@ end
 function World.new(gunId, options)
 	options = options or {}
 	local game = Game.new()
-	local world = { walls = {}, clock = 100, game = game, sent = {}, landed = {}, told = {}, hits = {}, sounds = {}, damage = 0, headshots = 0, ends = nil }
+	local world = { walls = {}, clock = 100, game = game, sent = {}, landed = {}, told = {}, hits = {}, sounds = {}, paused = 0, damage = 0, headshots = 0, ends = nil }
 
 	-- The place.
 	local workspace = { children = {} }
@@ -360,7 +360,7 @@ function World.new(gunId, options)
 	R["client/Lean"] = { tiltOf = function() return world.lean or CFrame.identity end }
 	R["client/HitFeedback"] = {}
 	R["client/SoundPool"] = nothing
-	R["client/SprintInput"] = { isPaused = function() return false end, pause = function() end, pressedAt = -math.huge }
+	R["client/SprintInput"] = { isPaused = function() return false end, pause = function() world.paused += 1 end }
 	R["client/SurvivorMovement"] = { state = function() return world.state end, isLyingStill = function() return world.state == "Crawl" end }
 	R["client/Gun/Effects"] = {
 		detail = function() return 2 end,

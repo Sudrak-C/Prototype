@@ -55,10 +55,25 @@ function GunMath.reloadSeconds(gun: Config.Gun, shells: number?): number
 	return gun.ReloadSeconds
 end
 
+-- Up in one soft move and back in another, 0 to 1 (Recoil.Smooth).
+local function swell(t: number, smooth: { Peak: number, Settle: number }, slower: number): number
+	if t <= 0 then
+		return 0
+	elseif t < smooth.Peak then
+		return (1 - math.cos(t / smooth.Peak * math.pi)) / 2
+	end
+	local gone = (t - smooth.Peak) / math.max(smooth.Settle * slower, 0.001)
+	return if gone < 1 then (1 + math.cos(gone * math.pi)) / 2 else 0
+end
+
 -- What a shot does to the view, `t` seconds after it, 0 to 1: up and down (which goes
 -- below 0 for a moment), and everything else. GunConfig.Punch.
-function GunMath.punch(t: number, slower: number): (number, number)
-	local P = Config.Punch
+function GunMath.punch(t: number, recoil: Config.Recoil): (number, number)
+	local P, slower = Config.Punch, recoil.Slower
+	if recoil.Smooth then
+		local share = swell(t, recoil.Smooth, slower)
+		return share, share
+	end
 	local back = math.max(P.Back * slower, P.Peak + 0.001)
 	if t < 0 then
 		return 0, 0
@@ -77,8 +92,11 @@ function GunMath.punch(t: number, slower: number): (number, number)
 end
 
 -- The same for the gun in the hands: 0 to 1 of GunConfig.Kick.
-function GunMath.kick(t: number, slower: number): number
-	local K = Config.Kick
+function GunMath.kick(t: number, recoil: Config.Recoil): number
+	local K, slower = Config.Kick, recoil.Slower
+	if recoil.Smooth then
+		return swell(t, recoil.Smooth, slower)
+	end
 	if t < 0 then
 		return 0
 	elseif t < K.Peak then
@@ -86,6 +104,25 @@ function GunMath.kick(t: number, slower: number): number
 	end
 	local gone = (t - K.Peak) / math.max(K.Seconds * slower - K.Peak, 0.001)
 	return if gone < 1 then math.cos(gone * math.pi / 2) ^ 2 else 0
+end
+
+-- How much of what the shot before had left is still there, 1 to 0: this one goes on from it.
+function GunMath.leftOver(t: number, peak: number, recoil: Config.Recoil): number
+	if recoil.Smooth then
+		return 1 - (1 - math.cos(math.clamp(t / recoil.Smooth.Peak, 0, 1) * math.pi)) / 2
+	end
+	return math.clamp(1 - t / peak, 0, 1)
+end
+
+-- How far back the camera is and how wide it looks, `share` of the way from `hold` (studs)
+-- and `holdFov` into aiming. The narrower view of aiming would make the own body bigger,
+-- so the camera goes back by just as much: the body is always as big as with Aim.BackFov.
+function GunMath.camera(hold: number, holdFov: number, share: number): (number, number)
+	local aim = Config.Camera.Aim
+	local back = hold + (aim.Back - hold) * share
+	local asWide = holdFov + (aim.BackFov - holdFov) * share
+	local fov = holdFov + (aim.Fov - holdFov) * share
+	return back * math.tan(math.rad(asWide / 2)) / math.tan(math.rad(fov / 2)), fov
 end
 
 -- How far the camera is into aiming, or out of it again, 0 to 1: 80% after `Most`
