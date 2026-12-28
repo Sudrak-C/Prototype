@@ -28,23 +28,18 @@ local function field(key: string, label: string, min: number, max: number, step:
 	return { Key = key, Label = label, Min = min, Max = max, Step = step, Only = only }
 end
 
--- Only the Warden's aim goes up in steps.
-local function hasSteps(gun: Config.Gun): boolean
-	return gun.Recoil.Up ~= nil
-end
-
 GunTuning.Fields = {
 	field("Damage", "damage", 0, 40, 0.1),
-	field("FireRate", "fire rate", 0.5, 25, 0.1),
+	field("FireRate", "fire rate (shots per second)", 0.5, 25, 0.1),
+	field("Mag", "magazine", 1, 200, 1),
+	field("Spare", "spare ammo", 0, 400, 1),
 	field("Spread.Hip", "spread, hip", 0, 12, 0.1),
 	field("Spread.Aim", "spread, aiming", 0, 12, 0.1),
-	field("Recoil.Punch", "KICK STRENGTH", 0, 6, 0.05),
-	field("Recoil.Rise", "CLIMB SPEED (shotguns: per shot)", 0, 8, 0.1),
-	field("Recoil.Return", "CLIMB, share that comes back", 0, 1, 0.01),
-	field("Recoil.Slower", "slower back after a shot", 0.5, 5, 0.1),
-	field("Recoil.Up", "step up per shot", 0, 2, 0.01, hasSteps),
-	field("Recoil.Climb", "steps up at most", 0, 8, 0.1, hasSteps),
-	field("Recoil.Recover", "steps, recovery", 1, 25, 0.5, hasSteps),
+	field("Recoil.Punch", "recoil: shake and gun kick", 0, 5, 0.05),
+	field("Recoil.Slower", "recoil: slower back after a shot", 0.5, 5, 0.1),
+	field("Recoil.Up", "recoil: up per shot", 0, 2, 0.01),
+	field("Recoil.Climb", "recoil: climb limit", 0, 8, 0.1),
+	field("Recoil.Recover", "recoil: recovery", 1, 25, 0.5),
 	field("Fx.Flash", "flash size", 0, 6, 0.05),
 	field("Fx.TracerWidth", "tracer width", 0.02, 1, 0.01),
 	field("ReloadSeconds", "reload time", 0.3, 8, 0.1, function(gun: Config.Gun)
@@ -86,7 +81,9 @@ GunTuning.View = Live.of(Config, {
 	Live.field("Kick.Back", "gun kick: back", 0, 0.8, 0.01),
 	Live.field("Kick.Up", "gun kick: up, most", 0, 12, 0.1),
 	Live.field("Kick.UpLeast", "gun kick: up, least", 0, 12, 0.1),
+	Live.field("Kick.Roll", "gun kick: roll", 0, 12, 0.1),
 	Live.field("Kick.Seconds", "gun kick: back after", 0.03, 0.6, 0.01),
+	Live.field("Hud.Ring.Size", "shotgun crosshair size", 0.15, 1, 0.01),
 })
 
 -- The pose sliders, for each way of holding it.
@@ -181,7 +178,8 @@ function GunTuning.set(gun: Config.Gun, key: any, value: any): boolean
 		return false
 	end
 	own(gun)
-	Live.write(gun, entry.Key, math.clamp(value, entry.Min, entry.Max))
+	local whole = entry.Step == 1 and math.round(value) or value
+	Live.write(gun, entry.Key, math.clamp(whole, entry.Min, entry.Max))
 	return true
 end
 

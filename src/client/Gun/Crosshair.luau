@@ -2,8 +2,8 @@
 -- What's in the middle of the screen with a gun out, all of it plain flat white:
 --   most guns   four short lines around a dot; only the dot while aiming
 --   shotguns    four curved lines, one in each corner, around a dot. They're parts of one
---               circle: the real spread, so the pellets land inside it whatever the
---               screen, the zoom and the field of view
+--               circle: the real spread, drawn smaller by Ring.Size on every screen,
+--               zoom and field of view. (The pellets land where they always did.)
 --   a reload    a thin bar below, and the crosshair fades while the gun can't fire
 --   a hit       a small X, bigger for a headshot, red for a kill
 -- It opens and closes smoothly. Only what changed is written, and in whole pixels, so
@@ -97,10 +97,10 @@ local function towards(value: number, goal: number, speed: number, dt: number): 
 	return if math.abs(goal - new) < 0.005 then goal else new
 end
 
--- How many pixels the circle of this spread is wide to each side, never less than it is.
+-- How many pixels the circle that stands for this spread is wide to each side.
 function Crosshair.radius(spread: number, fieldOfView: number, height: number): number
 	local exact = height / 2 * math.tan(math.rad(spread)) / math.tan(math.rad(fieldOfView / 2))
-	return math.max(math.ceil(exact), H.Ring.Least)
+	return math.max(math.round(exact * H.Ring.Size), H.Ring.Least)
 end
 
 -- How far from the middle the four lines start, in pixels.
@@ -114,7 +114,7 @@ local function drawRing(fieldOfView: number)
 	if radius ~= wasRadius then
 		wasRadius = radius
 		-- (The stroke is around the frame. An even size, or it isn't exactly in the middle.)
-		local size = radius * 2 - H.Ring.Thickness // 2 * 2
+		local size = (radius - H.Ring.Thickness) * 2
 		for _, ring in rings do
 			ring.frame.Size = UDim2.fromOffset(size, size)
 		end

@@ -161,7 +161,8 @@ local function seeded(seed)
 end
 
 -- `options`: spread = the pellets really spread (else all go through the middle);
--- effects = the real client/Gun/Effects; others = how far away other players stand.
+-- effects = the real client/Gun/Effects; pausing = firing and aiming
+-- really stop a sprint; others = how far away other players stand.
 function World.new(gunId, options)
 	options = options or {}
 	local game = Game.new()
@@ -360,8 +361,15 @@ function World.new(gunId, options)
 	R["client/Lean"] = { tiltOf = function() return world.lean or CFrame.identity end }
 	R["client/HitFeedback"] = {}
 	R["client/SoundPool"] = nothing
-	R["client/SprintInput"] = { isPaused = function() return false end, pause = function() world.paused += 1 end }
-	R["client/SurvivorMovement"] = { state = function() return world.state end, isLyingStill = function() return world.state == "Crawl" end }
+	world.pausedUntil = 0
+	R["client/SprintInput"] = {
+		isPaused = function() return options.pausing == true and world.clock < world.pausedUntil end,
+		pause = function(seconds)
+			world.paused += 1
+			world.pausedUntil = math.max(world.pausedUntil, world.clock + (seconds or 0))
+		end,
+	}
+	R["client/SurvivorMovement"] = { state = function() return world.state end, isLyingStill = function() return world.state == "Crawl" end, isLeaping = function() return world.leaping == true end }
 	R["client/Gun/Effects"] = {
 		detail = function() return 2 end,
 		ends = function(from, ends, onBody)
@@ -502,7 +510,7 @@ function World.new(gunId, options)
 		local function place(name)
 			return torso.CFrame * joints[name].C0 * joints[name].Transform * joints[name].C1:Inverse()
 		end
-		return { torso = torso.CFrame, head = place("neck"), rightArm = place("rightArm"), leftArm = place("leftArm"), gun = world.gunRoot.CFrame }
+		return { torso = torso.CFrame, head = place("neck"), rightArm = place("rightArm"), leftArm = place("leftArm"), rightLeg = place("rightLeg"), leftLeg = place("leftLeg"), gun = world.gunRoot.CFrame }
 	end
 	return world
 end

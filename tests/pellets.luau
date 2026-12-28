@@ -2,7 +2,8 @@
 -- The shotguns' pellets, with the real code (tests/world): every shot fires 9, shows 9 (a
 -- tracer and a puff on the wall each), has 9 checked by the server and tells the others about
 -- 9, in one message. They're spread over the circle, differently each time, and land inside
--- the crosshair's on every screen, zoom and field of view. The damage of all of them is one
+-- the real spread on every screen, zoom and field of view, of which the crosshair is a smaller
+-- picture (Hud.Ring.Size). The damage of all of them is one
 -- hit. And the crosshairs of all guns: small, white, without an outline, the same on every side.
 -- `-- list` prints the numbers.
 local process = require("@lune/process")
@@ -122,20 +123,22 @@ for _, id in { "Mule", "Breaker" } do
 					check(same < 3, what .. ": the same pattern as before")
 					lastPattern = pattern
 
-					-- Inside the circle on the screen, which is the real one.
+					-- Inside the real circle on the screen: the drawn one is Ring.Size of that.
 					local radius = hair.Ring.Size.X.Offset / 2 + world.Config.Hud.Ring.Thickness
 					circles[string.format("%s %d", way, screen.Y)] = radius
+					local real = (radius + 0.5) / world.Config.Hud.Ring.Size
 					local scale = screen.Y / 2 / math.tan(math.rad(world.seen.fov / 2))
 					for _, pellet in world.landed do
 						local place = world.seen.camera:PointToObjectSpace(pellet.at)
 						local x = place.X / -place.Z * scale - hair.all.Position.X.Offset
 						local y = -place.Y / -place.Z * scale - hair.all.Position.Y.Offset
-						local share = math.sqrt(x * x + y * y) / radius
+						local share = math.sqrt(x * x + y * y) / real
 						widest = math.max(widest, share)
 						middle += share
-						check(share <= 1.03, string.format("%s: a pellet lands outside the crosshair, %.2f", what, share))
+						check(share <= 1.03, string.format("%s: a pellet lands outside the spread, %.2f", what, share))
 					end
-					check(radius <= math.tan(math.rad(gun.Spread.Hip + gun.Spread.Max + 0.1)) * scale + 3, what .. ": the circle is too big")
+					local shown = math.tan(math.rad(spread)) * scale * world.Config.Hud.Ring.Size
+					check(radius >= shown - 1 and radius <= math.max(shown * 1.35, world.Config.Hud.Ring.Least) + 2, string.format("%s: the circle is %d px, not %.1f", what, radius, shown))
 				end
 			end
 			world.wheel(-notches)
@@ -224,10 +227,12 @@ for id in require("./guns") do
 		check(hair.Ring.Visible and not hair.lines[1].Visible, id .. ": not only the curved lines")
 		-- Four of them: two rings, each showing its left and its right end, turned to the corners.
 		check(#hair.rings == 2 and hair.rings[1].Rotation == 45 and hair.rings[2].Rotation == -45, id .. ": the curved lines aren't in the corners")
+		local wide = hair.Ring.Size.X.Offset + 2 * H.Ring.Thickness
+		check(wide >= 36 and wide <= 50, string.format("%s: the crosshair is %d px wide, standing", id, wide))
 		for _, ring in hair.rings do
 			local size, stroke = ring.Size, ring:FindFirstChildOfClass("UIStroke")
 			check(ring.Visible and size == hair.Ring.Size and size.X.Offset == size.Y.Offset and size.X.Offset % 2 == 0, id .. ": the circle isn't exactly in the middle")
-			check(stroke.Thickness == 3 and stroke.Color == H.Color and ring.BackgroundTransparency == 1, id .. ": the curved lines aren't 3 px of white")
+			check(stroke.Thickness == 2 and stroke.Color == H.Color and ring.BackgroundTransparency == 1, id .. ": the curved lines aren't 2 px of white")
 			-- How long: where the gradient, from top to bottom, shows it.
 			local seen = 0
 			for i = 0, 1799 do

@@ -31,11 +31,11 @@ export type Hold = {
 	lowered: number,
 	prone: number, -- lying down: the upper body stays as the clip has it
 	carried: number, -- crawling along: in the right hand, which goes with the clip
+	leap: number, -- in a sprint jump: the body and both arms go with the clip, the gun in the right hand
 	leftFree: number, -- the left arm goes with the clip (vaults, wall runs)
 	kick: number, -- what a shot does to it: studs back, ...
 	tilt: number, -- ...radians up...
-	roll: number, -- ...over to a side...
-	push: number, -- ...and radians it pushes the upper body back, with the gun
+	roll: number, -- ...and over to a side
 	stock: Vector3?, -- the end of the gun's stock, from its Root; nil = it has none
 	level: number, -- 0 to 1: how much of the stance's Turn is gone, for a shot from the hip
 	sway: CFrame, -- of the upper body, under a heavy gun
@@ -84,8 +84,6 @@ local LEAN = 0.45 -- ...and the upper body
 local REACH_UP, REACH_DOWN = 0.27, 0.12
 local HEAD_LOAD = math.rad(9) -- it looks down at the gun a little during a reload
 local PIVOT = Vector3.new(0, 0.5, 0) -- a gun without a stock goes up and down around here
-local PUSH_TWIST = 0.6 -- a shot pushes the right shoulder back by this share of it
-local HIPS = Vector3.new(0, 1, 0) -- from them to the middle of the chest
 local TRIES = 4 -- of aimAt, each one closer
 -- Lying down the chest comes up with the aim. Further down the gun would be in the floor,
 -- further up the head in whatever they lie under.
@@ -94,6 +92,8 @@ local LOWEST_PRONE, HIGHEST_PRONE = math.rad(-6), math.rad(15)
 -- Crawling along: flat on its side in the hand, beside the body.
 local CARRIED = CFrame.fromOrientation(math.rad(4), math.rad(50), math.rad(-80))
 local CARRIED_ON = Vector3.new(0.5, 0.03, -0.1) -- where on the end of the right arm
+
+local LEAP_TURN = CFrame.fromOrientation(math.rad(Config.Leap.Turn.X), math.rad(Config.Leap.Turn.Y), math.rad(Config.Leap.Turn.Z))
 
 local function gripOf(stance: Config.Stance): Grip
 	local turn = stance.Turn
@@ -171,6 +171,11 @@ local function transformFor(joint: Joint, place: CFrame): CFrame
 	return joint.C0:Inverse() * place * joint.C1
 end
 
+-- From one place of it to another, around the joint.
+local function around(joint: Joint, from: CFrame, to: CFrame, share: number): CFrame
+	return joint.C0 * transformFor(joint, from):Lerp(transformFor(joint, to), share) * joint.C1:Inverse()
+end
+
 -- What the gun's own place needs to know.
 type Where = {
 	lean: CFrame,
@@ -180,7 +185,6 @@ type Where = {
 	kick: number,
 	tilt: number,
 	roll: number,
-	push: number,
 	stock: Vector3?,
 }
 
@@ -191,13 +195,7 @@ local function behind(grip: Grip, w: Where): CFrame
 	if w.stock then
 		twist += math.max(w.pitch * REACH_UP, -w.pitch * REACH_DOWN)
 	end
-	twist += w.push * PUSH_TWIST
-	return w.lean * w.facing * CFrame.Angles(w.pitch * LEAN + w.push, 0, 0) * w.sway * CFrame.Angles(0, -twist, 0)
-end
-
--- How far a shot moves the middle of the chest: it leans back from the hips.
-local function pushed(w: Where): Vector3
-	return w.lean * w.facing * (CFrame.Angles(w.push, 0, 0) * HIPS - HIPS)
+	return w.lean * w.facing * CFrame.Angles(w.pitch * LEAN, 0, 0) * w.sway * CFrame.Angles(0, -twist, 0)
 end
 
 -- The gun along the aim, from the middle of the chest in the body's space, standing. Where
@@ -244,7 +242,6 @@ function Pose.aimAt(pose: Config.Pose, goal: Vector3, barrel: Vector3, lean: CFr
 		kick = 0,
 		tilt = 0,
 		roll = 0,
-		push = 0,
 		stock = stock,
 	}
 	local from = PIVOT
@@ -265,7 +262,7 @@ end
 
 function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local weight, prone = input.hold, input.prone
-	local steady = weight * (1 - input.lowered) * (1 - input.carried)
+	local steady = weight * (1 - input.lowered) * (1 - input.carried) * (1 - input.leap)
 	local before = played(joints.root) -- the torso in the body's space
 	local middle = before.Position
 
@@ -300,7 +297,6 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		kick = input.kick,
 		tilt = input.tilt,
 		roll = input.roll,
-		push = input.push * (1 - prone),
 		stock = input.stock,
 	}
 
@@ -311,9 +307,8 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		turned = turned:Lerp(lying * before.Rotation, prone)
 		held = held:Lerp(readyProne(grip, where), prone)
 	end
-	local back = pushed(where)
-	local torso = CFrame.new(middle + back * steady) * before.Rotation:Lerp(turned, steady)
-	held += middle + back
+	local torso = CFrame.new(middle) * before.Rotation:Lerp(turned, steady)
+	held += middle
 	if input.lowered > 0 then
 		local low = gripOf(pose.Sprint)
 		held = held:Lerp(torso * CFrame.new(low.at) * low.turn, input.lowered)
@@ -336,7 +331,22 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	local leftUp = up + Vector3.xAxis * (BELT_IN * input.belt)
 	local leftPlace, leftStretch = arm(-1, leftGrip, grip.left, grip.leftRoll, leftUp)
 	rightPlace = rightClip:Lerp(rightPlace, weight * (1 - input.carried))
-	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - math.max(input.leftFree, input.carried)))
+	local leftClip = played(joints.leftArm)
+	leftPlace = leftClip:Lerp(leftPlace, weight * (1 - math.max(input.leftFree, input.carried)))
+	local leftEnd = gun:PointToObjectSpace(leftGrip)
+	if input.leap > 0 then
+		-- The gun never leaves the right hand, but turns in it.
+		local inHand = rightPlace:PointToObjectSpace(gun.Position):Lerp(placeOnArm(1, Config.Leap.On), input.leap)
+		rightPlace = around(joints.rightArm, rightPlace, rightClip, input.leap)
+		leftPlace = around(joints.leftArm, leftPlace, leftClip, input.leap)
+		-- Forward, but further to the right with a chest that's turned that way (a slide jump), or
+		-- it would go through it.
+		local chest = torso.LookVector
+		local right = math.min(math.atan2(-chest.X, -chest.Z), 0)
+		local way = torso.Rotation:Inverse() * CFrame.Angles(0, right, 0) * LEAP_TURN
+		gun = gun.Rotation:Lerp(way, input.leap) + rightPlace * inHand
+		leftEnd = gun:PointToObjectSpace(leftPlace * placeOnArm(-1, grip.left))
+	end
 
 	-- The head looks along the gun, from its own place on the neck, and leans to the stock.
 	local look = facing
@@ -358,7 +368,7 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		leftLeg = transformFor(joints.leftLeg, undo * played(joints.leftLeg)),
 		gun = gun,
 		middle = middle,
-		left = gun:PointToObjectSpace(leftGrip),
+		left = leftEnd,
 		rightStretch = rightStretch,
 		leftStretch = leftStretch,
 	}

@@ -10,6 +10,7 @@
 --      ("Fire", shotId, origin, direction, spread, hits)
 --                                   hits = { { Model, pellet, head } }, checked here
 --      ("Reload") | ("StopReload") | ("Aim", on)
+--      ("Leap", on)                 a sprint jump: only for how the others see the gun held
 --      (server -> client)  "Ammo", lastShotId, slot, mag, spare: only their own, so nobody
 --                          else gets a message for every bullet
 --   GunAim (client -> server, unreliable)   (pitch, yaw) in degrees, for the others to see
@@ -17,7 +18,7 @@
 --                          shots of a fast gun together, and nothing to who's far away
 --   player attributes      Gun1, Gun2 (gun ids), HeldWeapon (slot)
 --   character attributes   HeldGun (gun id), GunLook (pitch, yaw), GunAiming,
---                          GunReloadAt (server time it began)
+--                          GunReloadAt (server time it began), GunLeap
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -193,6 +194,7 @@ end
 -- Takes the gun of `slot` in the hands; nil = puts it away.
 local function equip(holder: Holder, slot: number?)
 	stopReload(holder)
+	holder.char:SetAttribute("GunLeap", nil)
 	holder.wantsAim = false
 	updateAiming(holder)
 	local old = inHands(holder)
@@ -625,6 +627,8 @@ function Guns.init()
 		elseif kind == "Aim" then
 			holder.wantsAim = (...) == true
 			updateAiming(holder)
+		elseif kind == "Leap" then
+			holder.char:SetAttribute("GunLeap", if (...) == true and holder.held then true else nil)
 		end
 	end)
 	aim.OnServerEvent:Connect(function(player, pitch, yaw)

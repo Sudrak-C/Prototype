@@ -11,7 +11,8 @@
 --
 -- Balance: a Hunter has 400 health. Someone who lands about 70% of ALL the ammo of two
 -- guns (magazines and spare) should do roughly 60% of that, 240, so each gun has about
--- 170 damage in it. Damage x (Mag + Spare) x Pellets has to stay there.
+-- 170 damage in it. Damage x (Mag + Spare) x Pellets has to stay there. The Hail is meant to
+-- be the strongest: 200.
 --
 -- Studs, seconds, degrees.
 
@@ -29,16 +30,9 @@ export type Spread = {
 export type Recoil = {
 	Punch: number, -- x everything a shot does to the view and to the gun (Punch, Kick); the Ranger's is 1
 	Slower: number, -- x the time both take to come back
-	Smooth: { Peak: number, Settle: number }?, -- seconds up and back in two soft moves, instead of Punch's and Kick's own
-	Shake: number?, -- x only the sideways and rolling part
-	Shoulder: number?, -- degrees the upper body is pushed back, x Punch
-	-- The aim itself, while they fire: the numbers of all guns are in Climb.
-	Rise: number, -- degrees a second it goes up; a gun that isn't automatic: degrees a shot
-	Return: number, -- the share of it that comes back down when they stop
-	-- The Warden's own way instead: a step for every shot.
-	Up: number?, -- degrees per shot, x AimRecoil while aiming...
-	Climb: number?, -- ...but no higher than this while they keep firing...
-	Recover: number?, -- ...and how fast it comes down again (higher = faster)
+	Up: number, -- degrees the aim itself goes up per shot, x AimRecoil while aiming...
+	Climb: number, -- ...but no higher than this while the trigger is held...
+	Recover: number, -- ...and how fast it comes down again (higher = faster)
 }
 -- What a shot looks and sounds like, on top of Effects.
 export type Fx = {
@@ -275,7 +269,7 @@ local GunConfig = {
 	ClickBuffer = 0.12, -- a click this early still counts
 	SprintDelay = 0.35, -- a held sprint key works again this long after firing or aiming
 	ShellStart = 0.35, -- before the first shell goes in
-	PumpDelay = 0.3, -- after the shot, once most of the kick is over
+	PumpDelay = 0.1, -- after the shot
 	PumpSeconds = 0.42,
 
 	-- What happens when while a magazine is changed: from and to, as shares of the gun's
@@ -330,7 +324,7 @@ local GunConfig = {
 	-- What every shot does to the view, but never to where it's aimed: the numbers of a gun
 	-- with a Recoil.Punch of 1. Degrees and seconds. Not with "Reduce Motion".
 	Punch = {
-		Share = 1, -- of all of it and of Kick ("camera shake" in the test panel); not of the climb
+		Share = 1, -- of all of it ("camera shake" in the test panel)
 		Up = 1.5,
 		Side = 0.7, -- at most, to either side at random
 		Roll = 1.5, -- at most, either way...
@@ -344,28 +338,25 @@ local GunConfig = {
 	-- The same for the gun in the hands. Studs, degrees, seconds.
 	Kick = {
 		Back = 0.1,
-		BackMost = 0.26, -- more would push the stock through the shoulder; the body goes back too
 		Up = 2,
 		UpLeast = 1,
 		Roll = 1,
 		Peak = 0.015,
 		Seconds = 0.08,
 	},
-	LowRecoil = { Crouch = 0.8, Crawl = 0.55 } :: { [string]: number }, -- x the punch and the climb
-	-- The steady climb while they fire (Recoil.Rise and Return; client/Gun/Climb).
-	Climb = {
-		RampShots = 2.5, -- it takes this many shots to reach its full speed
-		RiseSeconds = 0.15, -- one shot's, for a gun that isn't automatic
-		ReturnSeconds = 0.3,
-		Grace = 0.05, -- seconds the next shot may be late...
-		Pause = 0.45, -- ...and a slower gun has stopped after this long
-		Drift = 0.08, -- share of it that goes sideways at most, slowly there and back
-		DriftSpeed = 2.2, -- radians a second
-	},
-	-- The Warden's (Recoil.Up).
 	AimRecoil = 0.75,
-	RecoilSnap = 28, -- how fast it comes (higher = harder)
-	RecoilFiring = 0.3, -- x Recover while they keep firing
+	LowRecoil = { Crouch = 0.8, Crawl = 0.55 } :: { [string]: number }, -- also x the punch
+	RecoilSnap = 28, -- how fast the climb comes (higher = harder)
+	RecoilFiring = 0.3, -- x Recover while the trigger is still held
+
+	-- In the air after a jump out of a sprint, and in a slide jump: both arms go with the clip,
+	-- and the gun hangs by its grip on the end of the right one, always level with the body.
+	Leap = {
+		In = 0.1, -- seconds into it...
+		Out = 0.15, -- ...and back on the ground
+		On = Vector3.new(0.2, 0, 0), -- where on the end of the arm (as Right of a Stance)
+		Turn = Vector3.new(-12, 0, 0), -- degrees from where the body faces: up, left, over
+	},
 
 	CrawlHeight = -1.9, -- of the gun, from the middle of the body, lying down
 
@@ -509,8 +500,9 @@ local GunConfig = {
 			Least = 3,
 			Most = 15,
 		},
-		-- The four curved lines of a shotgun, one in each corner. How big: that's the real spread.
-		Ring = { Thickness = 3, Degrees = 28, Least = 8, Dot = 4 },
+		-- The four curved lines of a shotgun, one in each corner. They're parts of a circle that's
+		-- `Size` x the real spread: that itself would be 140 pixels wide. Only how it's drawn.
+		Ring = { Size = 0.35, Thickness = 2, Degrees = 28, Least = 8, Dot = 4 },
 		OpenSpeed = 20, -- how fast it follows the spread (higher = faster), opening...
 		CloseSpeed = 12, -- ...and closing
 		FadeSpeed = 25,
@@ -554,7 +546,7 @@ local GunConfig = {
 			DropTo = 110,
 			MinDamage = 0.6,
 			Spread = { Hip = 1.5, Aim = 0.3, Moving = 0.6, Slide = 3, Crouch = 0.7, Crawl = 0.45, PerShot = 0.35, Max = 1.6, Recover = 5 },
-			Recoil = { Punch = 0.8, Slower = 1, Rise = 0, Return = 0.33, Up = 0.15, Climb = 0.8, Recover = 8 },
+			Recoil = { Punch = 0.8, Slower = 1, Up = 0.15, Climb = 0.8, Recover = 8 },
 			Fx = { Flash = 0.5, TracerWidth = 0.24, SmokeAfter = 6, Volume = 1, Pitch = 1 },
 			Mag = 12,
 			Spare = 24,
@@ -589,7 +581,7 @@ local GunConfig = {
 			DropTo = 80,
 			MinDamage = 0.45,
 			Spread = { Hip = 2.2, Aim = 0.7, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.16, Max = 1.8, Recover = 6 },
-			Recoil = { Punch = 0.6, Slower = 1, Rise = 0.8, Return = 0.33 },
+			Recoil = { Punch = 0.6, Slower = 1, Up = 0.07, Climb = 0.8, Recover = 6 },
 			Fx = { Flash = 0.45, TracerWidth = 0.2, SmokeAfter = 14, Volume = 1.8, Pitch = 3 },
 			Mag = 40,
 			Spare = 80,
@@ -631,7 +623,7 @@ local GunConfig = {
 			DropTo = 65,
 			MinDamage = 0.4,
 			Spread = { Hip = 2.4, Aim = 0.8, Moving = 0.6, Slide = 2.5, Crouch = 0.7, Crawl = 0.45, PerShot = 0.18, Max = 2, Recover = 6 },
-			Recoil = { Punch = 0.6, Slower = 1, Rise = 0.8, Return = 0.33 },
+			Recoil = { Punch = 0.6, Slower = 1, Up = 0.06, Climb = 0.8, Recover = 6 },
 			Fx = { Flash = 0.45, TracerWidth = 0.2, SmokeAfter = 14, Volume = 0.9, Pitch = 1.1 },
 			Mag = 25,
 			Spare = 75,
@@ -670,7 +662,7 @@ local GunConfig = {
 			DropTo = 170,
 			MinDamage = 0.65,
 			Spread = { Hip = 2.4, Aim = 0.4, Moving = 0.9, Slide = 3.5, Crouch = 0.65, Crawl = 0.4, PerShot = 0.3, Max = 2.2, Recover = 5 },
-			Recoil = { Punch = 1.25, Slower = 1, Rise = 2.2, Return = 0.33 },
+			Recoil = { Punch = 1.25, Slower = 1, Up = 0.18, Climb = 1.5, Recover = 5 },
 			Fx = { Flash = 0.7, TracerWidth = 0.32, SmokeAfter = 10, Volume = 2, Pitch = 0.9 },
 			Mag = 30,
 			Spare = 45,
@@ -707,7 +699,7 @@ local GunConfig = {
 			DropTo = 160,
 			MinDamage = 0.6,
 			Spread = { Hip = 2, Aim = 0.3, Moving = 0.8, Slide = 3, Crouch = 0.65, Crawl = 0.4, PerShot = 0.2, Max = 1.8, Recover = 6 },
-			Recoil = { Punch = 1, Slower = 1, Rise = 1.2, Return = 0.33 },
+			Recoil = { Punch = 1, Slower = 1, Up = 0.12, Climb = 1, Recover = 5 },
 			Fx = { Flash = 0.6, TracerWidth = 0.28, SmokeAfter = 12, Volume = 1, Pitch = 1.4 },
 			Mag = 30,
 			Spare = 60,
@@ -744,7 +736,7 @@ local GunConfig = {
 			DropTo = 45,
 			MinDamage = 0.2,
 			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 1, Max = 1, Recover = 2 },
-			Recoil = { Punch = 3.9, Slower = 1, Smooth = { Peak = 0.05, Settle = 0.35 }, Shake = 0.67, Shoulder = 1.8, Rise = 1.5, Return = 0.33 },
+			Recoil = { Punch = 2.6, Slower = 2.5, Up = 0.6, Climb = 1, Recover = 5 },
 			Fx = { Flash = 1.1, TracerWidth = 0.1, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
 			Mag = 5,
 			Spare = 5,
@@ -782,7 +774,7 @@ local GunConfig = {
 			DropTo = 40,
 			MinDamage = 0.2,
 			Spread = { Hip = 5.2, Aim = 3.8, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0.5, Max = 1.5, Recover = 3 },
-			Recoil = { Punch = 2.7, Slower = 1, Smooth = { Peak = 0.05, Settle = 0.25 }, Shake = 0.74, Shoulder = 1.9, Rise = 1.5, Return = 0.33 },
+			Recoil = { Punch = 2, Slower = 1, Up = 0.4, Climb = 1.2, Recover = 6 },
 			Fx = { Flash = 0.9, TracerWidth = 0.1, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
 			Mag = 8,
 			Spare = 12,
@@ -809,21 +801,21 @@ local GunConfig = {
 			Name = "Hail",
 			Model = "M249",
 			Scale = 1.12,
-			Description = "Never seems to run dry. Very heavy, and takes forever to reload.",
+			Description = "The most powerful gun there is. Few bullets, very heavy, and takes forever to reload.",
 			Mode = "Auto",
-			Damage = 1.5,
+			Damage = 5,
 			Head = 1.3,
 			Pellets = 1,
-			FireRate = 12,
+			FireRate = 8.7,
 			Range = 300,
 			DropFrom = 60,
 			DropTo = 160,
 			MinDamage = 0.6,
 			Spread = { Hip = 3.2, Aim = 0.9, Moving = 1.6, Slide = 4, Crouch = 0.5, Crawl = 0.3, PerShot = 0.12, Max = 1.6, Recover = 4 },
-			Recoil = { Punch = 1.54, Slower = 1, Shake = 1.2, Shoulder = 3.6, Rise = 3.2, Return = 0.33 },
+			Recoil = { Punch = 1.1, Slower = 1, Up = 0.11, Climb = 1.3, Recover = 4.5 },
 			Fx = { Flash = 0.65, TracerWidth = 0.32, SmokeAfter = 12, Volume = 1.2, Pitch = 0.8 },
-			Mag = 80,
-			Spare = 40,
+			Mag = 30,
+			Spare = 10,
 			Reload = "Mag",
 			ReloadSeconds = 5,
 			Raise = 1.9,

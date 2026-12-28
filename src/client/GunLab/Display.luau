@@ -13,6 +13,7 @@ local GunMath = require(Shared:WaitForChild("GunMath"))
 local GunModel = require(Shared:WaitForChild("GunModel"))
 local GunTuning = require(Shared:WaitForChild("GunTuning"))
 local LabConfig = require(Shared:WaitForChild("GunLabConfig"))
+local Playback = require(Shared:WaitForChild("SurvivorMovementConfig")).Playback
 local Loop = require(script.Parent.Parent.Gun.Loop)
 local View = require(script.Parent.Parent.Gun.View)
 local Anims = require(script.Parent.Parent.SurvivorMovement.Anims)
@@ -29,6 +30,8 @@ type Dummy = {
 	reloadAt: number?,
 	reloads: number,
 	shotAt: number, -- the next one, while it keeps firing
+	leapAt: number?, -- a sprint jump: when it began...
+	landedAt: number?, -- ...and when it was over
 	againAt: number?, -- when a repeated move starts again
 }
 type Stand = { gun: GunConfig.Gun, root: BasePart, place: CFrame }
@@ -56,10 +59,12 @@ local LOOPS = {
 	Crawl = "Crawl",
 }
 local LANDINGS = { "LandSoft", "LandShort", "LandLong" } -- ...these play once...
-local CLIPS = { "Idle", "Walk", "Sprint", "CrouchIdle", "CrawlIdle", "Crawl", "LandSoft", "LandShort", "LandLong" }
+local CLIPS = { "Idle", "Walk", "Sprint", "CrouchIdle", "CrawlIdle", "Crawl", "LandSoft", "LandShort", "LandLong", "Jump", "Fall" }
 -- ...and the MoveState their gun sees.
 local STATES = { Sprint = "Sprint", Crouch = "Crouch", CrawlIdle = "Crawl", Crawl = "Crawl" }
 local FADE = 0.25
+local FALL_SECONDS = 0.5 -- of a sprint jump, after its jump clip
+local LAND_SECONDS = 0.1 -- until the sprint goes on, as in the game
 local FRAME = 1 / 60
 
 local folder: Folder? = nil
@@ -84,6 +89,7 @@ local function readFor(dummy: Dummy): (aim: View.Aim) -> ()
 		aim.aiming = Display.stance == "Aim"
 		aim.state = (STATES :: any)[Display.stance] or "Walk"
 		aim.still = Display.stance ~= "Crawl"
+		aim.leap = dummy.leapAt ~= nil
 		aim.reload = if Display.heldReload
 			then Display.heldReload * reloadSeconds(dummy.gun)
 			elseif dummy.reloadAt then clock - dummy.reloadAt
@@ -121,6 +127,8 @@ local function addDummy(gun: GunConfig.Gun, place: CFrame, build: number)
 		reloadAt = nil,
 		reloads = 0,
 		shotAt = 0,
+		leapAt = nil,
+		landedAt = nil,
 		againAt = nil,
 	}
 	dummy.anims:setLoop((LOOPS :: any)[Display.stance], 0)
@@ -187,6 +195,11 @@ local function build()
 	end
 end
 
+local function jumpSeconds(dummy: Dummy): number
+	local track = dummy.anims.tracks.Jump
+	return if track and track.Length > 0 then track.Length else 0.6
+end
+
 -- How long a single move takes, before a repeated one starts again.
 local function secondsOf(move: string, dummy: Dummy): number
 	local clip = dummy.anims.tracks[move]
@@ -194,6 +207,8 @@ local function secondsOf(move: string, dummy: Dummy): number
 		return clip.Length
 	elseif move == "Reload" then
 		return reloadSeconds(dummy.gun)
+	elseif move == "Leap" then
+		return jumpSeconds(dummy) + FALL_SECONDS + LAND_SECONDS
 	elseif move == "Equip" then
 		return GunConfig.EquipSeconds
 	end
@@ -206,6 +221,10 @@ local function start(dummy: Dummy, move: string)
 		dummy.reloads += 1
 	elseif move == "Fire" then
 		View.shot(dummy.body)
+	elseif move == "Leap" then
+		dummy.leapAt, dummy.landedAt = clock, nil
+		dummy.anims:stop("LandSoft", 0.1)
+		dummy.anims:setLoop("Jump", Playback.FadeTo.Jump)
 	elseif move == "Pump" then
 		View.action(dummy.body)
 	elseif move == "Equip" then
@@ -216,6 +235,27 @@ local function start(dummy: Dummy, move: string)
 		dummy.anims:play(move, 0.1, rate)
 	end
 	dummy.againAt = if Display.looped then clock + secondsOf(move, dummy) + D.LoopPause else nil
+end
+
+-- The clips of a sprint jump, one after the other like client/SurvivorMovement/Locomotion.
+local function followLeap(dummy: Dummy)
+	local at = dummy.leapAt
+	if not at then
+		if dummy.landedAt and clock - dummy.landedAt > LAND_SECONDS then
+			dummy.landedAt = nil
+			dummy.anims:stop("LandSoft", FADE)
+		end
+		return
+	end
+	local fallAt = jumpSeconds(dummy)
+	local age = clock - at
+	if age >= fallAt + FALL_SECONDS then
+		dummy.leapAt, dummy.landedAt = nil, clock
+		dummy.anims:play("LandSoft", LAND_SECONDS, rate)
+		dummy.anims:setLoop((LOOPS :: any)[Display.stance], Playback.FadeElse)
+	elseif age >= fallAt then
+		dummy.anims:setLoop("Fall", Playback.FadeTo.Fall)
+	end
 end
 
 -- Every frame while it's shown.
@@ -243,6 +283,7 @@ local function update(dt: number)
 				dummy.anims:setSpeed(name, clips * Props.rateOf(name))
 			end
 		end
+		followLeap(dummy)
 		local gun = dummy.gun
 		if dummy.reloadAt and clock - dummy.reloadAt >= reloadSeconds(gun) then
 			dummy.reloadAt = nil
@@ -307,11 +348,12 @@ end
 function Display.setStance(stance: string)
 	Display.stance = stance
 	for _, dummy in dummies do
+		dummy.leapAt = nil
 		dummy.anims:setLoop((LOOPS :: any)[stance], FADE)
 	end
 end
 
--- "Fire", "Reload", "Pump", "Equip" or one of LANDINGS, on all of them.
+-- "Fire", "Reload", "Leap" (a sprint jump), "Pump", "Equip" or one of LANDINGS, on all of them.
 function Display.play(move: string)
 	lastMove = move
 	for _, dummy in dummies do

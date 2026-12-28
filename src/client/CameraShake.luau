@@ -40,7 +40,7 @@ local kickMove, kickTurn = 0, 0
 local push, shownPush = 0, 0
 local punch, shownPunch = 0, 0
 -- The last shot: what it does at most, what the one before had left, and when.
-local shot: { at: number, recoil: GunConfig.Recoil, most: Jolt, before: Jolt }? = nil
+local shot: { at: number, slower: number, most: Jolt, before: Jolt }? = nil
 local shotShown: Jolt = { up = 0, side = 0, roll = 0, fov = 0 }
 local shotHeld: number? = nil -- seconds after a shot, for the test panel
 local applied: Applied? = nil
@@ -98,9 +98,9 @@ local function shotNow(): Jolt?
 		return nil
 	end
 	local age = shotHeld or os.clock() - last.at
-	local up, rest = GunMath.punch(age, last.recoil)
+	local up, rest = GunMath.punch(age, last.slower)
 	-- Goes on from where the one before had got to.
-	local before = GunMath.leftOver(age, GunConfig.Punch.Peak, last.recoil)
+	local before = math.clamp(1 - age / GunConfig.Punch.Peak, 0, 1)
 	if up == 0 and rest == 0 and before == 0 then
 		shot = nil
 	end
@@ -206,21 +206,21 @@ local function either(most: number, least: number): number
 	return (least + math.random() * (most - least)) * (if math.random() < 0.5 then -1 else 1)
 end
 
--- One shot of a gun with this Recoil, `share` of it.
-function CameraShake.punch(recoil: GunConfig.Recoil, share: number)
+-- One shot. `size` 1 = the full numbers of GunConfig.Punch, `slower` = x the time it
+-- takes to settle.
+function CameraShake.punch(size: number, slower: number)
 	local P = GunConfig.Punch
-	local size = recoil.Punch * share * P.Share
-	local shake = size * (recoil.Shake or 1)
+	size *= P.Share
 	if size <= 0 then
 		return
 	end
 	shot = {
 		at = os.clock(),
-		recoil = recoil,
+		slower = slower,
 		most = {
 			up = P.Up * size,
-			side = either(P.Side, 0) * shake,
-			roll = either(P.Roll, P.RollLeast) * shake,
+			side = either(P.Side, 0) * size,
+			roll = either(P.Roll, P.RollLeast) * size,
 			fov = P.Fov * size,
 		},
 		before = if shot then shotShown else { up = 0, side = 0, roll = 0, fov = 0 },
@@ -229,11 +229,11 @@ function CameraShake.punch(recoil: GunConfig.Recoil, share: number)
 end
 
 -- Holds the view as it is `age` seconds after a shot; nil lets go of it (client/GunLab).
-function CameraShake.holdPunch(age: number?, recoil: GunConfig.Recoil?)
+function CameraShake.holdPunch(age: number?, size: number, slower: number)
 	shotHeld = age
 	shot = nil
-	if age and recoil then
-		CameraShake.punch(recoil, 1)
+	if age then
+		CameraShake.punch(size, slower)
 	end
 end
 

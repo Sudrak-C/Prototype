@@ -42,6 +42,7 @@ local slot = 1
 local dev = { infinite = false, noReload = false, slow = 1 }
 local tuned = GunConfig.Guns[1]
 local tunedText: TextLabel? = nil
+local worthText: TextLabel? = nil
 local sliders: { { slider: Ui.Slider, gun: GunConfig.Gun, key: string } } = {}
 local refill: (() -> ())? = nil -- makes the sliders for the gun that's out
 local note: TextLabel
@@ -69,6 +70,22 @@ local function try(action: string, ...: any): (boolean, any)
 		say(answer)
 	end
 	return ok, answer
+end
+
+-- What the sliders make of this gun.
+local function showWorth(gun: GunConfig.Gun)
+	if not worthText then
+		return
+	end
+	local total, perSecond = GunMath.worth(gun)
+	local health = GunConfig.Range.Health
+	local seconds = GunMath.killSeconds(gun, health, 0)
+	local short = if total < health - 1e-6 then ", but it hasn't enough bullets for one" else ""
+	worthText.Text = table.concat({
+		string.format("total damage: %.0f", total),
+		string.format("damage per second: %.1f", perSecond),
+		string.format("seconds to kill a Hunter: %.1f (every shot in the body, with reloads%s)", seconds, short),
+	}, "\n")
 end
 
 -- The gun in the hands, or the one that was last picked.
@@ -162,7 +179,7 @@ local function fillQuick(body: Frame)
 	addSpeed(body)
 	Ui.text(body, "loop, on yourself", true)
 	local loops = Ui.grid(body, 2)
-	for _, entry in { { "fire", "keep firing" }, { "reload", "keep reloading" }, { "aim", "hold aim" }, { "sprint", "sprint pose" } } do
+	for _, entry in { { "fire", "keep firing" }, { "reload", "keep reloading" }, { "aim", "hold aim" }, { "sprint", "sprint pose" }, { "jump", "sprint jump" } } do
 		Ui.toggle(loops, entry[2], (Gun.force :: any)[entry[1]], function(on)
 			(Gun.force :: any)[entry[1]] = on
 		end)
@@ -245,6 +262,7 @@ local function fillTuning(body: Frame)
 		for _, entry in sliders do
 			entry.slider.refresh()
 		end
+		showWorth(gun)
 		say(`{gun.Name} is as in GunConfig`)
 	end)
 	Ui.button(top, "COPY VALUES", function()
@@ -254,6 +272,8 @@ local function fillTuning(body: Frame)
 	box = Ui.copyBox(body)
 	local heights = Ui.column(body, 4)
 	local list = Ui.column(body, 4)
+	worthText = Ui.text(body, "")
+	Ui.text(body, "Sideways, roll and the gun's own kick are the same for all guns, in CAMERA AND SHOT; \"shake and gun kick\" here is x those.", true)
 	local stances = Ui.column(body, 4)
 
 	local function add(parent: Instance, gun: GunConfig.Gun, field: GunTuning.Field)
@@ -264,6 +284,7 @@ local function fillTuning(body: Frame)
 			return GunTuning.get(gun, field.Key)
 		end, function(value)
 			GunTuning.set(gun, field.Key, value)
+			showWorth(gun)
 			-- The looks are only this screen's; the server has to know the rest.
 			if not (string.find(field.Key, "^Pose%.") or string.find(field.Key, "^Fx%.")) then
 				send(gun.Id .. field.Key, "Tune", gun.Id, field.Key, value)
@@ -288,6 +309,7 @@ local function fillTuning(body: Frame)
 			end
 		end
 		(tunedText :: TextLabel).Text = `now: {gun.Name}`
+		showWorth(gun)
 		for _, field in GunTuning.Heights do
 			add(heights, gun, field)
 		end
@@ -497,6 +519,11 @@ local function fillDisplay(body: Frame)
 		markStance("Sprint")
 		Display.setStance("Sprint")
 		Display.play("Reload")
+	end)
+	Ui.button(body, "sprint jump", function()
+		markStance("Sprint")
+		Display.setStance("Sprint")
+		Display.play("Leap")
 	end)
 	addSpeed(body)
 	Ui.text(body, "with (white = on)", true)
@@ -887,6 +914,7 @@ function Panel.close()
 	table.clear(moveSliders)
 	table.clear(slowMarks)
 	table.clear(waitingToSend)
+	worthText = nil
 	refill, tunedText, lagText, lagSection, statsText, monsterText = nil, nil, nil, nil, nil, nil
 	markOnly, monsterNames, monstersOn, flying, lastItem = nil, nil, nil, nil, nil
 	displayOn, markGun = nil, nil

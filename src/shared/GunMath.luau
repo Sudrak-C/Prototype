@@ -55,25 +55,28 @@ function GunMath.reloadSeconds(gun: Config.Gun, shells: number?): number
 	return gun.ReloadSeconds
 end
 
--- Up in one soft move and back in another, 0 to 1 (Recoil.Smooth).
-local function swell(t: number, smooth: { Peak: number, Settle: number }, slower: number): number
-	if t <= 0 then
-		return 0
-	elseif t < smooth.Peak then
-		return (1 - math.cos(t / smooth.Peak * math.pi)) / 2
+-- Seconds this gun needs for that much health, `distance` studs away, if everything hits the
+-- body: from the first shot to the last, with the reloads, however many bullets there are.
+function GunMath.killSeconds(gun: Config.Gun, health: number, distance: number): number
+	local shot = GunMath.damageAt(gun, distance) * gun.Pellets
+	if shot <= 0 then
+		return math.huge
 	end
-	local gone = (t - smooth.Peak) / math.max(smooth.Settle * slower, 0.001)
-	return if gone < 1 then (1 + math.cos(gone * math.pi)) / 2 else 0
+	local shots = math.ceil(health / shot - 1e-6)
+	local reloads = (shots - 1) // gun.Mag
+	return (shots - 1) * GunMath.interval(gun) + reloads * GunMath.reloadSeconds(gun)
+end
+
+-- All the damage in it, magazine and spare ammo, and what it does per second while it fires.
+function GunMath.worth(gun: Config.Gun): (number, number)
+	local shot = gun.Damage * gun.Pellets
+	return shot * (gun.Mag + gun.Spare), shot * gun.FireRate
 end
 
 -- What a shot does to the view, `t` seconds after it, 0 to 1: up and down (which goes
 -- below 0 for a moment), and everything else. GunConfig.Punch.
-function GunMath.punch(t: number, recoil: Config.Recoil): (number, number)
-	local P, slower = Config.Punch, recoil.Slower
-	if recoil.Smooth then
-		local share = swell(t, recoil.Smooth, slower)
-		return share, share
-	end
+function GunMath.punch(t: number, slower: number): (number, number)
+	local P = Config.Punch
 	local back = math.max(P.Back * slower, P.Peak + 0.001)
 	if t < 0 then
 		return 0, 0
@@ -92,11 +95,8 @@ function GunMath.punch(t: number, recoil: Config.Recoil): (number, number)
 end
 
 -- The same for the gun in the hands: 0 to 1 of GunConfig.Kick.
-function GunMath.kick(t: number, recoil: Config.Recoil): number
-	local K, slower = Config.Kick, recoil.Slower
-	if recoil.Smooth then
-		return swell(t, recoil.Smooth, slower)
-	end
+function GunMath.kick(t: number, slower: number): number
+	local K = Config.Kick
 	if t < 0 then
 		return 0
 	elseif t < K.Peak then
@@ -104,14 +104,6 @@ function GunMath.kick(t: number, recoil: Config.Recoil): number
 	end
 	local gone = (t - K.Peak) / math.max(K.Seconds * slower - K.Peak, 0.001)
 	return if gone < 1 then math.cos(gone * math.pi / 2) ^ 2 else 0
-end
-
--- How much of what the shot before had left is still there, 1 to 0: this one goes on from it.
-function GunMath.leftOver(t: number, peak: number, recoil: Config.Recoil): number
-	if recoil.Smooth then
-		return 1 - (1 - math.cos(math.clamp(t / recoil.Smooth.Peak, 0, 1) * math.pi)) / 2
-	end
-	return math.clamp(1 - t / peak, 0, 1)
 end
 
 -- How far back the camera is and how wide it looks, `share` of the way from `hold` (studs)

@@ -106,9 +106,7 @@ local function shoot(world, what, bodies)
 	-- The barrel, once it's up: at the same place, if that's not right in front of it.
 	if (goal - start).Magnitude >= 6 then
 		-- (Once the gun has come back from the kick.)
-		local smooth = world.gun.Recoil.Smooth
-		local seconds = if smooth then smooth.Peak + smooth.Settle else world.Config.Kick.Seconds
-		world.frames(math.ceil(seconds * world.gun.Recoil.Slower * 60) + 3)
+		world.frames(math.ceil(world.Config.Kick.Seconds * world.gun.Recoil.Slower * 60) + 3)
 		local muzzle, barrel = world.muzzleNow(), world.gunRoot.CFrame.LookVector
 		local now, from = crosshair(world)
 		local way = if now then (now - muzzle).Unit else barrel

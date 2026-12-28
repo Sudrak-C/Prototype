@@ -422,17 +422,6 @@ local function step()
 	end
 end
 
--- Seconds this gun needs for that much health if everything hits the body.
-local function bestTime(gun: GunConfig.Gun, health: number, distance: number): number
-	local shot = GunMath.damageAt(gun, distance) * gun.Pellets
-	if shot <= 0 then
-		return math.huge
-	end
-	local shots = math.ceil(health / shot - 1e-6)
-	local reloads = (shots - 1) // gun.Mag
-	return (shots - 1) * GunMath.interval(gun) + reloads * GunMath.reloadSeconds(gun)
-end
-
 -- One shot of the tester, after its damage (Guns.onShot).
 function Monsters.onShot(player: Player, gun: GunConfig.Gun, pellets: { Guns.Landed }, dealt: { [Model]: number })
 	local lab = labs[player]
@@ -466,7 +455,7 @@ function Monsters.onShot(player: Player, gun: GunConfig.Gun, pellets: { Guns.Lan
 		if target and target.model and target.humanoid and target.root then
 			stats.hits += 1
 			stats.damage += dealt[target.model]
-			stats.need = bestTime(gun, target.def.Stats.MaxHealth, (target.root.Position - from).Magnitude)
+			stats.need = GunMath.killSeconds(gun, target.def.Stats.MaxHealth, (target.root.Position - from).Magnitude)
 			if target.humanoid.Health <= 0 then
 				stats.killedIn = os.clock() - stats.startedAt
 			end

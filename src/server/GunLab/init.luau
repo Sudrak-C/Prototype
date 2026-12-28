@@ -27,6 +27,7 @@ local Monsters = require(script.Monsters)
 
 local GunLab = {}
 
+local AMMO: { [any]: boolean } = { Mag = true, Spare = true } -- changing these fills the guns
 local BODY_SECONDS = 12 -- to wait for the Survivor's body at most
 
 local testers: { [Player]: boolean } = {} -- have the panel open
@@ -182,13 +183,18 @@ end
 function actions.Tune(player, id, key, value)
 	tuners[player] = true
 	local gun = GunTuning.gun(id)
-	return gun ~= nil and GunTuning.set(gun, key, value), nil
+	local ok = gun ~= nil and GunTuning.set(gun, key, value)
+	if ok and AMMO[key] then
+		Guns.refill(player)
+	end
+	return ok, nil
 end
 
-function actions.Reset(_, id)
+function actions.Reset(player, id)
 	local gun = GunTuning.gun(id)
 	if gun then
 		GunTuning.reset(gun)
+		Guns.refill(player) -- (it may have had another magazine)
 	end
 	return gun ~= nil, nil
 end
