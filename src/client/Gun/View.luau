@@ -31,6 +31,7 @@ local Pose = require(script.Parent.Pose)
 export type Aim = {
 	pitch: number, -- degrees, up is +
 	yaw: number, -- degrees from where the body faces, left is +
+	goal: Vector3?, -- instead of those two: the barrel points exactly at this place
 	aiming: boolean,
 	state: string, -- MoveState
 	still: boolean, -- in a crawl: not going anywhere
@@ -68,6 +69,10 @@ type Rig = {
 	pump: Motor6D?,
 	magParts: { BasePart },
 	magHidden: boolean,
+	-- For aiming: the middle of the chest in the body's space, as it was last, and the end
+	-- of the stock from Root.
+	middle: Vector3,
+	stock: Vector3?,
 	-- Eased from frame to frame.
 	hold: number,
 	aimed: number,
@@ -77,6 +82,9 @@ type Rig = {
 	leftFree: number,
 	pitch: number,
 	yaw: number,
+	level: number, -- the barrel is brought up to where the shots go
+	moving: number, -- how much a heavy gun sways: 0 standing, 1 walking...
+	swung: number, -- ...and how far it is in its swaying, seconds
 	-- The reload as it was last, and how much of it there still is once it's stopped.
 	loading: Moves.Step?,
 	loaded: number,
@@ -105,6 +113,13 @@ local FOLLOW = 14 -- how fast the others' aim is followed
 local PRONE_SECONDS = 0.3 -- into lying down and out of it
 local LATE_SECONDS = 0.1 -- into a reload that has begun already
 local MOVING = 0.5 -- studs/second; slower counts as lying still
+-- A shot from the hip brings the barrel level at once, and it stays there for a moment.
+local LEVEL_FOR = 0.35
+local LEVEL_UP, LEVEL_DOWN = 0.05, 0.25 -- seconds
+-- How a heavy gun sways (Gun.Sway): standing it's this share of what it is while walking.
+local SWAY_STILL = 0.35
+local SWAY_SECONDS = 0.4 -- from one to the other
+local SWAY_SPEED = Vector3.new(1.7, 1.1, 2.3) -- radians/second: up and down, sideways, over
 local NO_JOLT: Jolt = { kick = 0, tilt = 0, roll = 0 }
 
 local NAMES: { BodyJoints.Name } = { "root", "neck", "rightArm", "leftArm", "rightLeg", "leftLeg" }
@@ -145,6 +160,21 @@ end
 local function hides(rig: Rig, what: string): boolean
 	local hidden = rig.options.hidden
 	return hidden ~= nil and hidden[what] == true
+end
+
+-- The upper body under a heavy gun.
+local function swayOf(rig: Rig, dt: number): CFrame
+	local most = rig.gun.Sway
+	if not most then
+		return CFrame.identity
+	end
+	local base = rig.body.joints.root.Parent :: BasePart
+	local walks = (base.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude > MOVING
+	rig.moving = approach(rig.moving, if walks then 1 else 0, dt / SWAY_SECONDS)
+	rig.swung += dt * (1 + rig.moving)
+	local size = math.rad(most) * (SWAY_STILL + (1 - SWAY_STILL) * rig.moving)
+	local t = SWAY_SPEED * rig.swung
+	return CFrame.Angles(math.sin(t.X) * size, math.sin(t.Y) * size, math.sin(t.Z) * size * 0.6)
 end
 
 -- For the sounds: nil = our own, not in the world.
@@ -192,6 +222,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		aim = {
 			pitch = 0,
 			yaw = 0,
+			goal = nil,
 			aiming = false,
 			state = "Walk",
 			still = true,
@@ -224,6 +255,8 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		pump = pump,
 		magParts = if magPart then attached(model, magPart) else {},
 		magHidden = false,
+		middle = Vector3.zero,
+		stock = if gun.Pose.Stock then gun.Pose.Stock * gun.Scale else nil,
 		hold = if last then last.hold else 0, -- from one gun to the other
 		aimed = 0,
 		lowered = 1, -- comes up from below
@@ -232,6 +265,9 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		leftFree = 0,
 		pitch = 0,
 		yaw = 0,
+		level = 0,
+		moving = 0,
+		swung = 0,
 		loading = nil,
 		loaded = 0,
 		jolt = NO_JOLT,
@@ -400,7 +436,8 @@ local function update(rig: Rig, dt: number)
 		dt *= rig.options.speed()
 	end
 	rig.time += dt
-	local raise = dt / Config.RaiseSeconds
+	local heavy = rig.gun.Raise or 1
+	local raise = dt / (Config.RaiseSeconds * heavy)
 	rig.hold = approach(rig.hold, if rig.out then 1 else 0, raise)
 	if rig.hold == 0 and not rig.out then
 		forget(rig.char)
@@ -414,7 +451,8 @@ local function update(rig: Rig, dt: number)
 		aim.reload = nil
 	end
 	local moves = handle(rig, aim, dt)
-	settle(rig, aim.shot or rig.time - rig.shotAt)
+	local sinceShot = aim.shot or rig.time - rig.shotAt
+	settle(rig, sinceShot)
 	if not Quality.On.Poses or (not rig.options.own and Effects.detail(rig.root.Position) == 0) then
 		return
 	end
@@ -425,11 +463,21 @@ local function update(rig: Rig, dt: number)
 	-- Getting up it comes back as slowly as the body, or it would whip around.
 	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, if lying then raise else dt / PRONE_SECONDS)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
-	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / Config.AimSeconds)
+	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / (Config.AimSeconds * heavy))
+	local leveled = sinceShot < LEVEL_FOR
+	rig.level = approach(rig.level, if leveled then 1 else 0, dt / (if leveled then LEVEL_UP else LEVEL_DOWN))
+	local lean = Lean.tiltOf(rig.char)
+	local wantedPitch, wantedYaw = aim.pitch, aim.yaw
+	if aim.goal then
+		local base = rig.body.joints.root.Parent :: BasePart
+		local place = base.CFrame:PointToObjectSpace(aim.goal) - rig.middle
+		local pitch, yaw = Pose.aimAt(rig.gun.Pose, place, rig.muzzle, lean, rig.stock, smooth(rig.aimed), smooth(rig.prone))
+		wantedPitch, wantedYaw = math.deg(pitch), math.deg(yaw)
+	end
 	-- The others' come a few times a second.
 	local follow = if rig.options.own then 1 else 1 - math.exp(-FOLLOW * dt)
-	rig.pitch += (math.clamp(aim.pitch, -Config.MaxPitch, Config.MaxPitch) - rig.pitch) * follow
-	rig.yaw += (math.clamp(aim.yaw, -Config.MaxYaw, Config.MaxYaw) - rig.yaw) * follow
+	rig.pitch += (math.clamp(wantedPitch, -Config.MaxPitch, Config.MaxPitch) - rig.pitch) * follow
+	rig.yaw += (math.clamp(wantedYaw, -Config.MaxYaw, Config.MaxYaw) - rig.yaw) * follow
 
 	-- The clips, with the lean on top.
 	local joints = BodyJoints.read(body) :: any
@@ -445,7 +493,7 @@ local function update(rig: Rig, dt: number)
 		joints = rig.joints
 	end
 	local result = Pose.solve(joints, rig.gun.Pose, {
-		lean = Lean.tiltOf(rig.char),
+		lean = lean,
 		pitch = math.rad(rig.pitch),
 		yaw = math.rad(rig.yaw),
 		hold = rig.hold,
@@ -457,6 +505,9 @@ local function update(rig: Rig, dt: number)
 		kick = rig.jolt.kick,
 		tilt = math.rad(rig.jolt.tilt),
 		roll = math.rad(rig.jolt.roll),
+		stock = rig.stock,
+		level = smooth(rig.level),
+		sway = swayOf(rig, dt),
 		load = moves.load,
 		out = moves.out,
 		front = moves.front,
@@ -465,6 +516,7 @@ local function update(rig: Rig, dt: number)
 		along = moves.along,
 		belt = moves.belt,
 	})
+	rig.middle = result.middle
 	for _, name in NAMES do
 		BodyJoints.write(body, name, (result :: any)[name])
 	end
@@ -578,6 +630,15 @@ function View.muzzle(char: Model): Vector3?
 	return if rig and rig.out then rig.root.CFrame:PointToWorldSpace(rig.muzzle) else nil
 end
 
+-- Where its gun is aimed: degrees up, and to the left of where the body faces.
+function View.aimOf(char: Model): (number, number)
+	local rig = rigs[char]
+	if rig then
+		return rig.pitch, rig.yaw
+	end
+	return 0, 0
+end
+
 -- The gun this body shows; nil = none.
 function View.gunOf(char: Model): Config.Gun?
 	local rig = rigs[char]
@@ -597,6 +658,7 @@ local function readOther(char: Model): (aim: Aim) -> ()
 	local root = char:FindFirstChild("HumanoidRootPart")
 	return function(aim)
 		local look = char:GetAttribute("GunLook") :: Vector2?
+		aim.goal = nil
 		aim.pitch, aim.yaw = if look then look.X else 0, if look then look.Y else 0
 		aim.aiming = char:GetAttribute("GunAiming") == true
 		aim.state = (char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked"

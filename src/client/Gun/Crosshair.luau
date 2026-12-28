@@ -3,6 +3,8 @@
 -- with the spread, only a tiny dot while aiming, or the thin bar of a reload; and the hit
 -- marker, a small X (bigger for a headshot). White with a hard black outline, red for a
 -- kill. Only what changed is written.
+-- The middle is that of the whole screen, top bar and notches included, because that's
+-- where the camera looks. While a shot shakes the view, it stays on what's aimed at.
 -- GunConfig.Hud.
 
 local Players = game:GetService("Players")
@@ -20,6 +22,8 @@ local HALF = Vector2.new(0.5, 0.5)
 local Crosshair = {}
 
 local gui: ScreenGui
+local all: Frame -- everything is in here
+local moved = Vector2.zero -- pixels from the middle
 local lines: { { frame: Frame, way: Vector2, outline: UIStroke } } = {}
 local dot: Frame
 local dotOutline: UIStroke
@@ -102,7 +106,7 @@ function Crosshair.update(visible: boolean, spread: number, blocked: boolean, re
 	local camera = workspace.CurrentCamera
 	local gap = H.MinGap
 	if camera and showsLines then
-		local half = camera.ViewportSize.Y / 2
+		local half = gui.AbsoluteSize.Y / 2
 		gap = math.max(gap, half * math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)))
 	end
 	local transparency = if blocked then H.Blocked else 0
@@ -134,6 +138,30 @@ function Crosshair.update(visible: boolean, spread: number, blocked: boolean, re
 	end
 end
 
+-- Where this direction is on the screen, in pixels from its middle.
+function Crosshair.place(look: Vector3, camera: CFrame, fieldOfView: number, height: number): Vector2
+	local way = camera:VectorToObjectSpace(look)
+	if way.Z > -0.1 then
+		return Vector2.zero
+	end
+	local scale = height / 2 / math.tan(math.rad(fieldOfView / 2)) / -way.Z
+	return Vector2.new(way.X * scale, -way.Y * scale)
+end
+
+-- Every frame: keeps it all on this direction, which is the middle of the screen but for
+-- the moment of a shot.
+function Crosshair.stay(look: Vector3?)
+	local camera = workspace.CurrentCamera
+	local to = Vector2.zero
+	if look and camera and gui.Enabled and not camera.CFrame.LookVector:FuzzyEq(look, 1e-5) then
+		to = Crosshair.place(look, camera.CFrame, camera.FieldOfView, gui.AbsoluteSize.Y)
+	end
+	if to ~= moved then
+		moved = to
+		all.Position = MIDDLE + UDim2.fromOffset(to.X, to.Y)
+	end
+end
+
 -- The server says this shot hit someone: "Hit", "Head" or "Kill". A stronger one isn't
 -- cut short by a weaker one.
 function Crosshair.hit(kind: string)
@@ -148,26 +176,31 @@ end
 function Crosshair.init()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "GunCrosshair"
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
 	gui.ResetOnSpawn = false
 	gui.Enabled = false
+	all = Instance.new("Frame")
+	all.AnchorPoint = HALF
+	all.Position = MIDDLE
+	all.Size = UDim2.fromScale(1, 1)
+	all.BackgroundTransparency = 1
+	all.Parent = gui
 
 	for _, way in { Vector2.new(1, 0), Vector2.new(-1, 0), Vector2.new(0, 1), Vector2.new(0, -1) } do
 		local size = if way.X ~= 0 then UDim2.fromOffset(H.Line.Y, H.Line.X) else UDim2.fromOffset(H.Line.X, H.Line.Y)
-		local frame, outline = box(gui, size)
+		local frame, outline = box(all, size)
 		table.insert(lines, { frame = frame, way = way, outline = outline })
 	end
-	dot, dotOutline = box(gui, UDim2.fromOffset(H.Dot, H.Dot))
+	dot, dotOutline = box(all, UDim2.fromOffset(H.Dot, H.Dot))
 	local slant = math.sqrt(0.5)
 	for _, way in { Vector2.new(1, 1), Vector2.new(-1, 1), Vector2.new(1, -1), Vector2.new(-1, -1) } do
-		local frame, outline = box(gui, UDim2.fromOffset(H.Hit.Length, H.Hit.Thickness))
+		local frame, outline = box(all, UDim2.fromOffset(H.Hit.Length, H.Hit.Thickness))
 		frame.Rotation = if way.X == way.Y then 45 else -45
 		frame.Visible = false
 		table.insert(marks, { frame = frame, way = way * slant, outline = outline })
 	end
 
-	track = box(gui, UDim2.fromOffset(bar.X, bar.Y))
-
+	track = box(all, UDim2.fromOffset(bar.X, bar.Y))
 	track.BackgroundColor3 = H.Outline
 	track.BackgroundTransparency = H.ReloadBar.TrackTransparency
 	track.Visible = false

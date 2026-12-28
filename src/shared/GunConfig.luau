@@ -41,9 +41,10 @@ export type Fx = {
 	Volume: number, -- x Effects.Sound.Volume, only the shot itself
 	Pitch: number,
 }
--- One way of holding a gun. An arm is a thick block, so the grip is always at its END: where
+-- One way of holding a gun. An arm is a thick block, and the gun lies on top of its END: where
 -- on it says Right and Left, as studs outwards, out of the arm, and up, from the middle of
--- its end. Up 0.5 is its upper edge: the gun lies on the hand instead of inside it.
+-- its end. Up 0.35 = the arm's middle line passes 0.35 below the grip; 0.5 is its upper edge.
+-- The upper side of the arm is always under the gun; the rolls turn it away from there.
 export type Stance = {
 	At: Vector3, -- the right hand's grip, from the middle of the chest: right, up, back
 	Turn: Vector3, -- the gun: degrees up, left, over to the left
@@ -53,6 +54,7 @@ export type Stance = {
 	RightRoll: number, -- ...and degrees that arm is turned around itself
 	Left: Vector3,
 	LeftRoll: number,
+	Cheek: number, -- degrees the head leans over to the stock
 }
 export type Stances = {
 	Hold: Stance,
@@ -64,6 +66,7 @@ export type Stances = {
 	Front: Stance, -- ...and low in front for the new one
 }
 export type Pose = Stances & {
+	Stock: Vector3?, -- the end of its stock, from Root, before Scale; it stays on the shoulder
 	Bolt: number, -- studs the bolt or slide goes back, before Scale
 	Pump: number?, -- the same for the pump
 }
@@ -106,6 +109,8 @@ export type Gun = {
 	ReloadSeconds: number,
 	ShellSeconds: number?,
 	ReloadTurn: number, -- degrees the upper body turns to the side for the magazine
+	Raise: number?, -- x the time it takes to come up, to be lowered and to aim, only to see
+	Sway: number?, -- degrees the upper body sways under it; nil = not at all
 	-- x walk speed, also on top of each other.
 	HoldWalk: number,
 	AimWalk: number,
@@ -114,161 +119,100 @@ export type Gun = {
 	Sounds: Sounds,
 }
 
--- How each kind of gun is held. Found with a search for the poses that show the most of the
--- gun from all sides while the hands stay on it and the arms at their shoulders (GUNS.md);
--- the test panel has sliders for them.
+-- How each kind of gun is held; what's different for one gun is with the gun. All of them
+-- were made by looking at pictures of them (GUNS.md); the test panel has sliders for them.
+-- A long gun: the stock on the front of the right shoulder, the right hand on the grip, the
+-- left one under the front, and the body turned sideways so that it reaches there.
 local PISTOL: Stances = {
 	Hold = {
-		At = Vector3.new(0.23, 0.49, -1.24), Turn = Vector3.new(0, 0, 0), Twist = 8, Along = 0,
-		Right = Vector3.new(-0.26, 0.03, 0.23), RightRoll = -26,
-		Left = Vector3.new(-0.31, 0.03, 0.15), LeftRoll = -24,
+		At = Vector3.new(0.1, 0.4, -1.35), Turn = Vector3.new(-4, 0, 0), Twist = 6, Along = 0.2,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(-0.3, -0.15, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Aim = {
-		At = Vector3.new(0.44, 0.96, -1), Turn = Vector3.new(0, 0, 0), Twist = 5, Along = 0,
-		Right = Vector3.new(-0.37, -0.15, 0.5), RightRoll = -13,
-		Left = Vector3.new(-0.45, 0.03, 0.49), LeftRoll = -29,
+		At = Vector3.new(0.12, 0.85, -1.4), Turn = Vector3.new(0, 0, 0), Twist = 6, Along = 0.2,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(-0.3, -0.15, 0.4), LeftRoll = 0, Cheek = 3,
 	},
 	Sprint = {
-		At = Vector3.new(-0.1, -0.49, -1.06), Turn = Vector3.new(-25, 0, 0), Twist = 0, Along = 0,
-		Right = Vector3.new(0.32, -0.18, 0.5), RightRoll = -54,
-		Left = Vector3.new(-0.39, 0.03, 0.55), LeftRoll = -29,
+		At = Vector3.new(0.1, -0.35, -1.15), Turn = Vector3.new(-30, 10, 0), Twist = 0, Along = 0.2,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(-0.3, -0.15, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Crawl = {
-		At = Vector3.new(0.7, 0.2, -1.92), Turn = Vector3.new(0, 3, 0), Twist = 3, Along = 0,
-		Right = Vector3.new(-0.4, 0.01, 0.49), RightRoll = -64,
-		Left = Vector3.new(-0.35, 0.03, 0.53), LeftRoll = -90,
+		At = Vector3.new(0.5, 0.1, -1.95), Turn = Vector3.new(0, 0, 0), Twist = 3, Along = 0.2,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(-0.3, -0.15, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Up = {
-		At = Vector3.new(0.45, 0.53, -1.16), Turn = Vector3.new(62, 0, 0), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.33, -0.02, 0.25), RightRoll = -31,
-		Left = Vector3.new(-0.45, 0.03, 0.17), LeftRoll = -24,
+		At = Vector3.new(0.3, 0.55, -1.25), Turn = Vector3.new(50, 10, 0), Twist = 15, Along = 0,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(0, 0.08, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Out = {
-		At = Vector3.new(0.11, 0.79, -1.28), Turn = Vector3.new(17, 1, 0), Twist = 7, Along = 0,
-		Right = Vector3.new(-0.4, 0.02, 0.37), RightRoll = -26,
-		Left = Vector3.new(-0.4, 0.03, 0.14), LeftRoll = -25,
+		At = Vector3.new(0.25, 0.68, -1.3), Turn = Vector3.new(12, 5, -15), Twist = 10, Along = 0,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(0, 0.08, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Front = {
-		At = Vector3.new(0.1, -0.3, -1.25), Turn = Vector3.new(12, 0, 0), Twist = 0, Along = 0,
-		Right = Vector3.new(-0.39, -0.06, 0.5), RightRoll = -40,
-		Left = Vector3.new(0.31, 0.03, 0.55), LeftRoll = -57,
+		At = Vector3.new(0.2, 0.62, -1.35), Turn = Vector3.new(2, 8, -10), Twist = 6, Along = 0,
+		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
+		Left = Vector3.new(0, 0.22, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 }
-local SMG: Stances = {
+local LONG: Stances = {
 	Hold = {
-		At = Vector3.new(0.9, 0.37, -1.24), Turn = Vector3.new(1, 7, -2), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.4, 0.03, 0.15), RightRoll = -10,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 17,
+		At = Vector3.new(0.72, 0.38, -0.72), Turn = Vector3.new(-4, 0, 0), Twist = 42, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, -0.15, 0.55), LeftRoll = 0, Cheek = 0,
 	},
 	Aim = {
-		At = Vector3.new(0.74, 1, -0.94), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.32, -0.01, 0.44), RightRoll = -12,
-		Left = Vector3.new(-0.38, 0.03, 0.55), LeftRoll = -12,
+		At = Vector3.new(0.68, 0.62, -0.75), Turn = Vector3.new(0, 0, 0), Twist = 40, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, -0.15, 0.55), LeftRoll = 0, Cheek = 8,
 	},
 	Sprint = {
-		At = Vector3.new(0.1, 0.3, -1.34), Turn = Vector3.new(-29, 39, 3), Twist = 0, Along = 0,
-		Right = Vector3.new(-0.05, 0.03, 0.43), RightRoll = -19,
-		Left = Vector3.new(-0.25, 0.03, 0.51), LeftRoll = -19,
+		At = Vector3.new(0.5, -0.3, -0.85), Turn = Vector3.new(-22, 48, 0), Twist = 0, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, -0.15, 0.55), LeftRoll = 0, Cheek = 0,
 	},
 	Crawl = {
-		At = Vector3.new(1.1, 0.13, -1.42), Turn = Vector3.new(0, 4, 0), Twist = 10, Along = 0,
-		Right = Vector3.new(-0.4, -0.05, 0.5), RightRoll = -57,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -37,
+		At = Vector3.new(0.9, 0.05, -1.2), Turn = Vector3.new(0, 0, 0), Twist = 12, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, -0.15, 0.55), LeftRoll = 0, Cheek = 0,
 	},
 	Up = {
-		At = Vector3.new(0.45, 0.12, -1.19), Turn = Vector3.new(67, 41, 31), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.4, 0.02, 0.12), RightRoll = -37,
-		Left = Vector3.new(-0.21, 0.03, 0.55), LeftRoll = 2,
+		At = Vector3.new(0.62, 0.62, -1.15), Turn = Vector3.new(42, 14, 8), Twist = 35, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 	Out = {
-		At = Vector3.new(0.9, 0.8, -1.14), Turn = Vector3.new(14, 8, -23), Twist = 15, Along = 0,
-		Right = Vector3.new(-0.4, -0.04, 0.5), RightRoll = -4,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -10,
+		At = Vector3.new(0.78, 0.58, -1), Turn = Vector3.new(18, 8, -20), Twist = 25, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 	Front = {
-		At = Vector3.new(0.7, 0.2, -1.14), Turn = Vector3.new(10, 14, -13), Twist = 20, Along = 0,
-		Right = Vector3.new(-0.4, -0.02, 0.24), RightRoll = -11,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -32,
+		At = Vector3.new(0.66, 0.42, -1), Turn = Vector3.new(12, 12, -13), Twist = 35, Along = 0,
+		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
+		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 }
-local RIFLE: Stances = {
-	Hold = {
-		At = Vector3.new(0.9, -0.28, -0.78), Turn = Vector3.new(-1, 7, -1), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.39, -0.34, 0.46), RightRoll = -5,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 3,
-	},
-	Aim = {
-		At = Vector3.new(0.72, 0.91, -0.76), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.37, 0.01, 0.45), RightRoll = -17,
-		Left = Vector3.new(0.4, 0.03, 0.55), LeftRoll = 28,
-	},
-	Sprint = {
-		At = Vector3.new(0.38, -0.62, -1.02), Turn = Vector3.new(-24, 60, 10), Twist = 0, Along = 0,
-		Right = Vector3.new(-0.35, -0.1, 0.48), RightRoll = -32,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -32,
-	},
-	Crawl = {
-		At = Vector3.new(1.1, 0, -1), Turn = Vector3.new(0, 3, 0), Twist = 8, Along = 0,
-		Right = Vector3.new(-0.06, -0.38, 0.48), RightRoll = -62,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -42,
-	},
-	Up = {
-		At = Vector3.new(0.68, 0.33, -1.14), Turn = Vector3.new(67, 41, 31), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.4, 0.02, 0.12), RightRoll = -29,
-		Left = Vector3.new(-0.18, 0.03, 0.49), LeftRoll = -1,
-	},
-	Out = {
-		At = Vector3.new(0.9, 0.52, -0.92), Turn = Vector3.new(18, 8, -19), Twist = 15, Along = 0,
-		Right = Vector3.new(-0.4, -0.05, 0.25), RightRoll = -12,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -1,
-	},
-	Front = {
-		At = Vector3.new(0.27, 0.2, -1.29), Turn = Vector3.new(10, 14, -13), Twist = 20, Along = 0,
-		Right = Vector3.new(0, 0.03, 0.26), RightRoll = -30,
-		Left = Vector3.new(0.03, 0.03, 0.55), LeftRoll = -2,
-	},
-}
-local SHOTGUN: Stances = {
-	Hold = {
-		At = Vector3.new(0.72, 0.6, -0.6), Turn = Vector3.new(-6, 7, 0), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.36, -0.27, 0.44), RightRoll = -19,
-		Left = Vector3.new(0.45, 0.03, 0.54), LeftRoll = 26,
-	},
-	Aim = {
-		At = Vector3.new(0.68, 0.91, -0.5), Turn = Vector3.new(0, 3, 0), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.4, -0.36, 0.5), RightRoll = -24,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = 30,
-	},
-	Sprint = {
-		At = Vector3.new(0.51, -0.47, -0.76), Turn = Vector3.new(-15, 55, 0), Twist = 0, Along = 0,
-		Right = Vector3.new(-0.37, -0.37, 0.5), RightRoll = -34,
-		Left = Vector3.new(0.45, 0.03, 0.55), LeftRoll = -23,
-	},
-	Crawl = {
-		At = Vector3.new(1.1, 0, -1), Turn = Vector3.new(0, 4, 0), Twist = 15, Along = 0,
-		Right = Vector3.new(-0.32, -0.36, 0.45), RightRoll = -79,
-		Left = Vector3.new(0.45, 0.03, 0.53), LeftRoll = 36,
-	},
-	Up = {
-		At = Vector3.new(0.51, 0.56, -1.11), Turn = Vector3.new(39, 12, 7), Twist = 25, Along = 0,
-		Right = Vector3.new(-0.19, 0.03, 0.33), RightRoll = -23,
-		Left = Vector3.new(-0.23, 0.03, 0.55), LeftRoll = -4,
-	},
-	Front = {
-		At = Vector3.new(0.25, 0.2, -1.23), Turn = Vector3.new(27, 16, 0), Twist = 20, Along = 0,
-		Right = Vector3.new(-0.32, 0.03, 0.14), RightRoll = -38,
-		Left = Vector3.new(-0.39, 0.03, 0.31), LeftRoll = -11,
-	},
-	Out = nil :: any, -- (shells go in one by one)
-}
-SHOTGUN.Out = SHOTGUN.Up
 
--- `along`: this gun's own Along, by stance.
-local function posed(kind: Stances, along: { [string]: number }, bolt: number, pump: number?): Pose
-	local pose = { Bolt = bolt, Pump = pump } :: any
+-- A shotgun stays at the shoulder while the shells go in, a little up and rolled over.
+local SHELLS = { At = Vector3.new(0.7, 0.5, -0.8), Turn = Vector3.new(16, 10, 12), Twist = 40 }
+
+type Own = { [string]: { [string]: any } }
+
+-- `own`: what this gun has different in a stance, or in all of them (All).
+local function posed(kind: Stances, own: Own, stock: Vector3?, bolt: number, pump: number?): Pose
+	local pose = { Stock = stock, Bolt = bolt, Pump = pump } :: any
 	for name, stance in kind :: any do
 		pose[name] = table.clone(stance)
-		pose[name].Along = along[name] or 0
+		for _, changes in { own.All or {}, own[name] or {} } do
+			for key, value in changes do
+				pose[name][key] = value
+			end
+		end
 	end
 	return pose
 end
@@ -365,7 +309,7 @@ local GunConfig = {
 	-- The camera with a gun out: studs to the right, up and back from the middle of the body
 	-- (HumanoidRootPart), and its FieldOfView. Walls bring it closer, never through them.
 	Camera = {
-		Hold = { Right = 0, Up = 2.1, Back = 5.3, Fov = 70 },
+		Hold = { Right = 1.75, Up = 2.4, Back = 5.3, Fov = 70 }, -- over the right shoulder
 		Aim = { Right = 2, Up = 2, Back = 2.2, Fov = 87 }, -- close and wide
 		Zoom = { Min = 3.5, Max = 9, Step = 0.6 }, -- of Hold.Back, with the wheel
 		-- Into aiming and out of it: seconds until 80% of the way, and until all of it.
@@ -570,7 +514,7 @@ local GunConfig = {
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 1,
-			Pose = posed(PISTOL, { Hold = 0.15, Aim = 0.15, Sprint = 0.15, Crawl = 0.14 }, 0.28),
+			Pose = posed(PISTOL, {}, nil, 0.28),
 			Sounds = sounds({
 				Fire = "rbxassetid://467459539", -- MP5 MOD: Fire2, an M1911
 				Release = SOUND.Click,
@@ -606,7 +550,14 @@ local GunConfig = {
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
-			Pose = posed(SMG, { Hold = 0.35, Aim = 0.37, Sprint = 0.49, Crawl = 0.32 }, 0.18),
+			Pose = posed(LONG, {
+				All = { Right = Vector3.new(0, 0.05, 0.48) }, -- (its grip is long: in front of the hand)
+				Hold = { At = Vector3.new(0.72, 0.38, -1.22), Along = -0.14, Left = Vector3.new(0, -0.05, 0.55) },
+				Aim = { At = Vector3.new(0.68, 0.62, -1.24), Along = -0.14, Left = Vector3.new(0, -0.05, 0.55) },
+				Up = { At = Vector3.new(0.68, 0.74, -1.34), Turn = Vector3.new(22, 12, 8) },
+				Out = { At = Vector3.new(0.76, 0.6, -1.3), Turn = Vector3.new(15, 8, -20) },
+				Front = { At = Vector3.new(0.68, 0.46, -1.3), Turn = Vector3.new(10, 12, -13) },
+			}, Vector3.new(0, 0.2, 1.27), 0.18),
 			Sounds = sounds({
 				Fire = "rbxassetid://4827160636", -- MP7: Fire; plays at 3 x its speed there too
 				Release = SOUND.Click,
@@ -642,7 +593,11 @@ local GunConfig = {
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
-			Pose = posed(SMG, { Hold = 0.75, Aim = 0.75, Sprint = 0.75, Crawl = 0.75 }, 0.14),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.43, -0.82), Along = -0.15 },
+				Aim = { At = Vector3.new(0.68, 0.68, -0.86), Along = -0.15 },
+				Up = { At = Vector3.new(0.64, 0.74, -1.2), Turn = Vector3.new(34, 14, 8) },
+			}, Vector3.new(0, 0, 0.89), 0.14),
 			Sounds = sounds({
 				Fire = "rbxassetid://529942030", -- MP5: Echo, a .45
 				Release = SOUND.Click,
@@ -673,12 +628,15 @@ local GunConfig = {
 			Mag = 30,
 			Spare = 45,
 			Reload = "Mag",
-			ReloadSeconds = 2.4,
+			ReloadSeconds = 3.9,
 			ReloadTurn = 75,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
-			Pose = posed(RIFLE, { Hold = 0.45, Aim = 0.34, Sprint = 0.26, Crawl = 0.45 }, 0.25),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.38, -0.82), Along = 0.08, Left = Vector3.new(0, -0.22, 0.55) },
+				Aim = { At = Vector3.new(0.68, 0.62, -0.84), Along = 0.08, Left = Vector3.new(0, -0.22, 0.55) },
+			}, Vector3.new(0, 0.1, 1.05), 0.25),
 			Sounds = sounds({
 				Fire = SOUND.Rifle,
 				Release = SOUND.Click,
@@ -713,7 +671,10 @@ local GunConfig = {
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
-			Pose = posed(RIFLE, { Hold = 0.66, Aim = 0.49, Sprint = -0.1, Crawl = 0.46 }, 0.25),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.38, -0.72), Along = 0.12 },
+				Aim = { At = Vector3.new(0.68, 0.62, -0.73), Along = 0.15 },
+			}, Vector3.new(0, 0.25, 0.95), 0.25),
 			Sounds = sounds({
 				Fire = "rbxassetid://2047319236", -- M4: Fire, an M16
 				Release = SOUND.Click,
@@ -749,7 +710,11 @@ local GunConfig = {
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
-			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.36, Sprint = 0.27, Crawl = 0.36 }, 0.24, 0.32),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.46, -0.6), Along = 0.25 },
+				Aim = { At = Vector3.new(0.68, 0.7, -0.62), Along = 0.25 },
+				Up = SHELLS,
+			}, Vector3.new(0, -0.12, 0.89), 0.24, 0.32),
 			Sounds = sounds({
 				Fire = SOUND.Rifle, -- (there was no shotgun's: this one, slower)
 				Shell = SOUND.QuickMagIn,
@@ -784,7 +749,11 @@ local GunConfig = {
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
-			Pose = posed(SHOTGUN, { Hold = 0.32, Aim = 0.24, Sprint = 0.13, Crawl = 0.32 }, 0.25, 0.25),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.44, -0.74), Along = 0.25 },
+				Aim = { At = Vector3.new(0.68, 0.67, -0.76), Along = 0.25 },
+				Up = SHELLS,
+			}, Vector3.new(0, 0.04, 1.02), 0.25, 0.25),
 			Sounds = sounds({
 				Fire = SOUND.Rifle, -- (like the Mule's)
 				Shell = SOUND.QuickMagIn,
@@ -815,10 +784,15 @@ local GunConfig = {
 			Reload = "Mag",
 			ReloadSeconds = 5,
 			ReloadTurn = 20,
+			Raise = 1.9,
+			Sway = 1.2,
 			HoldWalk = 0.75,
 			AimWalk = 0.55,
 			ReloadWalk = 0.6,
-			Pose = posed(RIFLE, { Hold = 0.36, Aim = 0.07, Sprint = 0.08, Crawl = 0.33 }, 0.2),
+			Pose = posed(LONG, {
+				Hold = { At = Vector3.new(0.72, 0.12, -0.86), Twist = 43, Right = Vector3.new(0, 0, 0.42) },
+				Aim = { At = Vector3.new(0.68, 0.18, -0.84), Twist = 43, Right = Vector3.new(0, 0, 0.36) },
+			}, Vector3.new(0, 0.25, 1.1), 0.2),
 			Sounds = sounds({
 				Fire = "rbxassetid://657362003", -- HK416: Fire, at 0.8 x like there
 				Release = SOUND.Click,

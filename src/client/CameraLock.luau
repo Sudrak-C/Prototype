@@ -8,8 +8,9 @@
 -- FaceCameraOnAbility is on in CameraConfig. A click can also turn the body to
 -- its target for a moment (turnTo).
 -- With a gun out (client/Gun: setGun) it's always locked, whatever they chose, and the
--- camera is where GunConfig.Camera says: behind them, or close over the right shoulder
--- and wider while aiming. Shots make the aim climb a little (kick).
+-- camera is where GunConfig.Camera says: always over the right shoulder, so that the own
+-- body is never in the crosshair, and closer and wider while aiming. Shots make the aim
+-- climb a little (kick).
 -- setHeight moves it down with a body that crouches or crawls (client/SurvivorMovement).
 -- A menu made by this game should call setMenuOpen("Name", true / false).
 
@@ -56,7 +57,8 @@ local yawVelocity = 0 -- radians/s, left = +
 -- The shoulder offset.
 local blend = 0 -- 0 = none, 1 = all of it
 local side: number? = nil -- 1 = right, -1 = left, in between while it changes
-local room = 1 -- the share of it that fits before a wall
+local room = 1 -- the share of it that fits before a wall...
+local roomUp = 1 -- ...and with a gun, of the way up before it goes to the side
 local shift = Vector3.zero -- in the world, as last given to the camera
 local focusFromRoot: Vector3? = nil -- what the camera orbits without it
 local focusUp = 1.5 -- how far that is above the body's middle, standing
@@ -454,7 +456,10 @@ roomParams.FilterType = Enum.RaycastFilterType.Exclude
 roomParams.RespectCanCollide = true
 local roomChecked = -math.huge -- when the bodies to look through were last listed
 
-local function roomFor(b: Body, move: Vector3): number
+local function roomFor(b: Body, move: Vector3, start: Vector3?): number
+	if move.Magnitude < 0.01 then
+		return 1
+	end
 	local now = os.clock()
 	if now - roomChecked > 0.5 then
 		roomChecked = now
@@ -464,9 +469,14 @@ local function roomFor(b: Body, move: Vector3): number
 		end
 		roomParams.FilterDescendantsInstances = ignore
 	end
-	local from = b.root.Position + (focusFromRoot or b.root.CFrame:VectorToWorldSpace(b.baseOffset))
+	local from = b.root.Position + (focusFromRoot or b.root.CFrame:VectorToWorldSpace(b.baseOffset)) + (start or Vector3.zero)
 	local wall = workspace:Spherecast(from, Config.Lock.LockWallGap, move, roomParams)
 	return if wall then math.clamp(wall.Distance / move.Magnitude, 0, 1) else 1
+end
+
+-- Gives way to a wall at once, and comes back smoothly.
+local function giveWay(now: number, free: number, step: number): number
+	return if free < now then free else now + (free - now) * (1 - math.exp(-step))
 end
 
 -- True if it moved.
@@ -514,7 +524,7 @@ local function updateOffset(dt: number)
 	local low = Vector3.new(0, height, 0)
 	if blend == 0 then
 		if moved or shift ~= Vector3.zero then
-			shift, room = Vector3.zero, 1
+			shift, room, roomUp = Vector3.zero, 1, 1
 			b.humanoid.CameraOffset = b.baseOffset + low
 		end
 		return
@@ -526,11 +536,19 @@ local function updateOffset(dt: number)
 	local hold, aim = GunConfig.Camera.Hold, GunConfig.Camera.Aim
 	-- Always over the right shoulder, where the gun is.
 	local withGun = Vector3.new(mix(hold.Right, aim.Right, aimBlend), mix(hold.Up, aim.Up, aimBlend) - focusUp, 0)
-	local move = camera.CFrame:VectorToWorldSpace(plain:Lerp(withGun, smooth(gunBlend))) * smooth(blend)
-	if move.Magnitude > 0.01 then
-		-- Gives way to a wall at once, and comes back smoothly.
-		local free = roomFor(b, move)
-		room = if free < room then free else room + (free - room) * (1 - math.exp(-step))
+	local place = plain:Lerp(withGun, smooth(gunBlend)) * smooth(blend)
+	local move = camera.CFrame:VectorToWorldSpace(place)
+	if gunBlend > 0 then
+		-- Up first and then to the side: with a wall there it's still above the head.
+		local up = camera.CFrame.UpVector * place.Y
+		roomUp = giveWay(roomUp, roomFor(b, up), step)
+		up *= roomUp
+		local across = camera.CFrame.RightVector * place.X
+		room = giveWay(room, roomFor(b, across, up), step)
+		move = up + across * room
+	elseif move.Magnitude > 0.01 then
+		room = giveWay(room, roomFor(b, move), step)
+		roomUp = room
 		move *= room
 	end
 	shift = move
@@ -604,7 +622,8 @@ local function onCharacter(char: Model)
 	attackUntil = 0
 	aimTurn = nil
 	yaw, yawVelocity = nil, 0
-	blend, room, shift, focusFromRoot, focusUp = 0, 1, Vector3.zero, nil, 1.5
+	blend, shift, focusFromRoot, focusUp = 0, Vector3.zero, nil, 1.5
+	room, roomUp = 1, 1
 	height, heightFrom, heightGoal = 0, 0, 0
 	gunOut, gunAiming = false, false
 	local humanoid = char:WaitForChild("Humanoid", 10)

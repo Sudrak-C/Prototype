@@ -12,8 +12,10 @@
 -- The camera part is in CameraLock (setGun, kick) and CameraShake (punch), the numbers in
 -- shared/GunConfig.
 --
--- A shot goes from the muzzle to what the crosshair is on, looked for from beside the
--- body on, so nothing behind the shoulder counts. A wall between those two stops it.
+-- A shot always goes to exactly what the crosshair is on, looked for from beside the body
+-- on, so nothing behind the shoulder counts. It starts at the muzzle; where that's in a
+-- wall or behind a corner, as close as possible to it (startOf). The barrel points at the
+-- same place (View's goal).
 -- Everything about a shot is shown in the frame of the click; the server's answer only
 -- brings the hit marker, the number and the ammo.
 
@@ -64,6 +66,10 @@ local MAX_WAITING = 1.5 -- seconds after which an unanswered shot is forgotten
 local UP = Vector3.new(0, 1, 0)
 local TARGET_SECONDS = 0.25
 local BODY = 4 -- studs around a root that count as someone, for where the gun points
+-- The barrel isn't turned to anything closer than this, or it would point across the body.
+local LEAST_GOAL = 6
+local GOAL_SPEED = 18 -- how fast it goes along from something near to something far
+local EDGE = 0.1 -- studs before what the crosshair is on that may be covered
 local LAB_SHELLS = 3 -- shells of the test panel's endless reload
 
 local player = Players.LocalPlayer
@@ -94,12 +100,14 @@ local waiting: { { id: number, at: number } } = {}
 
 -- The last thing told to the others.
 local toldAt, toldPitch, toldYaw = 0, 0, 0
+local nearness = 0 -- 1 / the studs to where the barrel points
 local touchShown = false
 
 -- How it's held right now, for View.
 local mine: View.Aim = {
 	pitch = 0,
 	yaw = 0,
+	goal = nil,
 	aiming = false,
 	state = "Walk",
 	still = true,
@@ -110,7 +118,7 @@ local mine: View.Aim = {
 }
 
 local function readMine(aim: View.Aim)
-	aim.pitch, aim.yaw, aim.aiming, aim.state = mine.pitch, mine.yaw, mine.aiming, mine.state
+	aim.goal, aim.aiming, aim.state = mine.goal, mine.aiming, mine.state
 	aim.still, aim.shot, aim.frozen = mine.still, mine.shot, mine.frozen
 	aim.reload, aim.reloadKey = mine.reload, mine.reloadKey
 end
@@ -168,8 +176,9 @@ local function sight(root: BasePart): (Vector3, Vector3)
 	return view.Position + look * math.max((root.Position - view.Position):Dot(look), 0), look
 end
 
--- Roughly what the crosshair is on, for how the gun is held: cheap enough for every frame.
-local function glance(char: Model, root: BasePart, gun: Config.Gun): (Vector3, Vector3)
+-- Roughly what the crosshair is on, for where the barrel points: cheap enough for every
+-- frame.
+local function glance(char: Model, root: BasePart, gun: Config.Gun, dt: number): Vector3
 	local start, look = sight(root)
 	local wall = GunRay.caster(char)(start, look * gun.Range)
 	local nearest = if wall then (wall.Position - start).Magnitude else gun.Range
@@ -180,7 +189,37 @@ local function glance(char: Model, root: BasePart, gun: Config.Gun): (Vector3, V
 			nearest = ahead
 		end
 	end
-	return start + look * nearest, look
+	nearness += (1 / math.max(nearest, LEAST_GOAL) - nearness) * (1 - math.exp(-GOAL_SPEED * dt))
+	return start + look / math.max(nearness, 1 / gun.Range)
+end
+
+-- Where a shot at `goal` starts: at the muzzle, if it gets there from there. Else, with the
+-- muzzle in a wall, past the goal or behind a corner, on the crosshair's own line beside
+-- the body, or at the chest. The server lets a shot start wherever the way from the chest is
+-- free. The second one: what's in the way of all of them, so nothing is hit at all.
+local function startOf(
+	cast: (Vector3, Vector3) -> RaycastResult?,
+	chest: Vector3,
+	muzzle: Vector3,
+	line: Vector3,
+	goal: Vector3,
+	look: Vector3
+): (Vector3, RaycastResult?)
+	local function reaches(from: Vector3): boolean
+		local way = goal - from
+		local distance = way.Magnitude
+		return distance < EDGE or not cast(from, way * (1 - EDGE / distance))
+	end
+	local covered = cast(chest, muzzle - chest)
+	local way = goal - muzzle
+	if not covered and way.Magnitude > 0.5 and way.Unit:Dot(look) > 0.3 and reaches(muzzle) then
+		return muzzle, nil
+	elseif not cast(chest, line - chest) then
+		return line, nil
+	elseif reaches(chest) then
+		return chest, nil
+	end
+	return muzzle, covered
 end
 
 type Near = { model: Model, shape: GunRay.Shape }
@@ -208,8 +247,7 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	local cast = GunRay.caster(char)
 	local spread = spreadNow(gun, state, aiming, humanoid)
 	local start, look = sight(root)
-	local covered = cast(chest, muzzle - chest) -- the muzzle is in a wall
-	local near = if covered then {} else bodiesNear(char, start, look, gun, spread)
+	local near = bodiesNear(char, start, look, gun, spread)
 
 	-- What the crosshair is on.
 	local seen = cast(start, look * gun.Range)
@@ -220,9 +258,13 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 			ahead = hit.distance
 		end
 	end
-	local offset = start + look * ahead - muzzle
-	-- Closer than the muzzle reaches: straight on.
-	local direction = if offset.Magnitude > 0.5 and offset.Unit:Dot(look) > 0.3 then offset.Unit else look
+	local goal = start + look * ahead
+	local origin, covered = startOf(cast, chest, muzzle, start, goal, look)
+	if covered then
+		table.clear(near)
+	end
+	local offset = goal - origin
+	local direction = if offset.Magnitude > EDGE then offset.Unit else look
 
 	shotId = math.max(shotId, (player:GetAttribute("GunShotId") :: number?) or 0) + 1
 	if not Gun.keepsAmmo then
@@ -233,24 +275,24 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 	local ends, onBody, hits = {}, {}, {}
 	local struck: { [Model]: boolean } = {} -- true = in the head
 	for i, way in GunMath.pellets(gun, direction, spread, shotId) do
-		local wall = if covered then covered else cast(muzzle, way * gun.Range)
-		local nearest = if covered then 0 elseif wall then (wall.Position - muzzle).Magnitude else gun.Range
+		local wall = if covered then covered else cast(origin, way * gun.Range)
+		local nearest = if covered then 0 elseif wall then (wall.Position - origin).Magnitude else gun.Range
 		local victim: Model? = nil
 		local head = false
 		for _, body in near do
-			local hit = GunRay.hits(body.shape, muzzle, way, nearest)
+			local hit = GunRay.hits(body.shape, origin, way, nearest)
 			if hit then
 				nearest, victim, head = hit.distance, body.model, hit.head
 			end
 		end
-		ends[i] = if covered then covered.Position else muzzle + way * nearest
+		ends[i] = if covered then covered.Position else origin + way * nearest
 		onBody[i] = victim ~= nil
 		if victim then
 			table.insert(hits, { victim, i, head } :: { any })
 			struck[victim] = struck[victim] or head
 		end
 	end
-	tell("Fire", shotId, muzzle, direction, spread, hits)
+	tell("Fire", shotId, origin, direction, spread, hits)
 
 	View.shot(char)
 	Effects.ends(muzzle, ends, onBody, gun)
@@ -480,20 +522,13 @@ function Gun.update(dt: number)
 	end
 
 	-- How the body holds it.
-	local goal, straight = glance(char, root, gun)
-	local from = GunMath.chest(root.Position, state)
-	local way = goal - from
-	local look = if way.Magnitude > 5 then way.Unit else straight
-	local inBody = root.CFrame:VectorToObjectSpace(look)
-	local pitch = math.deg(math.asin(math.clamp(inBody.Y, -1, 1)))
-	local yaw = math.deg(math.atan2(-inBody.X, -inBody.Z))
 	local elapsed, key = reloadNow(gun)
-	mine.pitch, mine.yaw, mine.aiming, mine.state = pitch, yaw, aiming, state
+	mine.goal, mine.aiming, mine.state = glance(char, root, gun, dt), aiming, state
 	mine.still = not lowered
 	mine.reload, mine.reloadKey = elapsed, key
 	mine.shot = if held then held.shot else nil
 	mine.frozen = held ~= nil and held.still
-	tellAim(pitch, yaw)
+	tellAim(View.aimOf(char)) -- the last frame's
 
 	local progress: number? = nil
 	if elapsed then
@@ -508,6 +543,7 @@ function Gun.update(dt: number)
 		and camera ~= nil
 		and camera.CameraType == Enum.CameraType.Custom
 	Crosshair.update(inView, spreadNow(gun, state, aiming, humanoid), not up or loading, progress, aiming)
+	Crosshair.stay(if camera then CameraShake.steady(camera).LookVector else nil)
 	showTouch(UserInputService.PreferredInput == Enum.PreferredInput.Touch)
 end
 
