@@ -121,6 +121,11 @@ function FreeCamera.isFocused(): boolean
 	return on and focus ~= nil
 end
 
+-- Whether it's this that it turns around.
+function FreeCamera.isAt(at: () -> CFrame?): boolean
+	return on and focus ~= nil and focus.at == at
+end
+
 function FreeCamera.fly()
 	focus = nil
 	start()

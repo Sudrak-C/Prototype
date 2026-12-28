@@ -58,9 +58,10 @@ local GunLabConfig = {
 		{ Use = "fire", Words = { "fire", "echo", "supressor", "shoot", "shot", "gun", "bang", "blast" } },
 	},
 
-	-- The gun display, only on the tester's screen. Studs. The game's own Lighting (its sun
-	-- and its Bloom) stays on in it, so nothing here may be near white or lit strongly:
-	-- together that glows.
+	-- The gun display, only on the tester's screen. Studs. The game's own Lighting stays on in
+	-- it, and in its sun one side of everything glows while the other is almost black. So it
+	-- has a roof, and lamps in front of and behind the dummies. Colours and light belong
+	-- together: brighter lamps make the arms glow (its Bloom).
 	Display = {
 		Forward = 26, -- from the player to its middle
 		Spacing = 7,
@@ -70,14 +71,32 @@ local GunLabConfig = {
 		Material = Enum.Material.Concrete, -- of the floor and the stands: matte
 		Floor = Color3.fromRGB(70, 69, 66),
 		Stand = Color3.fromRGB(38, 37, 36),
-		Body = Color3.fromRGB(114, 112, 108), -- of the dummies
+		Body = Color3.fromRGB(104, 102, 98), -- of the dummies: mid-grey...
+		Arms = Color3.fromRGB(168, 165, 158), -- ...and lighter, to see how they hold the gun
+		Mark = Color3.fromRGB(114, 112, 108), -- on the floor of the MOVEMENT section
 		LoopPause = 0.6, -- seconds between two rounds of a repeated move
-		LampSpacing = 20,
+		RoofHeight = 12,
+		RoofOver = 12, -- further than the floor, to every side
+		LampSpacing = 16,
+		LampHeight = 9,
+		LampAway = 6.5, -- in front of the dummies, and behind them
 		LightRange = 24,
-		LightBrightness = 0.3,
+		LightBrightness = 0.22,
+		-- One gun from close up: what the camera looks at, from the middle of the dummy's
+		-- chest, and from where. Degrees around it: 0 = behind it, 90 = its right.
+		CloseUp = {
+			Look = Vector3.new(0.2, 0.45, -0.9),
+			Views = {
+				{ Name = "front", Degrees = 180, Distance = 5.5 },
+				{ Name = "right", Degrees = 90, Distance = 4.6 },
+				{ Name = "left", Degrees = -90, Distance = 4.6 },
+				{ Name = "behind", Degrees = 0, Distance = 5 },
+			},
+			First = 2, -- of Views
+		},
 	},
 
-	-- The dummy of the MOVEMENT section. It uses the colours and the light of Display.
+	-- The dummy of the MOVEMENT section. It uses the colours, the roof and the light of Display.
 	MoveDummy = {
 		Forward = 11, -- from the player
 		Floor = 14, -- studs wide

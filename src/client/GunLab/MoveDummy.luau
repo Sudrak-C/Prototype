@@ -187,12 +187,11 @@ function MoveDummy.show(): boolean
 	local size = Vector2.one * M.Floor
 	place *= CFrame.Angles(0, math.rad(-90), 0)
 	floor = place.Rotation + Vector3.new(place.X, Props.height(place, size, into) + 0.5, place.Z)
-	Props.floor(into, size, floor)
-	Props.lamp(into, floor * CFrame.new(6, 11, 0)) -- on the player's side
+	Props.stage(into, size, floor, 0)
 	for x = 0, M.Marks - 1 do
 		for z = 0, M.Marks - 1 do
 			local mark = {
-				part = Props.part(into, Vector3.new(0.12, 0.05, 0.5), floor, LabConfig.Display.Body),
+				part = Props.part(into, Vector3.new(0.12, 0.05, 0.5), floor, LabConfig.Display.Mark),
 				x = (x - M.Marks / 2) * M.MarkGap,
 				z = (z - M.Marks / 2) * M.MarkGap,
 			}

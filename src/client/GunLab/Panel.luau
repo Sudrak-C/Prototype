@@ -42,7 +42,7 @@ local slot = 1
 local dev = { infinite = false, noReload = false, slow = 1 }
 local tuned = GunConfig.Guns[1]
 local tunedText: TextLabel? = nil
-local sliders: { { slider: Ui.Slider, gun: GunConfig.Gun } } = {}
+local sliders: { { slider: Ui.Slider, gun: GunConfig.Gun, key: string } } = {}
 local refill: (() -> ())? = nil -- makes the sliders for the gun that's out
 local note: TextLabel
 local lagText: TextLabel? = nil
@@ -252,6 +252,7 @@ local function fillTuning(body: Frame)
 		say("selected: press Ctrl+C")
 	end)
 	box = Ui.copyBox(body)
+	local heights = Ui.column(body, 4)
 	local list = Ui.column(body, 4)
 	local stances = Ui.column(body, 4)
 
@@ -267,14 +268,19 @@ local function fillTuning(body: Frame)
 			if not (string.find(field.Key, "^Pose%.") or string.find(field.Key, "^Fx%.")) then
 				send(gun.Id .. field.Key, "Tune", gun.Id, field.Key, value)
 			end
+			for _, other in sliders do -- (some numbers have two)
+				if other.key == field.Key then
+					other.slider.refresh()
+				end
+			end
 		end)
-		table.insert(sliders, { slider = slider, gun = gun })
+		table.insert(sliders, { slider = slider, gun = gun, key = field.Key })
 	end
 	refill = function()
 		local gun = gunNow()
 		tuned = gun
 		table.clear(sliders)
-		for _, holder in { list, stances } do
+		for _, holder in { heights, list, stances } do
 			for _, child in holder:GetChildren() do
 				if not child:IsA("UIListLayout") then
 					child:Destroy()
@@ -282,6 +288,9 @@ local function fillTuning(body: Frame)
 			end
 		end
 		(tunedText :: TextLabel).Text = `now: {gun.Name}`
+		for _, field in GunTuning.Heights do
+			add(heights, gun, field)
+		end
 		for _, field in GunTuning.Fields do
 			add(list, gun, field)
 		end
@@ -334,8 +343,10 @@ end
 local viewSliders: { Ui.Slider } = {}
 
 local function fillView(body: Frame)
-	Ui.text(body, "of all guns, only on your screen. COPY VALUES is under SLIDERS.", true)
-	Ui.button(body, "RESET THESE", function()
+	Ui.text(body, "of all guns, only on your screen", true)
+	local top = Ui.grid(body, 2)
+	local box: TextBox
+	Ui.button(top, "RESET THESE", function()
 		GunTuning.View.reset()
 		PlayerCamera.resetGunZoom()
 		for _, slider in viewSliders do
@@ -343,6 +354,11 @@ local function fillView(body: Frame)
 		end
 		say("the camera is as in GunConfig")
 	end)
+	Ui.button(top, "COPY VALUES", function()
+		Ui.showCopy(box, GunTuning.text())
+		say("selected: press Ctrl+C")
+	end)
+	box = Ui.copyBox(body)
 	for _, field in GunTuning.View.Fields do
 		local slider = Ui.slider(body, field.Label, field.Min, field.Max, field.Step, function()
 			return GunTuning.View.get(field.Key)
@@ -356,13 +372,21 @@ local function fillView(body: Frame)
 	end
 end
 
-local function look(item: Display.Item)
-	FreeCamera.look({ at = item.at, distance = if item.kind == "gun" then 4.5 else 7 })
-	FreeCamera.from(if item.kind == "gun" then 90 else 160)
-	say(`{item.name}: right mouse button turns, the wheel zooms, Esc or BACK ends it`)
-end
+local CloseUp = LabConfig.Display.CloseUp
+type View = { Name: string, Degrees: number, Distance: number }
 
 local lastItem: Display.Item? = nil
+
+-- `view` = one of CloseUp.Views; nil = how it's looked at first.
+local function look(item: Display.Item, view: View?)
+	lastItem = item
+	local first = if item.kind == "one" then CloseUp.Views[CloseUp.First] else nil
+	local from = view or first
+	local near = if item.kind == "one" and from then from.Distance elseif item.kind == "gun" then 4.5 else 7
+	FreeCamera.look({ at = item.at, distance = near })
+	FreeCamera.from(if from then from.Degrees elseif item.kind == "gun" then 90 else 160)
+	say(`{item.name}: right mouse button turns, the wheel zooms, Esc or BACK ends it`)
+end
 
 -- The thing on the display closest to the mouse.
 function Panel.click(at: Vector2)
@@ -383,28 +407,57 @@ function Panel.click(at: Vector2)
 		end
 	end
 	if best then
-		lastItem = best
 		look(best)
+	end
+end
+
+local displayOn: Ui.Toggle? = nil
+local markGun: ((value: any) -> ())? = nil
+
+local function showDisplay(on: boolean, only: number?)
+	if on then
+		Display.show(only)
+		say(if Display.isShown() then "click a gun or a dummy to look at it" else "you have no body to put it in front of")
+	else
+		FreeCamera.stop()
+		Display.remove()
+	end
+	if displayOn then
+		displayOn.set(Display.isShown())
+	end
+	if markGun then
+		markGun(Display.only or 0)
+	end
+end
+
+-- This gun alone, and the camera close to the dummy that holds it. From one gun to the next
+-- it keeps looking from the same side.
+local function closeUp(index: number, view: View?)
+	if not Display.isShown() then
+		showDisplay(true, index)
+	end
+	if not Display.isShown() then
+		return
+	elseif Display.only ~= index then
+		Display.setOnly(index)
+	end
+	if markGun then
+		markGun(index)
+	end
+	local item = Display.one()
+	if not item then
+		return
+	elseif view or not FreeCamera.isAt(item.at) then
+		look(item, view)
+	else
+		lastItem = item
+		say(item.name)
 	end
 end
 
 local function fillDisplay(body: Frame)
 	local top = Ui.grid(body, 2)
-	local shown: Ui.Toggle
-	shown = Ui.toggle(top, "SHOW DISPLAY", Display.isShown(), function(on)
-		if on then
-			Display.show()
-			if not Display.isShown() then
-				shown.set(false)
-				say("you have no body to put it in front of")
-			else
-				say("click a gun or a dummy to look at it")
-			end
-		else
-			FreeCamera.stop()
-			Display.remove()
-		end
-	end)
+	displayOn = Ui.toggle(top, "SHOW DISPLAY", Display.isShown(), showDisplay)
 	Ui.toggle(top, "turn the guns", Display.turning, Display.setTurning)
 	Ui.text(body, "all dummies", true)
 	Ui.choice(body, 3, {
@@ -448,11 +501,23 @@ local function fillDisplay(body: Frame)
 			Display.hidden[entry[1]] = not on
 		end)
 	end
-	Ui.text(body, "camera", true)
+	Ui.text(body, "one gun from close up", true)
+	local one = Ui.grid(body, 2)
+	Ui.button(one, "ONE GUN, CLOSE UP", function()
+		closeUp(Display.only or table.find(GunConfig.Guns, gunNow()) or 1)
+	end)
+	Ui.button(one, "NEXT GUN", function()
+		closeUp((Display.only or 0) % #GunConfig.Guns + 1)
+	end)
 	local views = Ui.grid(body, 3)
-	for _, entry in { { "front", 180 }, { "side", 90 }, { "back", 0 } } :: { any } do
-		Ui.button(views, entry[1], function()
-			FreeCamera.from(entry[2])
+	for _, view in CloseUp.Views do
+		Ui.button(views, view.Name, function()
+			local item = lastItem
+			if item and FreeCamera.isFocused() then
+				look(item, view)
+			else
+				closeUp(Display.only or table.find(GunConfig.Guns, gunNow()) or 1, view)
+			end
 		end)
 	end
 	Ui.button(views, "hands", function()
@@ -465,13 +530,17 @@ local function fillDisplay(body: Frame)
 	Ui.button(views, "BACK", function()
 		FreeCamera.stop()
 	end)
-	Ui.text(body, "only one gun", true)
 	local names: { { any } } = { { 0, "all" } }
 	for i, gun in GunConfig.Guns do
 		table.insert(names, { i, gun.Name })
 	end
-	Ui.choice(body, 3, names, Display.only or 0, function(value)
-		Display.setOnly(if value == 0 then nil else value)
+	markGun = Ui.choice(body, 3, names, Display.only or 0, function(value)
+		if value == 0 then
+			FreeCamera.stop()
+			Display.setOnly(nil)
+		else
+			closeUp(value)
+		end
 	end)
 end
 
@@ -815,6 +884,7 @@ function Panel.close()
 	table.clear(waitingToSend)
 	refill, tunedText, lagText, lagSection, statsText, monsterText = nil, nil, nil, nil, nil, nil
 	markOnly, monsterNames, monstersOn, flying, lastItem = nil, nil, nil, nil, nil
+	displayOn, markGun = nil, nil
 	window:Destroy()
 end
 

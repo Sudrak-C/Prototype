@@ -1,6 +1,6 @@
 --!strict
--- What the test panel's displays are made of: matte floors, plain grey R6 bodies, soft
--- lamps and names. All of it is only on the tester's screen and in the folder it's given,
+-- What the test panel's displays are made of: a matte floor under a roof, soft lamps, plain
+-- grey R6 bodies and names. All of it is only on the tester's screen and in the folder it's given,
 -- so nothing is left once that's gone. Colours and light: GunLabConfig.Display.
 
 local Players = game:GetService("Players")
@@ -30,22 +30,35 @@ function Props.part(parent: Instance, size: Vector3, place: CFrame, color: Color
 	return new
 end
 
-function Props.floor(parent: Instance, size: Vector2, top: CFrame): Part
-	local floor = Props.part(parent, Vector3.new(size.X, 0.5, size.Y), top * CFrame.new(0, -0.25, 0), D.Floor)
-	floor.Name = "Floor"
-	return floor
-end
-
-function Props.lamp(parent: Instance, place: CFrame)
-	local lamp = Props.part(parent, Vector3.one * 0.2, place, D.Floor)
-	lamp.Name = "Lamp"
-	lamp.Transparency = 1
-	lamp.CanCollide = false
-	lamp.CanQuery = false
+local function lamp(parent: Instance, place: CFrame)
+	local bulb = Props.part(parent, Vector3.one * 0.2, place, D.Floor)
+	bulb.Name = "Lamp"
+	bulb.Transparency = 1
+	bulb.CanCollide = false
+	bulb.CanQuery = false
 	local light = Instance.new("PointLight")
 	light.Range = D.LightRange
 	light.Brightness = D.LightBrightness
-	light.Parent = lamp
+	light.Parent = bulb
+end
+
+-- The floor (`top` = the middle of its upper side), the roof that keeps the sun off, and the
+-- lamps. `row` = where the bodies stand, from the middle to the back of `top`.
+function Props.stage(parent: Instance, size: Vector2, top: CFrame, row: number)
+	local floor = Props.part(parent, Vector3.new(size.X, 0.5, size.Y), top * CFrame.new(0, -0.25, 0), D.Floor)
+	floor.Name = "Floor"
+	local over = Vector3.new(D.RoofOver * 2, 0, D.RoofOver * 2)
+	local roof = Props.part(parent, floor.Size + over, top * CFrame.new(0, D.RoofHeight, 0), D.Floor)
+	roof.Name = "Roof"
+	roof.CastShadow = true
+	roof.CanCollide = false
+	roof.CanQuery = false
+	local spaces = math.max(math.ceil(size.X / D.LampSpacing), 1)
+	for i = 0, spaces do
+		for _, side in { -1, 1 } do
+			lamp(parent, top * CFrame.new((i - spaces / 2) * D.LampSpacing, D.LampHeight, row + side * D.LampAway))
+		end
+	end
 end
 
 function Props.label(at: BasePart, height: number, text: string)
@@ -99,7 +112,8 @@ local function makeBody(): Model?
 			object.CanTouch = false
 			object.CastShadow = false
 			if ok then
-				object.Color = D.Body
+				object.Color = if string.find(object.Name, "Arm$") then D.Arms else D.Body
+				object.Material = Enum.Material.SmoothPlastic
 			end
 		end
 	end

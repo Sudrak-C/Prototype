@@ -55,11 +55,10 @@ GunTuning.Fields = {
 
 -- The camera with a gun out, and what a shot does to it and to the gun.
 GunTuning.View = Live.of(Config, {
-	Live.field("Punch.Share", "camera shake", 0, 1.5, 0.05),
-	Live.field("Camera.Hold.Right", "holding: right", -3, 3, 0.05),
-	Live.field("Camera.Hold.Up", "holding: up", 0, 5, 0.05),
-	Live.field("Camera.Hold.Back", "holding: back", 1, 15, 0.1),
-	Live.field("Camera.Hold.Fov", "holding: field of view", 40, 110, 1),
+	Live.field("Camera.Hold.Right", "NOT AIMING: right", -3, 4, 0.05),
+	Live.field("Camera.Hold.Up", "NOT AIMING: up", 0, 5, 0.05),
+	Live.field("Camera.Hold.Back", "NOT AIMING: back", 1, 9, 0.1),
+	Live.field("Camera.Hold.Fov", "not aiming: field of view", 40, 110, 1),
 	Live.field("Camera.Aim.Right", "aiming: right", -3, 4, 0.05),
 	Live.field("Camera.Aim.Up", "aiming: up", 0, 5, 0.05),
 	Live.field("Camera.Aim.Back", "aiming: back", 1, 12, 0.1),
@@ -68,6 +67,7 @@ GunTuning.View = Live.of(Config, {
 	Live.field("Camera.In.All", "into aiming: done after", 0.03, 1, 0.01),
 	Live.field("Camera.Out.Most", "out of aiming: 80% after", 0.02, 0.6, 0.01),
 	Live.field("Camera.Out.All", "out of aiming: done after", 0.03, 1, 0.01),
+	Live.field("Punch.Share", "camera shake", 0, 1.5, 0.05),
 	Live.field("Camera.Corners.Opacity", "dark corners", 0, 1, 0.05),
 	Live.field("Camera.Corners.Size", "size of the corners", 0.2, 2, 0.05),
 	Live.field("Camera.Saturation", "colour while aiming", -1, 0.5, 0.02),
@@ -105,6 +105,7 @@ local PARTS = {
 	{ "Left", "on left hand", { "outwards", "out of it", "up" }, 1, 0.01 },
 	{ "LeftRoll", "left arm roll", nil, 180, 1 },
 	{ "Along", "left hand back", nil, 1.5, 0.01 },
+	{ "Cheek", "head to the stock", nil, 30, 1 },
 }
 GunTuning.PoseFields = {} :: { [string]: { Field } }
 local byKey: { [string]: Field } = {}
@@ -128,6 +129,13 @@ end
 for _, entry in GunTuning.Fields do
 	byKey[entry.Key] = entry
 end
+
+-- How high the gun is, first of all the sliders. The same numbers are "gun up" in the POSE
+-- sections of HOLD and AIM.
+GunTuning.Heights = {
+	field("Pose.Hold.At.Y", "GUN HEIGHT, hold", -1, 1.5, 0.01),
+	field("Pose.Aim.At.Y", "GUN HEIGHT, aim", -1, 1.5, 0.01),
+} :: { Field }
 
 -- The gun as GunConfig has it, kept from the first change on.
 local originals: { [string]: Config.Gun } = {}

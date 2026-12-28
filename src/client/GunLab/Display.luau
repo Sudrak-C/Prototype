@@ -3,6 +3,7 @@
 -- the tester's screen. The dummies are held by client/Gun/View, exactly like a player:
 -- this only says what they're doing (stance, reload, shots) and plays the Survivor's own
 -- movement clips under it. Slider changes show at once, since they change the same gun.
+-- setOnly shows one gun alone, and one() is what a camera close to it looks at.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -65,6 +66,7 @@ local folder: Folder? = nil
 local floor = CFrame.identity
 local dummies: { Dummy } = {}
 local stands: { Stand } = {}
+local oneAt = CFrame.identity -- the chest of the only dummy, as last seen
 local building = 0 -- a newer build ends an older one that's still waiting
 local clock = 0
 local rate = 1 -- of this frame, for everything
@@ -78,7 +80,7 @@ end
 
 local function readFor(dummy: Dummy): (aim: View.Aim) -> ()
 	return function(aim)
-		aim.pitch, aim.yaw = 0, 0
+		aim.pitch, aim.yaw, aim.goal = 0, 0, nil
 		aim.aiming = Display.stance == "Aim"
 		aim.state = (STATES :: any)[Display.stance] or "Walk"
 		aim.still = Display.stance ~= "Crawl"
@@ -174,17 +176,14 @@ local function build()
 	local size = Vector2.new(wide, D.RowGap + 10)
 	local top = Props.height(floor, size, into)
 	local base = floor.Rotation + Vector3.new(floor.X, top + 0.5, floor.Z)
-	Props.floor(into, size, base)
-	-- In front of the dummies and over the guns.
-	local lamps = math.max(math.ceil(wide / D.LampSpacing), 1)
-	for i = 1, lamps do
-		Props.lamp(into, base * CFrame.new((i - (lamps + 1) / 2) * D.LampSpacing, 12, 7))
-	end
+	Props.stage(into, size, base, -D.RowGap / 2)
 	for i, gun in list do
 		local x = (i - (#list + 1) / 2) * D.Spacing
 		addStand(into, gun, base * CFrame.new(x, 0, D.RowGap / 2))
 		-- They face you.
-		task.spawn(addDummy, gun, base * CFrame.new(x, 0, -D.RowGap / 2) * CFrame.Angles(0, math.pi, 0), build)
+		local place = base * CFrame.new(x, 0, -D.RowGap / 2) * CFrame.Angles(0, math.pi, 0)
+		oneAt = place * CFrame.new(0, 3, 0)
+		task.spawn(addDummy, gun, place, build)
 	end
 end
 
@@ -268,8 +267,8 @@ function Display.isShown(): boolean
 	return folder ~= nil
 end
 
--- Builds it in front of the player.
-function Display.show()
+-- Builds it in front of the player; `only` = with this one gun.
+function Display.show(only: number?)
 	Display.remove()
 	local place = Props.before(D.Forward)
 	if not place then
@@ -280,6 +279,7 @@ function Display.show()
 	new.Parent = workspace
 	folder = new
 	floor = place
+	Display.only = only
 	build()
 	Loop.add("Render", "GunLabDisplay", update)
 end
@@ -341,6 +341,40 @@ function Display.step()
 	stepOnce = true
 end
 
+-- Where a dummy's right hand is, a little further on along the gun.
+local function handsOf(dummy: Dummy): CFrame?
+	local held = dummy.body:FindFirstChild("HeldGun")
+	local grip = held and held:IsA("Model") and held.PrimaryPart
+	if grip and dummy.root.Parent then
+		return dummy.root.CFrame.Rotation + (grip.CFrame * CFrame.new(0, 0, -0.5)).Position
+	end
+	return nil
+end
+
+-- The one gun of setOnly, on its dummy. It stays the same thing to look at when another gun
+-- is picked, also while the new dummy is still being made.
+local function oneChest(): CFrame?
+	if not (folder and Display.only) then
+		return nil
+	end
+	local dummy = dummies[1]
+	local torso = dummy and dummy.body:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		oneAt = dummy.root.CFrame.Rotation + torso.Position
+	end
+	return oneAt * CFrame.new(D.CloseUp.Look)
+end
+
+local function oneHands(): CFrame?
+	local dummy = dummies[1]
+	return dummy and handsOf(dummy) or oneChest()
+end
+
+function Display.one(): Item?
+	local gun = Display.only and GunConfig.Guns[Display.only]
+	return if folder and gun then { name = gun.Name, kind = "one", at = oneChest, hands = oneHands } else nil
+end
+
 -- Everything that can be looked at closely.
 function Display.items(): { Item }
 	local list: { Item } = {}
@@ -359,12 +393,7 @@ function Display.items(): { Item }
 				return if root.Parent then root.CFrame * CFrame.new(0, 0.4, 0) else nil
 			end,
 			hands = function()
-				local held = dummy.body:FindFirstChild("HeldGun")
-				local grip = held and held:IsA("Model") and held.PrimaryPart
-				if grip and root.Parent then
-					return root.CFrame.Rotation + (grip.CFrame * CFrame.new(0, 0, -0.5)).Position
-				end
-				return nil
+				return handsOf(dummy)
 			end,
 		})
 	end
