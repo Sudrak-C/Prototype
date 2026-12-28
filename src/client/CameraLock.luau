@@ -168,9 +168,10 @@ function CameraLock.setMenuOpen(name: string, isOpen: boolean)
 	openMenus[name] = if isOpen then true else nil
 end
 
--- Whether the mouse is held in the centre right now: not while a menu is open.
+-- Whether the camera is held over the shoulder and the gun may be used: not while a menu is
+-- open. Also with a free mouse (setMouseFree): the gun works beside the test panel.
 function CameraLock.isLocked(): boolean
-	return locked and not mouseFree
+	return locked
 end
 
 -- Lets go of the mouse while the camera stays over the shoulder (client/GunLab).

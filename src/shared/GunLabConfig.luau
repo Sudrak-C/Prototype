@@ -7,7 +7,7 @@ local GunLabConfig = {
 	Command = "/gunpanel",
 	Keys = {
 		Panel = Enum.KeyCode.F8, -- opens and closes it; closing removes everything it made
-		Mouse = Enum.KeyCode.F6, -- the mouse to the gun and back, while the panel stays open
+		Mouse = Enum.KeyCode.F6, -- look around with the mouse, or have it for the panel
 	},
 
 	Speeds = { 0.25, 0.5, 1 }, -- slow motion

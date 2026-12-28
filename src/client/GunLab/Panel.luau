@@ -388,10 +388,10 @@ local function look(item: Display.Item, view: View?)
 	say(`{item.name}: right mouse button turns, the wheel zooms, Esc or BACK ends it`)
 end
 
--- The thing on the display closest to the mouse.
+-- The thing on the display closest to the mouse. With a gun out a click is a shot instead.
 function Panel.click(at: Vector2)
 	local camera = workspace.CurrentCamera
-	if not (gui and camera and Display.isShown()) then
+	if not (gui and camera and Display.isShown()) or (LocalState.heldWeapon and not FreeCamera.isOn()) then
 		return
 	end
 	local best: Display.Item? = nil
@@ -417,7 +417,7 @@ local markGun: ((value: any) -> ())? = nil
 local function showDisplay(on: boolean, only: number?)
 	if on then
 		Display.show(only)
-		say(if Display.isShown() then "click a gun or a dummy to look at it" else "you have no body to put it in front of")
+		say(if Display.isShown() then "put your gun away, then click a gun or a dummy to look at it" else "you have no body to put it in front of")
 	else
 		FreeCamera.stop()
 		Display.remove()
@@ -637,7 +637,7 @@ local function fillMonsters(body: Frame)
 		if not ok and monstersOn then
 			monstersOn.set(false)
 		elseif on then
-			say("F6 gives the mouse to the gun, so you can shoot them")
+			say("click beside the panel to shoot them; F6 to look around with the mouse")
 		end
 	end)
 	Ui.toggle(top, "SHOW HITBOXES", false, function(on)
@@ -821,7 +821,7 @@ function Panel.open(askServer: Ask, onClose: () -> ())
 	end)
 	gui = window
 	tuned = gunNow()
-	note = Ui.text(scroll, "F6: mouse to the gun and back. F8: close.", true)
+	note = Ui.text(scroll, "Guns work: left click beside the panel fires, right aims, R reloads. F6: look around with the mouse, and back. F8: close.", true)
 	local guns = Ui.section(scroll, "GUNS", fillGuns)
 	local quick = Ui.section(scroll, "QUICK, LOOP, CAMERA", fillQuick)
 	lagSection = Ui.section(scroll, "LAG CHECK", fillLag)

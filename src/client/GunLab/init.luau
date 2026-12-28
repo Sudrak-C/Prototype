@@ -2,8 +2,8 @@
 -- The developers' test panel for the guns: F8 or /gunpanel. The server decides who may
 -- open it and checks every request again (server/GunLab). While it's closed there's only
 -- one key to listen for; the panel itself (Panel) is made when it opens, and closing it
--- takes away everything it made. F6 gives the mouse to the gun and back while it stays
--- open.
+-- takes away everything it made. The gun works while it's open: clicks beside the panel fire
+-- and aim. F6 holds the mouse in the centre, to look around as in the game, and lets go again.
 --   Panel        the sections and buttons, made of Ui
 --   LagCheck     measuring, and RUN TEST
 --   FreeCamera   flying, and turning around something
@@ -67,6 +67,10 @@ local function open()
 	setMouse(true)
 	table.insert(listening, UserInputService.InputBegan:Connect(function(input, processed)
 		if input.KeyCode == Config.Keys.Mouse then
+			local typing = UserInputService:GetFocusedTextBox()
+			if typing then
+				typing:ReleaseFocus() -- (COPY VALUES leaves its text selected, and the gun waits for that)
+			end
 			setMouse(not mouseFree)
 		elseif input.KeyCode == Enum.KeyCode.Escape and FreeCamera.isFocused() then
 			FreeCamera.stop()

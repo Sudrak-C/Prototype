@@ -125,7 +125,8 @@ that still looks good. Only Studio can change those two.
 ## Test panel
 
 F8 or `/gunpanel`. Only for developers (`Commands.isDeveloper`), checked again by the server on
-every click. F6 gives the mouse to the gun and back.
+every click. The guns work while it's open: clicks beside the
+panel fire and aim. F6 lets you look around with the mouse as in the game, and gives it back.
 
 | Section | |
 |---|---|
