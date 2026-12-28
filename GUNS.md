@@ -42,6 +42,7 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | `client/SoundPool.luau`, `VfxPool.luau` | sounds and effect parts, used again and again |
 | `client/CameraLock.luau`, `PlayerCamera.luau` | the camera with a gun: where it is, aiming, the climb |
 | `client/CameraShake.luau` | the punch of a shot |
+| `tests/` | checks that run without Studio, see the end |
 
 The models are in the place, not in the repo: **ReplicatedStorage.GunPack**. Rojo leaves that
 folder alone. Without it, or without one of the models, there's a warning in the output and a
@@ -49,8 +50,8 @@ plain block takes the gun's place.
 
 ## How a gun is held
 
-A gun has a `Pose`, made of one of four sets in `GunConfig`: `PISTOL` (Warden), `SMG` (Wasp,
-Shrike), `RIFLE` (Kodiak, Ranger, Hail) and `SHOTGUN` (Mule, Breaker). A set has a stance for
+A gun has a `Pose`, made of one of two sets in `GunConfig`: `PISTOL` (Warden) and `LONG` (all the
+others). What's different for one gun is with that gun, in `posed(...)`. A set has a stance for
 everything they do:
 
 | Stance | When |
@@ -60,11 +61,26 @@ everything they do:
 | `Crawl` | lying still. While crawling on, the right hand carries it lowered |
 | `Up`, `Out`, `Front` | the three poses of a reload |
 
-- A stance says where the gun is (`At`, `Turn`), how far the body twists (`Twist`), and where on
-  the end of each arm the grip lies (`Right`, `Left`). The arms follow from that, so the hands are
-  always on the grips. Try it out with the POSE sliders of the test panel.
-- The grips lie at the **end** of the arm blocks, never inside: arms are 1 stud thick and hide a
-  gun completely otherwise.
+- A stance says where the gun is (`At`: the right hand, from the middle of the chest; `Turn`), how
+  far the body twists (`Twist`), where on the end of each arm the grip lies (`Right`, `Left`), how
+  far back on the gun the left hand is (`Along`), and how far the head leans to the stock
+  (`Cheek`). The arms follow from that, so the hands are always on the grips.
+- **Long guns: the stock is on the front of the right shoulder**, in `Hold` and in `Aim`. `Stock`
+  is its end on the model. It's fixed there: the gun turns around it when they look up and down,
+  and goes along with every step and crouch.
+- The body turns sideways, 40 to 43 degrees, so the left shoulder comes forward. Without that the
+  left hand can't reach the front. Looking up or down turns it a little further. Head and legs
+  keep facing forward.
+- The right hand is on the pistol grip, the left one **under the front**, before the magazine. It
+  only leaves the gun in a reload.
+- `Hold` is at upper chest height with the muzzle 4 degrees down, `Aim` a bit higher, next to the
+  cheek and under the eyes. The Hail stays at chest height in both. It comes up slower (`Raise`)
+  and sways (`Sway`). That's only looks: when it may fire is `RaiseSeconds` for every gun.
+- The gun lies on **top** of the end of the arm blocks: arms are 1 stud thick and hide it
+  otherwise. About 60% of it or more should be visible from the right and the front right. How
+  it's held comes first.
+- When you change a pose, look at it: GUN DISPLAY, ONE GUN, CLOSE UP, all four sides, and a held
+  reload. Numbers alone looked right before and it wasn't. Then run the tests.
 - `Scale` makes our copy of a gun bigger, with its muzzle and grips. `GunPack` stays as it is.
 - The movement's lean goes on under it: legs and hips keep it, arms, head and gun stay on the aim.
 - `Crawl` as a `MoveState`: they shoot only while lying still, very steadily (`Spread` x the
@@ -78,10 +94,18 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
 - **The camera makes the punch, the gun barely moves.** `Punch` is what one shot of the Ranger does
   to the view; `Recoil.Punch` of a gun is x that, `Recoil.Slower` x its time. It never moves the
   aim. Only the climb does that (`Recoil.Up`, at most `Recoil.Climb`).
-- The camera's places are counted from the HumanoidRootPart. Walls bring it closer.
+- The camera's places are counted from the HumanoidRootPart. With a gun out it's over the **right
+  shoulder** (`Camera.Hold`: 1.75 right, 2.4 up, 5.3 back), so the crosshair is never on the own
+  body. The wheel changes only how far back. Aiming goes on from there in one move. Walls bring it
+  closer; with one right beside them it goes up over the head first.
+- **Every shot goes where the crosshair is**, at any distance. The barrel turns to that place too
+  (`Pose.aimAt`). If a wall is between the muzzle and that place, the shot starts further back, on
+  the crosshair's line beside the body (`startOf` in `client/Gun`); the server checks it from there.
+- The crosshair is laid out over the whole screen, with the top bar and a phone's notch. While a
+  shot shakes the view it stays on the place the bullets go to.
 - **A reload** is one timeline in shares of `ReloadSeconds`, so a slower gun does the same slower.
   `ReloadTurn` is how far the upper body twists. It's only looks: the real body and its hitbox
-  don't turn. The camera is the one behind them until it's over, even while aiming is held.
+  don't turn. The camera is the one of `Camera.Hold` until it's over, even while aiming is held.
 
 ## What keeps them cheap
 
@@ -109,9 +133,9 @@ every click. F6 gives the mouse to the gun and back.
 | QUICK, LOOP, CAMERA | ammo cheats, slow motion, repeating a move, flying around |
 | LAG CHECK | live numbers, a switch for everything that costs speed, RUN TEST |
 | MATCH VIEW, RELOAD | 1 to 12 hold you and the camera like the reference pictures; a slider holds a reload anywhere |
-| CAMERA AND SHOT | where the camera is, the punch of a shot, "camera shake" 0 to 150%; for all guns, on your screen |
-| SLIDERS | the numbers of the gun you picked; COPY VALUES to save them in `GunConfig` |
-| GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only |
+| CAMERA AND SHOT | NOT AIMING right, up and back, the same for aiming, the punch of a shot, "camera shake" 0 to 150%; for all guns, on your screen |
+| SLIDERS | the numbers of the gun you picked, first of all GUN HEIGHT for hold and aim; COPY VALUES to save them in `GunConfig` |
+| GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only. ONE GUN, CLOSE UP and NEXT GUN show one alone, from the front, right, left and behind |
 | MOVEMENT | any movement clip on a dummy, the Survivor's speeds and lean (`SURVIVOR_MOVEMENT.md`) |
 | MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
 | SOUNDS | every sound of the old guns in `ServerStorage.OldGuns`, to play and try out |
@@ -121,8 +145,9 @@ RESET, or until the last one who changed some leaves; what says "your screen" is
 code is in `client/GunLab`, `server/GunLab`, `shared/GunTuning`, `MovementTuning`, `LiveNumbers`
 and `GunLabConfig`.
 
-The game's own Lighting shines on the display too, and its Bloom makes bright things glow. Keep
-the display's colours and lamps (`GunLabConfig.Display`) dark enough.
+The display has a roof and its own lamps: in the game's sun one side of a dummy glows and the
+other is almost black. Colours and lamps (`GunLabConfig.Display`) belong together. Much brighter
+lamps make the light arms glow.
 
 ## Add or swap a gun
 
@@ -134,9 +159,10 @@ the display's colours and lamps (`GunLabConfig.Display`) dark enough.
      without a rotation. All three are optional.
    - Attachments in `Root`: `Muzzle`, `Eject`, `RightGrip`, `LeftGrip`.
    - The right size for an R6 body: a rifle is about 3.5 studs long, a pistol 1.3.
-2. Add an entry to `Guns` in `GunConfig`, with the model's name as `Model`, one of the four pose
-   sets, and a `Scale`. The menu, the
-   hotbar, its picture and the commands follow by themselves.
+2. Add an entry to `Guns` in `GunConfig`, with the model's name as `Model`, one of the two pose
+   sets, and a `Scale`. The menu, the hotbar, its picture and the commands follow by themselves.
+   For a long gun, give `posed` the end of its stock, and move `Hold` and `Aim` forward or back
+   (the last number of `At`) until that's on the shoulder.
 3. `Reload = "Mag"` needs a `Mag`. Without one use `"Tilt"`. `"Shell"` loads one at a time.
 
 To change a gun's model only, change `Model`. Never rename an `Id` that's in use.
@@ -174,3 +200,22 @@ that the shot starts near the body, that no wall is in the way, the range, and t
 really hit that target where it is now or was up to 0.35 seconds ago. The allowances are in
 `GunConfig.Server`. Skinned monsters are hit along their bones; how thick they are is
 `GunConfig.Bodies`.
+
+## Tests
+
+They run the real code with [Lune](https://github.com/lune-org/lune), without Studio. From the
+repo's folder:
+
+```
+lune run tests/all                    everything, about 25 seconds
+lune run tests/poses -- list          the numbers of every pose
+lune run tests/shots -- Kodiak list   the shots of one gun
+```
+
+| | |
+|---|---|
+| `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down, and all through a reload |
+| `shots` | crosshair, barrel, bullet and the server's hit are the same place: near, middle and far, hip and aim, every zoom, walls all around; nothing of the own body in the crosshair |
+
+What the tests know of a model (its muzzle, front grip, magazine) is in `tests/guns.luau`. Add a
+new gun there. They can't see whether a pose looks right.
