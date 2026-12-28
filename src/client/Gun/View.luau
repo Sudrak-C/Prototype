@@ -6,7 +6,7 @@
 -- and pump move (Moves). No animations are played, and the legs keep theirs.
 --   hold()    a body gets a gun, or none. How it's aimed comes from a function: for the
 --             other players what the server passes on (HeldGun, GunLook, GunAiming,
---             GunReloadAt, GunLeap, MoveState), for ourselves client/Gun, for the test panel's
+--             GunReloadAt, MoveState), for ourselves client/Gun, for the test panel's
 --             dummies the panel.
 --   shot()    everything that happens when it fires
 --   still()   one moment of a shot, for the test panel's pictures
@@ -35,7 +35,6 @@ export type Aim = {
 	aiming: boolean,
 	state: string, -- MoveState
 	still: boolean, -- in a crawl: not going anywhere
-	leap: boolean, -- in the air after a jump out of a sprint, and not firing or aiming
 	reload: number?, -- seconds into it; nil = not reloading
 	reloadKey: any, -- another one for every reload
 	shot: number?, -- held this many seconds after a shot (the test panel)
@@ -81,7 +80,6 @@ type Rig = {
 	soft: boolean, -- up for a reload in a sprint, or down after it: slower
 	prone: number,
 	carried: number,
-	leap: number,
 	leftFree: number,
 	pitch: number,
 	yaw: number,
@@ -240,7 +238,6 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 			aiming = false,
 			state = "Walk",
 			still = true,
-			leap = false,
 			reload = nil,
 			reloadKey = nil,
 			shot = nil,
@@ -269,7 +266,6 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		soft = false,
 		prone = if last then last.prone else 0,
 		carried = 0,
-		leap = 0,
 		leftFree = 0,
 		pitch = 0,
 		yaw = 0,
@@ -474,14 +470,6 @@ local function update(rig: Rig, dt: number)
 	rig.prone = approach(rig.prone, if lying then 1 else 0, dt / PRONE_SECONDS)
 	-- Getting up it comes back as slowly as the body, or it would whip around.
 	rig.carried = approach(rig.carried, if lying and not aim.still then 1 else 0, if lying then raise else dt / PRONE_SECONDS)
-	-- A reload in the air keeps the gun in both hands, and one that's over lets go of it softly.
-	local leaps = aim.leap and aim.reload == nil and (rig.mixed >= 0.5 or rig.leap > 0)
-	local leapSeconds = if aim.reload or rig.mixed < 1
-		then Config.Reload.MixSeconds
-		elseif leaps then Config.Leap.In
-		elseif aim.leap then Config.RaiseSeconds * heavy -- a shot, or aiming
-		else Config.Leap.Out
-	rig.leap = approach(rig.leap, if leaps then 1 else 0, dt / leapSeconds)
 	rig.leftFree = approach(rig.leftFree, if LEFT_FREE[aim.state] then 1 else 0, raise)
 	rig.aimed = approach(rig.aimed, if aim.aiming then 1 else 0, dt / (Config.AimSeconds * heavy))
 	local leveled = sinceShot < LEVEL_FOR
@@ -521,7 +509,6 @@ local function update(rig: Rig, dt: number)
 		lowered = smooth(rig.lowered),
 		prone = smooth(rig.prone),
 		carried = smooth(rig.carried),
-		leap = smooth(rig.leap),
 		leftFree = rig.leftFree,
 		kick = rig.jolt.kick,
 		tilt = math.rad(rig.jolt.tilt),
@@ -688,7 +675,6 @@ local function readOther(char: Model): (aim: Aim) -> ()
 		aim.reloadKey = at
 		aim.reload = if at then math.max(workspace:GetServerTimeNow() - at, 0) else nil
 		aim.shot = nil
-		aim.leap = char:GetAttribute("GunLeap") == true
 	end
 end
 

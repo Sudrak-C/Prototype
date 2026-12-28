@@ -46,7 +46,7 @@ for _, gun in Config.Guns do
 end
 
 local hail = GunMath.get("Hail")
-check(hail.Damage == 5 and hail.FireRate == 8.7 and hail.Mag == 30 and hail.Spare == 10, "the Hail isn't 5 x 40 at 8.7")
+check(hail.Damage == 2.5 and hail.FireRate == 8.7 and hail.Mag == 40 and hail.Spare == 40, "the Hail isn't 2.5 x 80 at 8.7")
 for _, key in { "Hud.Ring.Size", "Punch.Side", "Punch.Roll", "Kick.Back", "Kick.Up", "Kick.Roll" } do
 	local old = Tuning.View.get(key)
 	check(Tuning.View.set(key, old + 0.1) and string.find(Tuning.text(), key, 1, true), "no slider or no copy of " .. key)

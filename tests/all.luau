@@ -10,7 +10,6 @@ for gun in require("./guns") do
 	table.insert(jobs, { "tests/shots", gun })
 	table.insert(jobs, { "tests/reload", gun })
 	table.insert(jobs, { "tests/zoom", gun })
-	table.insert(jobs, { "tests/leap", gun })
 end
 
 local AT_ONCE = 9

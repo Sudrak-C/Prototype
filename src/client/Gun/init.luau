@@ -49,7 +49,7 @@ local View = require(script.View)
 local Gun = {
 	-- For the test panel (client/GunLab): what it holds down for us. Reloading over and
 	-- over is only shown; it doesn't touch the ammo.
-	force = { fire = false, reload = false, aim = false, sprint = false, jump = false },
+	force = { fire = false, reload = false, aim = false, sprint = false },
 	-- Also the panel's: held in one moment. `reload` = 0 to 1 of a reload, `shot` = seconds
 	-- after a shot, `still` = standing there with nothing else going on.
 	held = nil :: { reload: number?, shot: number?, aiming: boolean?, still: boolean? }?,
@@ -70,7 +70,6 @@ local BODY = 4 -- studs around a root that count as someone, for where the gun p
 local LEAST_GOAL = 6
 local GOAL_SPEED = 18 -- how fast it goes along from something near to something far
 local EDGE = 0.1 -- studs before what the crosshair is on that may be covered
-local JUMP_PAUSE = 0.8 -- seconds between the jumps of the test panel
 local LAB_SHELLS = 3 -- shells of the test panel's endless reload
 
 local player = Players.LocalPlayer
@@ -92,8 +91,6 @@ local raisedAt = 0 -- when it came up from being lowered
 local lowered = true
 local bloom = 0
 local sentAim = false
-local sentLeap = false
-local jumpAt = 0 -- the test panel's next jump
 local reload: { at: number, answered: boolean, sliding: boolean }? = nil -- sliding: begun in this slide
 local dryClick = false -- already clicked on empty with this press
 
@@ -114,7 +111,6 @@ local mine: View.Aim = {
 	aiming = false,
 	state = "Walk",
 	still = true,
-	leap = false,
 	reload = nil,
 	reloadKey = nil,
 	shot = nil,
@@ -123,7 +119,7 @@ local mine: View.Aim = {
 
 local function readMine(aim: View.Aim)
 	aim.goal, aim.aiming, aim.state = mine.goal, mine.aiming, mine.state
-	aim.still, aim.leap, aim.shot, aim.frozen = mine.still, mine.leap, mine.shot, mine.frozen
+	aim.still, aim.shot, aim.frozen = mine.still, mine.shot, mine.frozen
 	aim.reload, aim.reloadKey = mine.reload, mine.reloadKey
 end
 
@@ -395,7 +391,7 @@ end
 
 local function putAway()
 	trigger, aimHeld, clickUntil = false, false, 0
-	reload, sentAim, sentLeap, lowered, bloom = nil, false, false, true, 0
+	reload, sentAim, lowered, bloom = nil, false, true, 0
 	holding, shownSlot = false, 0
 	if shownBody then
 		View.hold(shownBody, nil)
@@ -450,7 +446,7 @@ function Gun.update(dt: number)
 		end
 		shownBody, shownSlot, holding = char, slot, true
 		readyAt = now + Config.EquipSeconds
-		bloom, reload, sentAim, sentLeap = 0, nil, false, false
+		bloom, reload, sentAim = 0, nil, false
 	end
 	if now - targetsAt > TARGET_SECONDS then
 		targetsAt = now
@@ -464,13 +460,12 @@ function Gun.update(dt: number)
 	end
 	local held = Gun.held
 	local wantsAim = aimHeld or force.aim
-	local posing = force.sprint or force.jump
-	local state = if posing then "Sprint" else stateNow()
+	local state = if force.sprint then "Sprint" else stateNow()
 	local wantsShot = trigger and gun.Mode == "Auto" or now <= clickUntil or force.fire
 	if held then
 		wantsShot, wantsAim = false, held.aiming == true
 		state = if held.still then "Walk" else state
-	elseif posing then
+	elseif force.sprint then
 		wantsShot = false
 	elseif (wantsShot or wantsAim) and state == "Sprint" then
 		SprintInput.pause(Config.SprintDelay)
@@ -479,25 +474,9 @@ function Gun.update(dt: number)
 		SprintInput.pause(Config.SprintDelay)
 	end
 	followReload(char, state)
-	if force.jump and not held then
-		-- Real jumps, on the spot too, with a moment on the ground in between.
-		if SurvivorMovement.isLeaping(true) then
-			jumpAt = now + JUMP_PAUSE
-		elseif now >= jumpAt then
-			jumpAt = now + JUMP_PAUSE
-			humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-		end
-	end
-
-	-- In a sprint jump the gun is only in the right hand, until they fire or aim.
-	local leaping = not held and SurvivorMovement.isLeaping(force.jump) and not SprintInput.isPaused()
-	if leaping ~= sentLeap then
-		sentLeap = leaping
-		tell("Leap", leaping)
-	end
 
 	local wasLowered = lowered
-	lowered = not isReady(state) or leaping
+	lowered = not isReady(state)
 	if wasLowered and not lowered then
 		raisedAt = now
 	end
@@ -544,7 +523,6 @@ function Gun.update(dt: number)
 	local elapsed, key = reloadNow(gun)
 	mine.goal, mine.aiming, mine.state = glance(char, root, gun, dt), aiming, state
 	mine.still = not lowered
-	mine.leap = leaping
 	mine.reload, mine.reloadKey = elapsed, key
 	mine.shot = if held then held.shot else nil
 	mine.frozen = held ~= nil and held.still

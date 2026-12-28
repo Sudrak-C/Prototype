@@ -26,7 +26,7 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | Ranger | M4A1 | all-round, accurate, even fire, long reload |
 | Mule | Mossberg | slow pump shotgun, big damage up close |
 | Breaker | Spas 12 | quicker, weaker shotgun |
-| Hail | M249 | the most powerful: 40 bullets of 5 damage. Slow to carry, 5 seconds to reload |
+| Hail | M249 | the most powerful: 80 bullets of 2.5 damage, 200 in all. Slow to carry, 5 seconds to reload |
 
 ## Where things are
 
@@ -127,13 +127,6 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
   goes down again afterwards, while the legs and the lean keep sprinting. Starting to slide, a vault,
   a wall run and everything that blocks them ends it, here and on the server.
 
-- **A sprint jump** and a slide jump take the arms off the gun: the whole body plays the clip, and
-  the gun hangs on the end of the right arm by its grip, pointing forward and a little down
-  (`GunConfig.Leap`). The arms go up over the head there, so it turns in the hand instead of with the
-  arm. In the slide jump it also turns right with the chest, or it would go through it. Firing and
-  aiming bring both hands back at once, and a reload keeps its own. `SurvivorMovement.isLeaping`
-  says when; the others see it by the attribute `GunLeap`.
-
 ## What keeps them cheap
 
 - One loop (`client/Gun/Loop`) runs everything: the guns that are out, and the lean of the
@@ -164,7 +157,7 @@ panel fire and aim. F6 lets you look around with the mouse as in the game, and g
 | MATCH VIEW, RELOAD | 1 to 12 hold you and the camera like the reference pictures; a slider holds a reload anywhere |
 | CAMERA AND SHOT | NOT AIMING right, up and back, the same for aiming, AIM ZOOM, the punch of a shot and the gun's kick, the size of the shotgun crosshair, "camera shake" 0 to 150%; for all guns, on your screen |
 | SLIDERS | the numbers of the gun you picked, first of all GUN HEIGHT for hold and aim: damage, fire rate, magazine and spare ammo (which fill the guns at once), recoil. Below them the total damage, the damage per second and the seconds to kill a Hunter; COPY VALUES to save them in `GunConfig` |
-| GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only. ONE GUN, CLOSE UP and NEXT GUN show one alone, from the front, right, left and behind. Also "reload while sprinting" and "sprint jump" |
+| GUN DISPLAY | all guns on stands, and dummies holding them, on your screen only. ONE GUN, CLOSE UP and NEXT GUN show one alone, from the front, right, left and behind. Also "reload while sprinting" |
 | MOVEMENT | any movement clip on a dummy, the Survivor's speeds and lean (`SURVIVOR_MOVEMENT.md`) |
 | MONSTERS | every character with a rig, to shoot at, with the real hitboxes |
 | SOUNDS | every sound of the old guns in `ServerStorage.OldGuns`, to play and try out |
@@ -246,7 +239,6 @@ lune run tests/shots -- Kodiak list   the shots of one gun
 |---|---|
 | `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down |
 | `reload` | every gun's whole reload at 60 frames a second: no joint jumps, the body doesn't turn, the magazine comes out, the sounds are in order; standing, walking, crouching, sprinting, aiming, with a sprint that starts or ends in it, stopped halfway |
-| `leap` | every gun through a sprint jump and a slide jump with the real clips (`tests/clips`): both arms do what the clip does, the gun is in the right hand, points forward and isn't in the body; no jumps when landing, firing, aiming or reloading in it |
 | `numbers` | the damage in every gun, and that the panel's sliders change, copy and reset it |
 | `zoom` | while aiming the own body is where it was on the screen, all the way in and out; the camera at walls behind |
 | `pellets` | 9 pellets fired, shown, checked and told to the others; spread over the circle and inside the real spread on every screen, the size of the shotgun crosshair; one hit per target; the crosshairs of all guns |

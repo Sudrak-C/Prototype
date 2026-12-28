@@ -349,15 +349,6 @@ local GunConfig = {
 	RecoilSnap = 28, -- how fast the climb comes (higher = harder)
 	RecoilFiring = 0.3, -- x Recover while the trigger is still held
 
-	-- In the air after a jump out of a sprint, and in a slide jump: both arms go with the clip,
-	-- and the gun hangs by its grip on the end of the right one, always level with the body.
-	Leap = {
-		In = 0.1, -- seconds into it...
-		Out = 0.15, -- ...and back on the ground
-		On = Vector3.new(0.2, 0, 0), -- where on the end of the arm (as Right of a Stance)
-		Turn = Vector3.new(-12, 0, 0), -- degrees from where the body faces: up, left, over
-	},
-
 	CrawlHeight = -1.9, -- of the gun, from the middle of the body, lying down
 
 	-- How far the arms go along with looking up and down, degrees.
@@ -801,9 +792,9 @@ local GunConfig = {
 			Name = "Hail",
 			Model = "M249",
 			Scale = 1.12,
-			Description = "The most powerful gun there is. Few bullets, very heavy, and takes forever to reload.",
+			Description = "The most powerful gun there is. Very heavy, and takes forever to reload.",
 			Mode = "Auto",
-			Damage = 5,
+			Damage = 2.5,
 			Head = 1.3,
 			Pellets = 1,
 			FireRate = 8.7,
@@ -814,8 +805,8 @@ local GunConfig = {
 			Spread = { Hip = 3.2, Aim = 0.9, Moving = 1.6, Slide = 4, Crouch = 0.5, Crawl = 0.3, PerShot = 0.12, Max = 1.6, Recover = 4 },
 			Recoil = { Punch = 1.1, Slower = 1, Up = 0.11, Climb = 1.3, Recover = 4.5 },
 			Fx = { Flash = 0.65, TracerWidth = 0.32, SmokeAfter = 12, Volume = 1.2, Pitch = 0.8 },
-			Mag = 30,
-			Spare = 10,
+			Mag = 40,
+			Spare = 40,
 			Reload = "Mag",
 			ReloadSeconds = 5,
 			Raise = 1.9,

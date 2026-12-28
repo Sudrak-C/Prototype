@@ -54,10 +54,6 @@ local wallJumps = 0
 -- Stamina the server hasn't taken off the bar yet.
 local owed, owedUntil = 0, 0
 local touchJumpAt = 0
--- In the air after a jump, until they land or another move begins, and whether that was out
--- of a sprint. A slide jump counts as one.
-local jumped, leapt = false, false
-local JUMPS = { [Enum.HumanoidStateType.Jumping] = true, [Enum.HumanoidStateType.Freefall] = true }
 
 local function isBlocked(b: Moves.Body): boolean
 	return LocalState.usingItem or MoveRules.isBlocked(player, b.char)
@@ -84,12 +80,6 @@ end
 -- The same for the lean, which also stops for a slide jump.
 function SurvivorMovement.leanState(): string
 	return if move and move.name == "SlideJump" then "Leap" else SurvivorMovement.state()
-end
-
--- In the air after a jump out of a sprint, or a slide jump: nothing keeps both hands on a
--- gun. `any`: after any jump.
-function SurvivorMovement.isLeaping(any: boolean?): boolean
-	return if any then jumped else leapt
 end
 
 -- False under something too low to stand up. Using an item stands them up at once.
@@ -171,8 +161,6 @@ local function run(name: string, start: () -> Moves.Move, wall: RaycastResult?)
 		posture:drop(true) -- the server stands them up with it
 	end
 
-	jumped = name == "SlideJump"
-	leapt = jumped
 	l:onMove()
 	local new = start()
 	move = new
@@ -328,14 +316,6 @@ local function updateJump(b: Moves.Body, p: Posture.Posture)
 	end
 end
 
-local function updateLeap(b: Moves.Body)
-	if isBlocked(b) or (not move and not inAir and not JUMPS[b.humanoid:GetState()]) then
-		jumped, leapt = false, false
-	elseif jumped and isSprinting(b) then
-		leapt = true
-	end
-end
-
 -- Every frame, before physics.
 function SurvivorMovement.step(dt: number)
 	local b, l, p = body, locomotion, posture
@@ -367,7 +347,6 @@ function SurvivorMovement.step(dt: number)
 		end
 	end
 
-	updateLeap(b)
 	p:update(not inAir)
 	updateJump(b, p)
 	l:update(dt, if move then move.name else nil, isSprinting(b), p:pose(), p.going ~= nil)
@@ -420,8 +399,6 @@ function SurvivorMovement.start(char: Model, humanoid: Humanoid, root: BasePart)
 	connect(humanoid.StateChanged, function(_, state)
 		if state == Enum.HumanoidStateType.Jumping then
 			newPosture:drop()
-			jumped = true
-			leapt = leapt or isSprinting(new)
 		end
 		newLocomotion:onState(state)
 	end)
@@ -491,7 +468,6 @@ function SurvivorMovement.stop()
 	table.clear(used)
 	wallJumps, jumpLockedUntil, jumpAllowed = 0, 0, true
 	inAir, owed = false, 0
-	jumped, leapt = false, false
 end
 
 function SurvivorMovement.init()

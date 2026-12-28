@@ -5,8 +5,6 @@ local roblox = require("@lune/roblox")
 local GUNS = require("./guns")
 local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
 
-local CLIPS = require("./clips")
-
 local Body = {}
 
 -- C0 and C1 of the R6 joints.
@@ -46,29 +44,6 @@ function Body.joints(clip)
 	return joints
 end
 
-local function transformOf(k)
-	return CFrame.fromAxisAngle(Vector3.new(k[4], k[5], k[6]), k[7]) + Vector3.new(k[1], k[2], k[3])
-end
-
--- The joints' Transforms in one of tests/clips, this many seconds into it; Sprint and Fall go
--- round and round, the others stop at their end.
-function Body.moment(clip, time)
-	local list = CLIPS[clip]
-	local seconds = list[#list].at
-	time = if clip == "Sprint" or clip == "Fall" then time % seconds else math.min(time, seconds)
-	local i = 1
-	while i < #list - 1 and list[i + 1].at <= time do
-		i += 1
-	end
-	local a, b = list[i], list[i + 1]
-	local share = math.clamp((time - a.at) / (b.at - a.at), 0, 1)
-	local all = {}
-	for name in Body.REST do
-		all[name] = transformOf(a[name]):Lerp(transformOf(b[name]), share)
-	end
-	return all, seconds
-end
-
 function Body.shape(gun)
 	local known = GUNS[gun.Id]
 	local scale = gun.Scale
@@ -95,7 +70,7 @@ end
 -- What goes into Pose.solve; `own` = whatever is different from standing there.
 function Body.hold(gun, moves, own)
 	local input = {
-		lean = CFrame.identity, pitch = 0, yaw = 0, hold = 1, aim = 0, lowered = 0, prone = 0, carried = 0, leap = 0, leftFree = 0,
+		lean = CFrame.identity, pitch = 0, yaw = 0, hold = 1, aim = 0, lowered = 0, prone = 0, carried = 0, leftFree = 0,
 		kick = 0, tilt = 0, roll = 0, stock = Body.stock(gun), level = 0, sway = CFrame.identity,
 		load = moves.load, out = moves.out, front = moves.front,
 		left = moves.left, along = moves.along, belt = moves.belt,
