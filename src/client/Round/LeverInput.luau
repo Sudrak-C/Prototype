@@ -75,6 +75,7 @@ local function letGo()
 	touch = nil
 	if asked then
 		asked = false
+		LocalState.leverOverUntil = os.clock() + LocalState.ANSWER_SECONDS -- they can go at once
 		remote:FireServer("Release")
 	end
 end
@@ -114,6 +115,7 @@ function LeverInput.update(dt: number)
 		letGo()
 	elseif keyDown and near and not asked then
 		asked = true
+		LocalState.leverOverUntil = 0
 		if nearHeli then
 			remote:FireServer("Board")
 		else

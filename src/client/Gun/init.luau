@@ -78,6 +78,7 @@ local aimRemote: UnreliableRemoteEvent
 
 -- What's held down.
 local trigger, aimHeld = false, false
+local aimPresses = 0 -- how often the sprint key had been pressed when the aim button was
 local clickUntil = 0 -- a click that hasn't become a shot yet
 
 -- For the gun that's out.
@@ -89,9 +90,11 @@ local targetsAt = -math.huge
 local readyAt = 0
 local raisedAt = 0 -- when it came up from being lowered
 local lowered = true
+local upUntil = 0 -- after a shot the gun stays up this long, also in a sprint
 local bloom = 0
 local sentAim = false
-local reload: { at: number, answered: boolean, sliding: boolean }? = nil -- sliding: begun in this slide
+-- sliding: begun in this slide; seconds: how long it slows them
+local reload: { at: number, answered: boolean, sliding: boolean, seconds: number }? = nil
 local dryClick = false -- already clicked on empty with this press
 
 -- Shots the server hasn't dealt with: their bullets are gone from our count already.
@@ -153,10 +156,8 @@ local function forgetAnswered()
 	LocalState.shotsWaiting = #waiting
 end
 
--- What they're doing, a sprint that has just been let go left out.
 local function stateNow(): string
-	local state = SurvivorMovement.state() :: string
-	return if state == "Sprint" and SprintInput.isPaused() then "Walk" else state
+	return SurvivorMovement.state()
 end
 
 -- Whether the gun is up in this state. Crawling along takes both hands.
@@ -319,7 +320,12 @@ end
 local function startReload(state: string)
 	local gun, _, mag, spare = current()
 	if gun and not reload and mag < gun.Mag and spare > 0 and (isReady(state) or state == "Sprint") then
-		reload = { at = workspace:GetServerTimeNow(), answered = false, sliding = state == "Slide" }
+		reload = {
+			at = workspace:GetServerTimeNow(),
+			answered = false,
+			sliding = state == "Slide",
+			seconds = GunMath.reloadSeconds(gun, math.min(gun.Mag - mag, spare)) / GunTuning.slow,
+		}
 		tell("Reload")
 	end
 end
@@ -376,7 +382,7 @@ local function showTouch(on: boolean)
 	end, true)
 	ContextActionService:BindAction(AIM, function(_, state)
 		if state == Enum.UserInputState.Begin then
-			aimHeld = not aimHeld
+			aimHeld, aimPresses = not aimHeld, SprintInput.presses()
 		end
 	end, true)
 	ContextActionService:BindAction(RELOAD, function(_, state)
@@ -391,7 +397,9 @@ end
 
 local function putAway()
 	trigger, aimHeld, clickUntil = false, false, 0
-	reload, sentAim, lowered, bloom = nil, false, true, 0
+	reload, sentAim, lowered, bloom, upUntil = nil, false, true, 0, 0
+	SprintInput.hold(false)
+	LocalState.gunSlow = 1
 	holding, shownSlot = false, 0
 	if shownBody then
 		View.hold(shownBody, nil)
@@ -424,6 +432,15 @@ local function reloadNow(gun: Config.Gun): (number?, any)
 	return nil, nil
 end
 
+-- What the gun leaves of the walk speed. The server slows them by the same (Round/Guns).
+local function slowOf(gun: Config.Gun, aiming: boolean): number
+	local slow = gun.HoldWalk * (if aiming then gun.AimWalk else 1)
+	if reload and workspace:GetServerTimeNow() - reload.at < reload.seconds then
+		slow *= gun.ReloadWalk
+	end
+	return slow
+end
+
 -- Every frame while a gun is out, after the camera.
 function Gun.update(dt: number)
 	forgetAnswered()
@@ -445,7 +462,7 @@ function Gun.update(dt: number)
 			return -- the body is still arriving
 		end
 		shownBody, shownSlot, holding = char, slot, true
-		readyAt = now + Config.EquipSeconds
+		readyAt, upUntil = now + Config.EquipSeconds, 0
 		bloom, reload, sentAim = 0, nil, false
 	end
 	if now - targetsAt > TARGET_SECONDS then
@@ -459,24 +476,28 @@ function Gun.update(dt: number)
 		aimHeld = false
 	end
 	local held = Gun.held
+	if aimHeld and SprintInput.presses() ~= aimPresses and SurvivorMovement.canSprint() then
+		aimHeld = false -- the sprint key came after it
+	end
 	local wantsAim = aimHeld or force.aim
+	local auto = trigger and gun.Mode == "Auto" or force.fire
+	local wantsShot = auto or now <= clickUntil
+	local loading = reload ~= nil and gun.Reload ~= "Shell"
+	-- Aiming and firing keep a sprint back, for exactly as long as they last. A click while
+	-- the gun is still up from the last shot doesn't need to.
+	local keepsBack = wantsAim or (wantsShot and mag > 0 and not loading and (auto or lowered or now >= upUntil))
+	SprintInput.hold(keepsBack and not held and not force.sprint)
 	local state = if force.sprint then "Sprint" else stateNow()
-	local wantsShot = trigger and gun.Mode == "Auto" or now <= clickUntil or force.fire
 	if held then
 		wantsShot, wantsAim = false, held.aiming == true
 		state = if held.still then "Walk" else state
 	elseif force.sprint then
 		wantsShot = false
-	elseif (wantsShot or wantsAim) and state == "Sprint" then
-		SprintInput.pause(Config.SprintDelay)
-		state = stateNow()
-	elseif wantsAim or wantsShot then
-		SprintInput.pause(Config.SprintDelay)
 	end
 	followReload(char, state)
 
 	local wasLowered = lowered
-	lowered = not isReady(state)
+	lowered = not isReady(state) and not (state == "Sprint" and now < upUntil)
 	if wasLowered and not lowered then
 		raisedAt = now
 	end
@@ -496,8 +517,9 @@ function Gun.update(dt: number)
 	if clickUntil > 0 and now <= clickUntil and not up and not lowered then
 		clickUntil = now + Config.ClickBuffer
 	end
-	local loading = reload ~= nil and gun.Reload ~= "Shell"
-	if wantsShot and up and not loading then
+	loading = reload ~= nil and gun.Reload ~= "Shell"
+	-- (On empty there's nothing to raise it for.)
+	if wantsShot and (up or (mag <= 0 and state == "Sprint")) and not loading then
 		if mag <= 0 then
 			if spare > 0 then
 				startReload(state)
@@ -515,9 +537,16 @@ function Gun.update(dt: number)
 			-- Counted from when it should have been, so holding the trigger is even.
 			local from = if now - readyAt > dt * 1.5 then now else readyAt
 			readyAt = from + GunMath.interval(gun, rate) / GunTuning.slow
+			upUntil = readyAt + Config.StayUp
+			-- The server allows no shot in a sprint: it ends for this one, and goes on right after.
+			SprintInput.hold(true)
+			state = stateNow()
 			shoot(char, root, humanoid, gun, state, aiming)
+			SprintInput.hold(wantsAim or auto)
 		end
 	end
+
+	LocalState.gunSlow = slowOf(gun, aiming)
 
 	-- How the body holds it.
 	local elapsed, key = reloadNow(gun)
@@ -554,7 +583,7 @@ local function onInput(input: InputObject, gameProcessed: boolean)
 		trigger, dryClick = true, false
 		clickUntil = os.clock() + Config.ClickBuffer
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 or table.find(Config.Keys.Aim, input.KeyCode) then
-		aimHeld = true
+		aimHeld, aimPresses = true, SprintInput.presses()
 	elseif table.find(Config.Keys.Reload, input.KeyCode) then
 		startReload(stateNow())
 	end

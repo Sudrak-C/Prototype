@@ -14,6 +14,7 @@ Only the Survivor has guns: two at a time, picked in the loadout menu (WEAPONS),
 | 1, 2 | take the gun; the same key again puts it away |
 | Left mouse button | fire; hold it with an automatic gun |
 | Right mouse button | hold to aim: everything gets bigger, but not your own body |
+| Shift | sprint, at once: also out of aiming, which it ends |
 | Mouse wheel | the camera closer or further away, with the gun out |
 | R | reload, also while sprinting; firing on empty does it too |
 
@@ -57,7 +58,7 @@ everything they do:
 | Stance | When |
 |---|---|
 | `Hold`, `Aim` | also while walking, crouching, sliding and jumping |
-| `Sprint` | lowered: sprint (but not in a reload), vault, wall run, blocked |
+| `Sprint` | lowered: sprint (but not in a reload or right after a shot), vault, wall run, blocked |
 | `Crawl` | lying still. While crawling on, the right hand carries it lowered |
 | `Up`, `Out`, `Front` | the three poses of a reload; the body keeps the `Twist` it had |
 
@@ -126,6 +127,17 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
 - **A reload goes on through a sprint**, and can start in one: the upper body comes up for it and
   goes down again afterwards, while the legs and the lean keep sprinting. Starting to slide, a vault,
   a wall run and everything that blocks them ends it, here and on the server.
+
+- **A gun never makes a sprint wait.** Aiming and firing keep it back (`SprintInput.hold`) for exactly
+  as long as they last, and so do the slows (`HoldWalk`, `AimWalk`, `ReloadWalk`, through
+  `LocalState.gunSlow`). If Shift was held, the sprint is back in that very frame. Whichever of Shift
+  and the aim button is pressed last wins.
+- **Tapping fire in a sprint:** the first shot stops it for `RaiseSeconds`, while the gun comes up. After
+  that the gun stays up until `StayUp` (0.15 seconds) after it could fire again, though they sprint
+  already: the next tap fires at once, without slowing them, and the gun doesn't bounce. That's 0.35
+  seconds after a shot for the Warden, 0.57 for the Breaker and 1.06 for the slow Mule.
+- For the server such a shot isn't in a sprint: the client ends it just before the shot and starts it
+  again right after. It counts on these messages arriving in the order they were sent.
 
 ## What keeps them cheap
 
@@ -239,6 +251,7 @@ lune run tests/shots -- Kodiak list   the shots of one gun
 |---|---|
 | `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down |
 | `reload` | every gun's whole reload at 60 frames a second: no joint jumps, the body doesn't turn, the magazine comes out, the sounds are in order; standing, walking, crouching, sprinting, aiming, with a sprint that starts or ends in it, stopped halfway |
+| `sprint` | frames until a sprint starts, after everything a Survivor can do, with Shift held and with Shift pressed after it, at 0, 100 and 200 ms ping (has to be 1); no stutter and nothing taken back by the server; what still stops a sprint; the gun doesn't bounce while tapping fire |
 | `numbers` | the damage in every gun, and that the panel's sliders change, copy and reset it |
 | `zoom` | while aiming the own body is where it was on the screen, all the way in and out; the camera at walls behind |
 | `pellets` | 9 pellets fired, shown, checked and told to the others; spread over the circle and inside the real spread on every screen, the size of the shotgun crosshair; one hit per target; the crosshairs of all guns |

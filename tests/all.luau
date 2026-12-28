@@ -5,7 +5,7 @@ local process = require("@lune/process")
 local task = require("@lune/task")
 
 local lune = process.env.LUNE or "lune"
-local jobs = { { "tests/poses" }, { "tests/pellets" }, { "tests/numbers" } }
+local jobs = { { "tests/poses" }, { "tests/pellets" }, { "tests/numbers" }, { "tests/sprint" } }
 for gun in require("./guns") do
 	table.insert(jobs, { "tests/shots", gun })
 	table.insert(jobs, { "tests/reload", gun })

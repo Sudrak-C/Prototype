@@ -130,6 +130,17 @@ function Posture.now(self: Posture): Kind
 	return if os.clock() < self.guessUntil then self.guess else MoveRules.postureOf(self.body.char)
 end
 
+-- How much of the walk speed is left, as the server will have it too (Round/SurvivorMoves).
+function Posture.slow(self: Posture): number
+	local now = self:now()
+	local speed = if self.going
+		then Config.Crawl.SpeedMeanwhile
+		elseif now == "Crawl" then Config.Crawl.Speed
+		elseif now == "Crouch" then Config.Crouch.Speed
+		else Config.Walk.Speed
+	return speed / Config.Walk.Speed
+end
+
 -- What the body looks like besides the clip that takes it down or up.
 function Posture.pose(self: Posture): Kind
 	return if self.going == "Down" and self.clipAt then "Crouch" else self:now()

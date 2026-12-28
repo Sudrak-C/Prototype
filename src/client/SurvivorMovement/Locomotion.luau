@@ -20,6 +20,7 @@ local SETTLE = 0.25 -- on the ground this long, a move is really over
 local STRIDE_BEFORE_LANDING = 0.17
 local STRIDE_AFTER_SLIDE = 0.25
 local STANDS_STILL = 0.5 -- slower than this, studs/s, isn't walking
+local SETTING_OFF = 0.1 -- but a sprint plays from its first frame, for this long, already
 local BACKWARDS = -0.2 -- how much against the way they face
 local MOVES = 0.1 -- MoveDirection, in the crouch and the crawl
 
@@ -50,6 +51,7 @@ export type Locomotion = typeof(setmetatable(
 		airFrom: number, -- the height they fall from...
 		airAt: number, -- ...and since when
 		landedAt: number,
+		stoodAt: number, -- when they last weren't going anywhere
 	},
 	Locomotion
 ))
@@ -62,6 +64,7 @@ function Locomotion.new(body: Moves.Body): Locomotion
 		airFrom = body.root.Position.Y,
 		airAt = os.clock(),
 		landedAt = -math.huge,
+		stoodAt = -math.huge,
 	}, Locomotion)
 end
 
@@ -138,7 +141,11 @@ function Locomotion.update(
 	local velocity = root.AssemblyLinearVelocity
 	local speed = (velocity * FLAT).Magnitude
 	local wants = not held and humanoid.MoveDirection.Magnitude > MOVES and humanoid.WalkSpeed > 0
-	local moving = wants and speed > STANDS_STILL
+	if not wants then
+		self.stoodAt = os.clock()
+	end
+	local setsOff = sprinting and os.clock() - self.stoodAt < SETTING_OFF
+	local moving = wants and (speed > STANDS_STILL or setsOff)
 	local backwards = moving and velocity.Unit:Dot(root.CFrame.LookVector) < BACKWARDS
 
 	local last = self.move
@@ -148,7 +155,7 @@ function Locomotion.update(
 	end
 	if not grounded or climbing then
 		stopLandings(self, 0.1)
-	elseif wants and os.clock() - self.landedAt > P.Land.Cancel then
+	elseif wants and (sprinting or os.clock() - self.landedAt > P.Land.Cancel) then
 		stopLandings(self, P.Fades["Idle>Walk"])
 	end
 	if move == "SlideJump" then

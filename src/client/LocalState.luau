@@ -19,6 +19,11 @@ local LocalState = {
 	heldWeapon = nil :: number?, -- change it with setWeapon()
 	heldItem = nil :: number?,
 	usingItem = false,
+	-- We let go of these ourselves. Until then (os.clock()) what the server still says about
+	-- them doesn't count: its answer is only on the way.
+	itemOverUntil = 0, -- set by Survivor/ItemInput
+	leverOverUntil = 0, -- set by Round/LeverInput
+	gunSlow = 1, -- x the walk speed: carrying, aiming and reloading the gun. Set by Gun.
 	shotsWaiting = 0, -- fired, but not taken off the ammo by the server yet. Set by Gun.
 	jumpTaken = false, -- Space is for a lever or the heli now. Set by Round/LeverInput.
 }
@@ -39,6 +44,8 @@ end
 function LocalState.role(): string
 	return Registry.get(Players.LocalPlayer:GetAttribute("Character")).Role
 end
+
+LocalState.ANSWER_SECONDS = 1 -- for those two
 
 local player = Players.LocalPlayer
 local seq = 0

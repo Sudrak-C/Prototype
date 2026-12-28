@@ -360,8 +360,17 @@ function World.new(gunId, options)
 	R["client/Lean"] = { tiltOf = function() return world.lean or CFrame.identity end }
 	R["client/HitFeedback"] = {}
 	R["client/SoundPool"] = nothing
-	R["client/SprintInput"] = { isPaused = function() return false end, pause = function() world.paused += 1 end }
-	R["client/SurvivorMovement"] = { state = function() return world.state end, isLyingStill = function() return world.state == "Crawl" end }
+	-- (With world.state = "Sprint" the key is held: aiming and firing stop it meanwhile.)
+	local kept = false
+	R["client/SprintInput"] = {
+		hold = function(on)
+			world.paused += if on and not kept then 1 else 0
+			kept = on
+			char:SetAttribute("SprintMultiplier", if world.state == "Sprint" and not on then 1.5 else nil)
+		end,
+		presses = function() return 0 end,
+	}
+	R["client/SurvivorMovement"] = { canSprint = function() return false end, state = function() return if world.state == "Sprint" and kept then "Walk" else world.state end, isLyingStill = function() return world.state == "Crawl" end }
 	R["client/Gun/Effects"] = {
 		detail = function() return 2 end,
 		ends = function(from, ends, onBody)

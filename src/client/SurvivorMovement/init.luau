@@ -10,6 +10,11 @@
 --   Locomotion   the animations in between, played by Anims
 -- The lean is client/Lean, because it's for everyone's Survivor.
 --
+-- Their own sprint and walk speed are worked out here as well, every frame, from the keys and
+-- the server's rules (server/Sprint, shared/WalkSpeed): nothing waits for its answer. The
+-- server does the same sum for itself and takes the stamina. Without its yes a sprint ends
+-- after SprintAnswer.
+--
 -- For guns: SurvivorMovement.state() (SURVIVOR_MOVEMENT.md).
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -18,10 +23,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ArmoryConfig = require(Shared:WaitForChild("ArmoryConfig"))
 local Config = require(Shared:WaitForChild("SurvivorMovementConfig"))
 local MoveRules = require(Shared:WaitForChild("MoveRules"))
+local WalkSpeed = require(Shared:WaitForChild("WalkSpeed"))
 local CameraLock = require(script.Parent.CameraLock)
 local LocalState = require(script.Parent.LocalState)
+local SprintInput = require(script.Parent.SprintInput)
 local Anims = require(script.Anims)
 local Locomotion = require(script.Locomotion)
 local Moves = require(script.Moves)
@@ -33,6 +41,10 @@ local SurvivorMovement = {}
 local CROUCH_ACTION, CRAWL_ACTION = "SurvivorCrouch", "SurvivorCrawl"
 local TOUCH_JUMP_GAP = 0.2 -- a held touch button keeps asking to jump
 local FLAT = Vector3.new(1, 0, 1)
+local MOVES = 0.1 -- MoveDirection
+-- What the server says that doesn't count, for MoveRules.isBlocked. (An item: isUsingItem().)
+local OVER = { UsingItem = true }
+local LEVER_OVER = { UsingItem = true, PullingLever = true, MoveLocked = true }
 
 local player = Players.LocalPlayer
 local remote: RemoteEvent
@@ -54,17 +66,83 @@ local wallJumps = 0
 -- Stamina the server hasn't taken off the bar yet.
 local owed, owedUntil = 0, 0
 local touchJumpAt = 0
+local ran = false -- sprinting in the last frame
+local unansweredAt: number? = nil -- since when they sprint without the server's yes
+local wantsUp = false -- the sprint key was pressed down here: up as soon as there's room
+
+local function isUsingItem(b: Moves.Body): boolean
+	return LocalState.usingItem
+		or (b.char:GetAttribute("UsingItem") == true and os.clock() >= LocalState.itemOverUntil)
+end
+
+-- They let go of the lever, and the server doesn't know yet.
+local function isLeverOver(): boolean
+	return player:GetAttribute("PullingLever") ~= nil and os.clock() < LocalState.leverOverUntil
+end
 
 local function isBlocked(b: Moves.Body): boolean
-	return LocalState.usingItem or MoveRules.isBlocked(player, b.char)
+	return isUsingItem(b) or MoveRules.isBlocked(player, b.char, if isLeverOver() then LEVER_OVER else OVER)
 end
 
 local function postureNow(): MoveRules.Posture
 	return if posture then posture:now() else "Stand"
 end
 
+-- Whether they could sprint now, besides the key. The rules are server/Sprint's.
+local function mayRun(b: Moves.Body): boolean
+	if
+		b.humanoid.MoveDirection.Magnitude <= MOVES
+		or postureNow() ~= "Stand"
+		or b.char:GetAttribute("Stunned") == true
+		or isUsingItem(b)
+	then
+		return false
+	elseif player:GetAttribute("Exhausted") ~= true and ((player:GetAttribute("Stamina") :: number?) or 0) > 0 then
+		return true
+	end
+	-- A move that took the last of the stamina can still be finished.
+	return ran and move ~= nil and MoveRules.PAID[MoveRules.stateOf(false, move.name, "Stand", false)] == true
+end
+
 local function isSprinting(b: Moves.Body): boolean
-	return MoveRules.isSprinting(b.char, b.humanoid) and postureNow() == "Stand"
+	return SprintInput.wants()
+		and mayRun(b)
+		and (unansweredAt == nil or os.clock() - unansweredAt < Config.SprintAnswer)
+end
+
+-- For guns: the sprint key is down, and only the gun could be in the way.
+function SurvivorMovement.canSprint(): boolean
+	local b = body
+	return b ~= nil and SprintInput.isDown() and mayRun(b) and not isBlocked(b)
+end
+
+-- Their own speed. The server's copy of it comes later, and is written over here.
+local function updateSpeed(b: Moves.Body)
+	local char = b.char
+	local speed: number? = 0
+	if char:GetAttribute("Stunned") ~= true and (char:GetAttribute("MoveLocked") ~= true or isLeverOver()) then
+		local sprint = (char:GetAttribute("SprintMultiplier") :: number?) or Config.Sprint.Speed / Config.Walk.Speed
+		speed = WalkSpeed.of(char, {
+			SprintMultiplier = if isSprinting(b) then sprint else 1,
+			CrouchSlow = if posture then posture:slow() else 1,
+			ItemSlow = if isUsingItem(b) then ArmoryConfig.UsingWalkMultiplier else 1,
+			GunHold = LocalState.gunSlow,
+			GunAim = 1,
+			GunReload = 1,
+		})
+	end
+	if speed and math.abs(b.humanoid.WalkSpeed - speed) > 0.001 then
+		b.humanoid.WalkSpeed = speed
+	end
+end
+
+local function updateSprint(b: Moves.Body)
+	if not (SprintInput.wants() and mayRun(b)) or b.char:GetAttribute("SprintMultiplier") ~= nil then
+		unansweredAt = nil
+	else
+		unansweredAt = unansweredAt or os.clock()
+	end
+	ran = isSprinting(b)
 end
 
 -- What they're doing now, a moment ahead of the attribute MoveState on their
@@ -280,7 +358,30 @@ end
 local function pressCrawl()
 	local b, p = body, posture
 	if b and p and listening(b) and isFree() and Probe.isGrounded(b) then
+		wantsUp = false
 		p:pressCrawl()
+	end
+end
+
+-- Sprinting out of a crouch or a crawl: straight up. Under something too low they wait for
+-- room, as long as the key is held.
+local function updateWantsUp(b: Moves.Body, p: Posture.Posture)
+	if postureNow() == "Stand" or not SprintInput.isDown() then
+		wantsUp = false
+	elseif p.going == "Up" and b.humanoid.MoveDirection.Magnitude > MOVES then
+		wantsUp = true -- they were getting up anyway
+	end
+	if wantsUp and not isBlocked(b) and p:hasRoomToStand() then
+		wantsUp = false
+		p:drop()
+	end
+end
+
+local function pressSprint()
+	local b, p = body, posture
+	if b and p and postureNow() ~= "Stand" then
+		wantsUp = true
+		updateWantsUp(b, p)
 	end
 end
 
@@ -324,6 +425,9 @@ function SurvivorMovement.step(dt: number)
 	end
 	b.anims:update()
 	updateGround(b)
+	updateWantsUp(b, p)
+	updateSprint(b)
+	updateSpeed(b)
 
 	if isBlocked(b) then
 		endMove(b, true)
@@ -349,6 +453,7 @@ function SurvivorMovement.step(dt: number)
 
 	p:update(not inAir)
 	updateJump(b, p)
+	updateSpeed(b) -- as it is after all that
 	l:update(dt, if move then move.name else nil, isSprinting(b), p:pose(), p.going ~= nil)
 end
 
@@ -468,6 +573,12 @@ function SurvivorMovement.stop()
 	table.clear(used)
 	wallJumps, jumpLockedUntil, jumpAllowed = 0, 0, true
 	inAir, owed = false, 0
+	ran, unansweredAt, wantsUp = false, nil, false
+	-- From here on it's the server's again.
+	local speed = WalkSpeed.of(b.char)
+	if speed and b.humanoid.WalkSpeed > 0 then
+		b.humanoid.WalkSpeed = speed
+	end
 end
 
 function SurvivorMovement.init()
@@ -477,6 +588,7 @@ function SurvivorMovement.init()
 			endMove(body, true)
 		end
 	end)
+	SprintInput.onPress = pressSprint
 	Anims.preload()
 end
 

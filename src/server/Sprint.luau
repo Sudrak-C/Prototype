@@ -7,6 +7,8 @@
 -- There's no sprinting while an item is used (character attribute UsingItem) or while
 -- the Survivor crouches (Crouching). Their moves (server/Round/SurvivorMoves) are paid
 -- with spend(), and sprinting costs nothing during one.
+-- The Survivor's own client sprints without waiting for this (client/SurvivorMovement). It
+-- goes by the same rules, and stops if this side doesn't agree.
 -- /staminainf (developers) turns your own endless stamina on or off, for every
 -- character you play until you leave.
 
@@ -35,9 +37,6 @@ type State = {
 }
 
 local Sprint = {}
-
--- Set by Round/SurvivorMoves: the player just pressed the sprint key.
-Sprint.onPress = nil :: ((player: Player) -> ())?
 
 local SEND_STEP = 2 -- only replicate stamina changes of at least this much
 
@@ -138,6 +137,29 @@ function Sprint.spend(player: Player, amount: number): boolean
 	return true
 end
 
+-- A move that took the last of the stamina can still be finished.
+local function isPaid(char: Model): boolean
+	return MoveRules.PAID[char:GetAttribute(MoveRules.ATTRIBUTE)] == true
+end
+
+local function isAllowed(s: State, char: Model): boolean
+	return s.wants
+		and ((not s.exhausted and s.stamina > 0) or (isPaid(char) and s.sprinting))
+		and not Status.isStunned(char)
+		and char:GetAttribute("UsingItem") ~= true
+		and char:GetAttribute("Crouching") ~= true
+end
+
+-- Starts or stops their sprint now, not in the next step: for what comes right after it
+-- (a slide, a shot).
+function Sprint.check(player: Player)
+	local s, char = states[player], player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if s and char and humanoid and humanoid.Health > 0 then
+		setSprinting(s, char, isAllowed(s, char))
+	end
+end
+
 local function step(player: Player, s: State, dt: number, now: number)
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -146,16 +168,10 @@ local function step(player: Player, s: State, dt: number, now: number)
 	end
 	local cfg = s.settings
 
-	-- A move that took the last of the stamina can still be finished.
-	local paid = MoveRules.PAID[char:GetAttribute(MoveRules.ATTRIBUTE)] == true
-	local active = s.wants
-		and ((not s.exhausted and s.stamina > 0) or (paid and s.sprinting))
-		and not Status.isStunned(char)
-		and char:GetAttribute("UsingItem") ~= true
-		and char:GetAttribute("Crouching") ~= true
+	local active = isAllowed(s, char)
 	if infinite[player] then
 		s.lastDrain = -math.huge -- stays full
-	elseif paid then
+	elseif isPaid(char) then
 		s.lastDrain = now
 	elseif active and humanoid.MoveDirection.Magnitude > 0.1 then
 		s.stamina = math.max(0, s.stamina - cfg.DrainPerSecond * dt)
@@ -187,11 +203,8 @@ function Sprint.init()
 	remote.OnServerEvent:Connect(function(player, want)
 		local s = states[player]
 		if s and typeof(want) == "boolean" then
-			local pressed = want and not s.wants
 			s.wants = want
-			if pressed and Sprint.onPress then
-				Sprint.onPress(player)
-			end
+			Sprint.check(player)
 		end
 	end)
 

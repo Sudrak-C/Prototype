@@ -28,8 +28,8 @@ local gunRemote: RemoteEvent
 
 local guessUntil = 0 -- until then our own choice is shown, not the server's
 -- What's being held down to use the item: a key or a finger. `answered` once the
--- server has started it.
-local using: { by: any, answered: boolean }? = nil
+-- server has started it; `done`: the time is up, only the server hasn't said so yet.
+local using: { by: any, answered: boolean, done: boolean }? = nil
 local tap: { key: Enum.KeyCode, slot: number, since: number }? = nil -- on the item in the hand
 local finger: { input: InputObject, slot: number, since: number }? = nil
 
@@ -45,15 +45,26 @@ local function canSwitch(): boolean
 	return listening() and not using and char ~= nil and not MoveRules.isBlocked(player, char)
 end
 
+-- The body is free again, before the server says so.
+local function freeBody()
+	if LocalState.usingItem then
+		LocalState.usingItem = false
+		LocalState.itemOverUntil = os.clock() + LocalState.ANSWER_SECONDS
+	end
+end
+
 local function forgetUse()
 	using = nil
-	LocalState.usingItem = false
+	freeBody()
 end
 
 local function stop()
-	if using then
+	local current = using
+	if current then
 		forgetUse()
-		remote:FireServer("Stop")
+		if not current.done then
+			remote:FireServer("Stop")
+		end
 	end
 end
 
@@ -74,8 +85,9 @@ local function start(by: any)
 		Slots.refuse(slot) -- it stands them up, and there's something right above
 		return
 	end
-	using = { by = by, answered = false }
+	using = { by = by, answered = false, done = false }
 	LocalState.usingItem = true -- ends a slide or wall run at once
+	LocalState.itemOverUntil = 0
 	remote:FireServer("Start", slot)
 end
 
@@ -153,6 +165,12 @@ function ItemInput.update()
 	if not MoveRules.isSurvivorBody((LocalState.character())) then
 		LocalState.selectedSlot = nil
 		LocalState.setWeapon(nil)
+	end
+	local use = using
+	local endsAt = player:GetAttribute("UseEndsAt") :: number?
+	if use and use.answered and endsAt and LocalState.now() >= endsAt then
+		use.done = true
+		freeBody()
 	end
 	if (using or finger) and not listening() then
 		stop()

@@ -15,7 +15,7 @@ gap for a crouch. `/parkour` again removes it.
 |---|---|
 | **C** | crouch on or off; while sprinting: slide; while crawling: up into the crouch |
 | **Z** | crawl on or off, also straight from standing |
-| **Shift** | sprint |
+| **Shift** | sprint, at once; also straight up out of a crouch or a crawl, and out of aiming |
 | **Space** | jump; in a slide: slide jump; next to a wall in the air: wall jump; in a wall run: off the wall |
 | none | vault: sprint into a ledge. Wall run: sprint along a wall in the air |
 | **1** to **5** | the slots (`SurvivorUiConfig.luau`, `ROUND_SETUP.md`) |
@@ -39,6 +39,29 @@ gap for a crouch. `/parkour` again removes it.
 - A stun, a grab, a push, a move lock, a lever, the helicopter, using an item or dying ends
   every move at once, and the crouch and crawl too. Under something too low to stand up, the
   slot shakes and the item isn't used.
+
+## A sprint starts at once
+
+It starts in the frame in which Shift is pressed, or in which something else ends while Shift is
+held. Shift never has to be pressed again.
+
+- **Their own screen doesn't wait for the server.** `client/SurvivorMovement` works out the sprint and
+  the walk speed itself, every frame, from the keys and the server's rules, and writes them over what
+  the server sends. The speed is the same sum on both sides: `shared/WalkSpeed`.
+- **The server still has the say.** It does the sum for itself, takes the stamina, and checks every move.
+  If it hasn't agreed after `SprintAnswer` (1 second), they walk.
+- Letting go of an item or a lever counts at once too (`itemOverUntil`, `leverOverUntil` in
+  `client/LocalState`), and an item is over when its time is.
+- Shift in a crawl, or while lying down or getting up, stands them straight up. Under something too
+  low they stay down, and come up by themselves as soon as there's room, if Shift is still held.
+- Landing and the end of a wall jump don't hold it up either.
+
+**What still stops it:** no stamina (until `RefillMinimum` is back), a stun, a grab, a push, a move lock, a
+lever while it's held, the helicopter, using an item, something too low overhead, and the time a slide or
+a vault takes. Aiming and firing too, but only as long as they last (`GUNS.md`).
+
+The rules are in two places that have to stay the same: `isAllowed` in `server/Sprint` and `mayRun` in
+`client/SurvivorMovement`. `tests/sprint` checks all of this with ping.
 
 ## The body
 
@@ -69,8 +92,10 @@ and wall jump are from the older parkour kit, and blend into those.
 | `client/SurvivorMovement` | reads the keys, starts a move at once, does its physics and animations (`Moves`; `Posture` for crouch and crawl; `Locomotion` for the clips between moves) |
 | `client/Lean.luau` | the lean of every Survivor nearby |
 | `server/Round/SurvivorMoves.luau` | checks each move (sprinting, cooldown, blocked, the wall), takes the stamina, cancels what isn't allowed, sets `MoveState` |
+| `client/SprintInput.luau` | the sprint key, and `hold()`, with which a gun keeps a sprint back |
 | `server/Sprint.luau` | the stamina and whether someone is sprinting |
-| `server/Combat/Movement.luau` | the only thing that sets WalkSpeed. Crouching and crawling are one of its slows |
+| `server/Combat/Movement.luau` | the only thing on the server that sets WalkSpeed. Crouching and crawling are one of its slows |
+| `shared/WalkSpeed.luau` | the sum of the walk speed, the same on both sides |
 | `shared/MoveRules.luau` | what both sides must agree on: what blocks a move, and which state it is |
 | `client/CameraLock.luau` | turns the body, but lets go during a slide, vault or wall run; the camera's height |
 | `client/Survivor/HoldArm.luau` | keeps the arm with an item out in front |
@@ -114,8 +139,8 @@ local state = character:GetAttribute("MoveState")
   wrong state. Always refuse `Blocked`.
 - To change what counts as blocked, change `MoveRules.isBlocked`; both sides follow.
 
-The guns themselves are in `GUNS.md`. Firing and aiming stop a sprint with `SprintInput.pause`, and slow the
-walk with `Movement.slow`. Q is still free.
+The guns themselves are in `GUNS.md`. Firing and aiming keep a sprint back with `SprintInput.hold`, only
+while they last. They slow the walk with `Movement.slow` on the server and `LocalState.gunSlow` here. Q is still free.
 
 Hunters hit a crawling Survivor like any other: their attacks look for the HumanoidRootPart, which
 stays where it is while the body lies under it.

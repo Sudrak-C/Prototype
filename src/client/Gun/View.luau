@@ -460,7 +460,9 @@ local function update(rig: Rig, dt: number)
 	-- A reload brings it up in a sprint too, as softly as the hands go over to it and back.
 	-- (It goes down again once the left hand is halfway back.)
 	local loading = aim.state == "Sprint" and (aim.reload ~= nil or (rig.soft and rig.mixed < 0.5))
-	local low = if LOWERED[aim.state] and not loading then 1 else 0
+	-- And for a moment after a shot, or tapping fire would make it bounce.
+	local staysUp = aim.state == "Sprint" and rig.time - rig.shotAt < GunMath.interval(rig.gun) + Config.StayUp
+	local low = if LOWERED[aim.state] and not loading and not staysUp then 1 else 0
 	if loading then
 		rig.soft = true
 	elseif rig.lowered == low then

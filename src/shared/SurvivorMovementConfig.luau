@@ -226,6 +226,9 @@ local SurvivorMovementConfig = {
 		GroundSlack = 1.2, -- counts as landed this far above the floor
 	},
 	AnswerTime = 0.5, -- how long the client believes its own crouch key
+	-- They sprint on their own screen at once. If the server still hasn't agreed after this
+	-- long, they walk until it does.
+	SprintAnswer = 1,
 
 	-- "" = none. Looping and priority: LOOPED and PRIORITY in client/SurvivorMovement/Anims.
 	Animations = {

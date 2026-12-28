@@ -107,7 +107,9 @@ local function inHands(holder: Holder): Weapon?
 end
 
 local function stateOf(holder: Holder): string
-	return (holder.char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked"
+	local state = (holder.char:GetAttribute(MoveRules.ATTRIBUTE) :: string?) or "Blocked"
+	-- MoveState is only set once a frame. Their sprint may have ended for this very shot.
+	return if state == "Sprint" and holder.char:GetAttribute("SprintMultiplier") == nil then "Walk" else state
 end
 
 local function isBlocked(holder: Holder): boolean

@@ -267,7 +267,9 @@ local GunConfig = {
 	RaiseSeconds = 0.14, -- from lowered to ready, also after a sprint
 	AimSeconds = 0.16, -- in and out of aiming
 	ClickBuffer = 0.12, -- a click this early still counts
-	SprintDelay = 0.35, -- a held sprint key works again this long after firing or aiming
+	-- In a sprint the gun stays up this long after it could have fired again, so tapping fire
+	-- doesn't make it bounce. Only the look: the sprint itself is back at once.
+	StayUp = 0.15,
 	ShellStart = 0.35, -- before the first shell goes in
 	PumpDelay = 0.1, -- after the shot
 	PumpSeconds = 0.42,

@@ -45,15 +45,16 @@ function MoveRules.isSurvivorBody(char: Model?): boolean
 end
 
 -- Stunned, grabbed, pushed away, locked, at a lever, on the heli, using an item or
--- dead: no moves, and any move ends.
-function MoveRules.isBlocked(player: Player, char: Model): boolean
+-- dead: no moves, and any move ends. `over`: attributes that don't count, because their own
+-- client knows it's over before the server has said so.
+function MoveRules.isBlocked(player: Player, char: Model, over: { [string]: boolean }?): boolean
 	for _, name in CHARACTER_BLOCKS do
-		if char:GetAttribute(name) == true then
+		if char:GetAttribute(name) == true and not (over and over[name]) then
 			return true
 		end
 	end
 	for _, name in PLAYER_BLOCKS do
-		if player:GetAttribute(name) ~= nil then
+		if player:GetAttribute(name) ~= nil and not (over and over[name]) then
 			return true
 		end
 	end
@@ -96,7 +97,8 @@ function MoveRules.hasRoom(ball: Cast, middle: Vector3, height: number): boolean
 	return ball(middle + Vector3.new(0, above - STAND_HEIGHT, 0), Vector3.new(0, height - radius - above, 0)) == nil
 end
 
--- Sprinting for real: the server allows it and the body is being moved.
+-- Sprinting for real, as the server has it: it allows it and the body is being moved. Their own
+-- client doesn't wait for that (client/SurvivorMovement).
 function MoveRules.isSprinting(char: Model, humanoid: Humanoid): boolean
 	return char:GetAttribute("SprintMultiplier") ~= nil and humanoid.MoveDirection.Magnitude > 0.1
 end

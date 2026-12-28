@@ -28,7 +28,6 @@ type Mover = {
 	root: BasePart,
 	cast: MoveRules.Cast,
 	castWide: MoveRules.Cast,
-	castRoom: MoveRules.Cast,
 	posture: MoveRules.Posture,
 	settledAt: number?, -- when they're all the way down or up; nil = they are
 	move: string?, -- what they're doing now...
@@ -190,11 +189,14 @@ local function tryStart(mover: Mover, id: number, name: string, point: any, norm
 	local rule = RULES[name]
 	local now = os.clock()
 	local late = LIMITS.Tolerance
+	-- They may have started to sprint only a frame ago.
+	Sprint.check(mover.player)
+	local sprints = mover.char:GetAttribute("SprintMultiplier") ~= nil or now - mover.sprintedAt <= late
 	if not rule or not rule.Enabled or MoveRules.isBlocked(mover.player, mover.char) then
 		return false
 	elseif now < (mover.readyAt[name] or 0) - late then
 		return false
-	elseif rule.Sprinting and now - mover.sprintedAt > late then
+	elseif rule.Sprinting and not sprints then
 		return false
 	elseif rule.After then
 		if mover.move ~= rule.After and not (mover.last == rule.After and now - mover.lastEndedAt <= late) then
@@ -300,7 +302,6 @@ function SurvivorMoves.attach(player: Player, char: Model)
 		root = root,
 		cast = MoveRules.caster(char),
 		castWide = MoveRules.caster(char, WIDE),
-		castRoom = MoveRules.caster(char, Config.Posture.RoomRadius),
 		posture = "Stand",
 		settledAt = nil,
 		move = nil,
@@ -345,17 +346,6 @@ function SurvivorMoves.init()
 			end
 		end
 	end)
-	-- Pressing sprint stands up out of a crouch, where there's room.
-	Sprint.onPress = function(player)
-		local mover = movers[player]
-		if
-			mover
-			and mover.posture == "Crouch"
-			and MoveRules.hasRoom(mover.castRoom, mover.root.Position, Config.Posture.StandRoom)
-		then
-			setPosture(mover, "Stand")
-		end
-	end
 	RunService.Heartbeat:Connect(step)
 	Players.PlayerRemoving:Connect(function(player)
 		movers[player] = nil

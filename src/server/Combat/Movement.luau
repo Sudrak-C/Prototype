@@ -2,6 +2,10 @@
 -- Owns a character's WalkSpeed and jump. Everything that changes movement
 -- (stun, speed buffs) calls refresh() instead of setting WalkSpeed directly.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WalkSpeed = require(ReplicatedStorage.Shared.WalkSpeed)
+
 local Movement = {}
 
 local function remember(model: Model, humanoid: Humanoid)
@@ -13,18 +17,6 @@ local function remember(model: Model, humanoid: Humanoid)
 		model:SetAttribute("BaseJumpHeight", humanoid.JumpHeight)
 	end
 end
-
--- Each of these multiplies the speed while it's set.
-local SLOWS = {
-	"SlowMultiplier",
-	"CastSlow",
-	"HitSlow",
-	"ItemSlow",
-	"CrouchSlow",
-	"GunHold",
-	"GunAim",
-	"GunReload",
-}
 
 local lockCounts: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -40,19 +32,14 @@ function Movement.refresh(model: Model)
 		humanoid.JumpPower = 0
 		humanoid.JumpHeight = 0
 	else
-		local speedMult = ((model:GetAttribute("Buff_Speed") :: number?) or 1) -- set by Buffs
-			* ((model:GetAttribute("SprintMultiplier") :: number?) or 1) -- set by Sprint
-		for _, name in SLOWS do -- set by slow()
-			speedMult *= (model:GetAttribute(name) :: number?) or 1
-		end
-		humanoid.WalkSpeed = (model:GetAttribute("BaseWalkSpeed") :: number) * speedMult
+		humanoid.WalkSpeed = WalkSpeed.of(model) :: number
 		humanoid.JumpPower = model:GetAttribute("BaseJumpPower") :: number
 		humanoid.JumpHeight = model:GetAttribute("BaseJumpHeight") :: number
 	end
 end
 
 -- Slows walking to a fraction of normal until called again with nil. `name` is
--- one of SLOWS: being grabbed (default), its own cast, being hit by a slow,
+-- one of those in shared/WalkSpeed: being grabbed (default), its own cast, being hit by a slow,
 -- using an item (server/Round/Items), crouching (server/Round/SurvivorMoves), or
 -- carrying, aiming or reloading a gun (server/Round/Guns).
 function Movement.slow(model: Model, multiplier: number?, name: string?)

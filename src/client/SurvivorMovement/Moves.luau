@@ -80,6 +80,9 @@ local function launch(body: Body, name: string, velocity: Vector3, seconds: numb
 			elapsed += dt
 			if elapsed >= seconds then
 				mover:Destroy()
+				if body.humanoid.FloorMaterial ~= Enum.Material.Air then
+					return false -- landed already
+				end
 			end
 			return elapsed < busySeconds
 		end,
@@ -375,6 +378,9 @@ function Moves.wallJump(body: Body, side: string, look: Vector3): Move
 			local pushed = elapsed - press.Seconds
 			if pushed >= push.Seconds then
 				mover:Destroy()
+				if body.humanoid.FloorMaterial ~= Enum.Material.Air then
+					return false -- landed already
+				end
 			elseif pushed >= 0 then
 				if not off then
 					local facing = body.cast(body.root.Position, look * push.FacingWallReach)
