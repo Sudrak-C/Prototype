@@ -1,8 +1,12 @@
 --!strict
--- What's in the middle of the screen with a gun out: four plain white lines that open
--- with the spread, only a tiny dot while aiming, or the thin bar of a reload; and the hit
--- marker, a small X (bigger for a headshot). White with a hard black outline, red for a
--- kill. Only what changed is written.
+-- What's in the middle of the screen with a gun out, all of it plain flat white:
+--   most guns   four short lines around a dot; only the dot while aiming
+--   shotguns    two curved lines, parts of one circle: the real spread, so the pellets
+--               land inside it whatever the screen, the zoom and the field of view
+--   a reload    a thin bar below, and the crosshair fades while the gun can't fire
+--   a hit       a small X, bigger for a headshot, red for a kill
+-- It opens and closes smoothly. Only what changed is written, and in whole pixels, so
+-- everything stays sharp and the same size.
 -- The middle is that of the whole screen, top bar and notches included, because that's
 -- where the camera looks. While a shot shakes the view, it stays on what's aimed at.
 -- GunConfig.Hud.
@@ -22,35 +26,41 @@ local HALF = Vector2.new(0.5, 0.5)
 local Crosshair = {}
 
 local gui: ScreenGui
-local all: Frame -- everything is in here
+local all: Frame -- everything is in here; it has no size, so its corner is the middle
 local moved = Vector2.zero -- pixels from the middle
-local lines: { { frame: Frame, way: Vector2, outline: UIStroke } } = {}
+local wasScreen = Vector2.zero
+local lines: { { frame: Frame, way: Vector2 } } = {}
 local dot: Frame
-local dotOutline: UIStroke
-local marks: { { frame: Frame, way: Vector2, outline: UIStroke } } = {}
+local ring: Frame
+local ringStroke: UIStroke
+local marks: { { frame: Frame, way: Vector2 } } = {}
 local track: Frame
 local fill: Frame
 local hitAt = -math.huge
 local hitLook = H.Hit
 local hitShown = false
+-- Eased from frame to frame.
+local shownGun: Config.Gun? = nil
+local shown = 0 -- the spread, degrees
+local fade = 0
+local aimed = 0 -- 1 = the lines are gone
 -- As last written.
-local wasMiddle, wasFade, wasReload = -1, -1, -1
-local wasLines, wasDot = true, true
+local wasGap, wasRadius, wasDotFade, wasLineFade, wasReload = -1, -1, -1, -1, -1
 
-local function box(parent: Instance, size: UDim2): (Frame, UIStroke)
+local function box(parent: Instance, size: UDim2): Frame
 	local frame = Instance.new("Frame")
 	frame.AnchorPoint = HALF
-	frame.Position = MIDDLE
 	frame.Size = size
 	frame.BackgroundColor3 = H.Color
 	frame.BorderSizePixel = 0
-	local outline = Instance.new("UIStroke")
-	outline.Color = H.Outline
-	outline.Thickness = 1
-	outline.LineJoinMode = Enum.LineJoinMode.Miter
-	outline.Parent = frame
 	frame.Parent = parent
-	return frame, outline
+	return frame
+end
+
+local function round(frame: Frame)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = frame
 end
 
 -- Pops in too big, snaps to its size, and fades.
@@ -68,63 +78,98 @@ local function drawHit()
 	local pop = math.clamp(age / H.PopSeconds, 0, 1)
 	local size = hitLook.Pop + (1 - hitLook.Pop) * pop
 	local transparency = math.clamp(age / hitLook.Seconds * 2 - 1, 0, 1)
-	local middle = (hitLook.Gap + hitLook.Length / 2) * size
+	local middle = math.round((hitLook.Gap + hitLook.Length / 2) * size * math.sqrt(0.5))
+	local length = math.round(hitLook.Length * size)
 	for _, mark in marks do
 		if not hitShown then
 			mark.frame.BackgroundColor3 = hitLook.Color
 			mark.frame.Visible = true
 		end
-		mark.frame.Size = UDim2.fromOffset(hitLook.Length * size, hitLook.Thickness)
-		mark.frame.Position = MIDDLE + UDim2.fromOffset(mark.way.X * middle, mark.way.Y * middle)
+		mark.frame.Size = UDim2.fromOffset(length, hitLook.Thickness)
+		mark.frame.Position = UDim2.fromOffset(mark.way.X * middle, mark.way.Y * middle)
 		mark.frame.BackgroundTransparency = transparency
-		mark.outline.Transparency = transparency
 	end
 	hitShown = true
 end
 
--- Every frame. `spread` in degrees; `reload` = how far it is, 0 to 1, or nil.
-function Crosshair.update(visible: boolean, spread: number, blocked: boolean, reload: number?, aiming: boolean?)
-	visible = visible and Quality.On.Hud
+local function towards(value: number, goal: number, speed: number, dt: number): number
+	local new = value + (goal - value) * (1 - math.exp(-speed * dt))
+	return if math.abs(goal - new) < 0.005 then goal else new
+end
+
+-- How many pixels the circle of this spread is wide to each side, never less than it is.
+function Crosshair.radius(spread: number, fieldOfView: number, height: number): number
+	local exact = height / 2 * math.tan(math.rad(spread)) / math.tan(math.rad(fieldOfView / 2))
+	return math.max(math.ceil(exact), H.Ring.Least)
+end
+
+-- How far from the middle the four lines start, in pixels.
+function Crosshair.gap(gun: Config.Gun, spread: number): number
+	local C = H.Cross
+	return math.round(math.clamp(C.Rest + (spread - gun.Spread.Hip) * C.PerDegree, C.Least, C.Most))
+end
+
+local function drawRing(fieldOfView: number)
+	local radius = Crosshair.radius(shown, fieldOfView, gui.AbsoluteSize.Y)
+	if radius ~= wasRadius then
+		wasRadius = radius
+		-- (The stroke is around the frame.)
+		local size = radius * 2 - H.Ring.Thickness
+		ring.Size = UDim2.fromOffset(size, size)
+	end
+end
+
+local function drawLines(gun: Config.Gun)
+	local gap = Crosshair.gap(gun, shown)
+	if gap ~= wasGap then
+		wasGap = gap
+		for _, line in lines do
+			line.frame.Position = UDim2.fromOffset(line.way.X * gap, line.way.Y * gap)
+		end
+	end
+end
+
+-- Every frame, with the gun that's out; nil = nothing to see. `spread` in degrees;
+-- `reload` = how far it is, 0 to 1, or nil.
+function Crosshair.update(gun: Config.Gun?, spread: number, blocked: boolean, reload: number?, aiming: boolean, dt: number)
+	local visible = gun ~= nil and Quality.On.Hud
 	if gui.Enabled ~= visible then
 		gui.Enabled = visible
 	end
-	if not visible then
+	if not (gun and visible) then
+		shownGun = nil
 		return
 	end
-	local showsDot = reload == nil
-	local showsLines = showsDot and not aiming
-	if showsLines ~= wasLines then
-		wasLines = showsLines
-		for _, line in lines do
-			line.frame.Visible = showsLines
-		end
+	local shotgun = gun.Pellets > 1
+	local goalFade, goalAimed = if blocked then H.Blocked else 0, if aiming and not shotgun then 1 else 0
+	if gun ~= shownGun then
+		shownGun = gun
+		shown, fade, aimed = spread, goalFade, goalAimed
+		wasLineFade = -1
+		ring.Visible = shotgun
 	end
-	if showsDot ~= wasDot then
-		wasDot = showsDot
-		dot.Visible = showsDot
-	end
+	shown = towards(shown, spread, if spread > shown then H.OpenSpeed else H.CloseSpeed, dt)
+	fade = towards(fade, goalFade, H.FadeSpeed, dt)
+	aimed = towards(aimed, goalAimed, H.FadeSpeed, dt)
+
 	local camera = workspace.CurrentCamera
-	local gap = H.MinGap
-	if camera and showsLines then
-		local half = gui.AbsoluteSize.Y / 2
-		gap = math.max(gap, half * math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)))
+	if not shotgun then
+		drawLines(gun)
+	elseif camera then
+		drawRing(camera.FieldOfView)
 	end
-	local transparency = if blocked then H.Blocked else 0
-	local middle = math.round(gap * 2) / 2 + H.Line.Y / 2 -- half pixels
-	if middle ~= wasMiddle then
-		wasMiddle = middle
-		for _, line in lines do
-			line.frame.Position = MIDDLE + UDim2.fromOffset(line.way.X * middle, line.way.Y * middle)
-		end
+	if fade ~= wasDotFade then
+		wasDotFade = fade
+		dot.BackgroundTransparency = fade
+		ringStroke.Transparency = fade
 	end
-	if transparency ~= wasFade then
-		wasFade = transparency
+	local lineFade = if shotgun then 1 else 1 - (1 - fade) * (1 - aimed)
+	if lineFade ~= wasLineFade then
+		wasLineFade = lineFade
 		for _, line in lines do
-			line.frame.BackgroundTransparency = transparency
-			line.outline.Transparency = transparency
+			line.frame.Visible = lineFade < 1
+			line.frame.BackgroundTransparency = lineFade
 		end
-		dot.BackgroundTransparency = transparency
-		dotOutline.Transparency = transparency
 	end
 	drawHit()
 
@@ -135,6 +180,14 @@ function Crosshair.update(visible: boolean, spread: number, blocked: boolean, re
 		end
 		wasReload = share
 		fill.Size = UDim2.fromScale(math.max(share, 0), 1)
+	end
+end
+
+-- A shot with this spread goes off right now: a shotgun's circle is never smaller than it,
+-- even if it was still opening.
+function Crosshair.shot(spread: number)
+	if shownGun and shownGun.Pellets > 1 then
+		shown = math.max(shown, spread)
 	end
 end
 
@@ -149,16 +202,23 @@ function Crosshair.place(look: Vector3, camera: CFrame, fieldOfView: number, hei
 end
 
 -- Every frame: keeps it all on this direction, which is the middle of the screen but for
--- the moment of a shot.
+-- the moment of a shot. In whole pixels, also on a screen with an odd number of them.
 function Crosshair.stay(look: Vector3?)
 	local camera = workspace.CurrentCamera
+	local screen = gui.AbsoluteSize
 	local to = Vector2.zero
 	if look and camera and gui.Enabled and not camera.CFrame.LookVector:FuzzyEq(look, 1e-5) then
-		to = Crosshair.place(look, camera.CFrame, camera.FieldOfView, gui.AbsoluteSize.Y)
+		to = Crosshair.place(look, camera.CFrame, camera.FieldOfView, screen.Y)
 	end
-	if to ~= moved then
-		moved = to
-		all.Position = MIDDLE + UDim2.fromOffset(to.X, to.Y)
+	to = Vector2.new(math.round(to.X), math.round(to.Y))
+	if to ~= moved or screen ~= wasScreen then
+		moved, wasScreen = to, screen
+		all.Position = UDim2.new(
+			math.floor(screen.X / 2) / math.max(screen.X, 1),
+			to.X,
+			math.floor(screen.Y / 2) / math.max(screen.Y, 1),
+			to.Y
+		)
 	end
 end
 
@@ -173,6 +233,34 @@ function Crosshair.hit(kind: string)
 	hitAt, hitLook, hitShown = now, look, false
 end
 
+-- A round frame with only a stroke, whose top and bottom a gradient hides: what's left are
+-- two curved lines of the same circle, H.Ring.Degrees long each.
+local function makeRing()
+	ring = box(all, UDim2.fromOffset(0, 0))
+	ring.Name = "Ring"
+	ring.BackgroundTransparency = 1
+	ring.Visible = false
+	round(ring)
+	ringStroke = Instance.new("UIStroke")
+	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ringStroke.Color = H.Color
+	ringStroke.Thickness = H.Ring.Thickness
+	ringStroke.Parent = ring
+	local from = 0.5 - math.sin(math.rad(H.Ring.Degrees / 2)) / 2
+	local soft = 0.008 -- about a pixel, so the ends are as smooth as the rest
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90 -- from top to bottom
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(from - soft, 1),
+		NumberSequenceKeypoint.new(from + soft, 0),
+		NumberSequenceKeypoint.new(1 - from - soft, 0),
+		NumberSequenceKeypoint.new(1 - from + soft, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gradient.Parent = ringStroke
+end
+
 function Crosshair.init()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "GunCrosshair"
@@ -180,28 +268,34 @@ function Crosshair.init()
 	gui.ResetOnSpawn = false
 	gui.Enabled = false
 	all = Instance.new("Frame")
-	all.AnchorPoint = HALF
 	all.Position = MIDDLE
-	all.Size = UDim2.fromScale(1, 1)
+	all.Size = UDim2.fromOffset(0, 0)
 	all.BackgroundTransparency = 1
+	all.BorderSizePixel = 0
 	all.Parent = gui
 
+	local thick, long = H.Cross.Thickness, H.Cross.Length
 	for _, way in { Vector2.new(1, 0), Vector2.new(-1, 0), Vector2.new(0, 1), Vector2.new(0, -1) } do
-		local size = if way.X ~= 0 then UDim2.fromOffset(H.Line.Y, H.Line.X) else UDim2.fromOffset(H.Line.X, H.Line.Y)
-		local frame, outline = box(all, size)
-		table.insert(lines, { frame = frame, way = way, outline = outline })
+		local frame = box(all, if way.X ~= 0 then UDim2.fromOffset(long, thick) else UDim2.fromOffset(thick, long))
+		frame.Name = "Line"
+		frame.AnchorPoint = (Vector2.one - way) / 2 -- by its inner end: offsets are whole pixels
+		table.insert(lines, { frame = frame, way = way })
 	end
-	dot, dotOutline = box(all, UDim2.fromOffset(H.Dot, H.Dot))
-	local slant = math.sqrt(0.5)
+	makeRing()
+	dot = box(all, UDim2.fromOffset(H.Dot, H.Dot))
+	dot.Name = "Dot"
 	for _, way in { Vector2.new(1, 1), Vector2.new(-1, 1), Vector2.new(1, -1), Vector2.new(-1, -1) } do
-		local frame, outline = box(all, UDim2.fromOffset(H.Hit.Length, H.Hit.Thickness))
+		local frame = box(all, UDim2.fromOffset(H.Hit.Length, H.Hit.Thickness))
+		frame.Name = "Mark"
 		frame.Rotation = if way.X == way.Y then 45 else -45
 		frame.Visible = false
-		table.insert(marks, { frame = frame, way = way * slant, outline = outline })
+		round(frame) -- which also makes slanted edges smooth
+		table.insert(marks, { frame = frame, way = way })
 	end
 
 	track = box(all, UDim2.fromOffset(bar.X, bar.Y))
-	track.BackgroundColor3 = H.Outline
+	track.Name = "Reload"
+	track.Position = UDim2.fromOffset(0, H.ReloadBar.Below)
 	track.BackgroundTransparency = H.ReloadBar.TrackTransparency
 	track.Visible = false
 	fill = Instance.new("Frame")

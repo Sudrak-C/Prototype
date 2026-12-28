@@ -66,7 +66,7 @@ function Body.hold(gun, moves, own)
 	local input = {
 		lean = CFrame.identity, pitch = 0, yaw = 0, hold = 1, aim = 0, lowered = 0, prone = 0, carried = 0, leftFree = 0,
 		kick = 0, tilt = 0, roll = 0, stock = Body.stock(gun), level = 0, sway = CFrame.identity,
-		load = moves.load, out = moves.out, front = moves.front, turn = math.rad(gun.ReloadTurn) * moves.turn,
+		load = moves.load, out = moves.out, front = moves.front,
 		left = moves.left, along = moves.along, belt = moves.belt,
 	}
 	for key, value in own or {} do

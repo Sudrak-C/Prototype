@@ -48,7 +48,7 @@ export type Fx = {
 export type Stance = {
 	At: Vector3, -- the right hand's grip, from the middle of the chest: right, up, back
 	Turn: Vector3, -- the gun: degrees up, left, over to the left
-	Twist: number, -- degrees the upper body is turned to the right behind it
+	Twist: number, -- degrees the upper body is turned to the right behind it; a reload keeps Hold's or Aim's
 	Along: number, -- studs the left hand is further back on the gun than its LeftGrip
 	Right: Vector3, -- the grip on the end of the right arm...
 	RightRoll: number, -- ...and degrees that arm is turned around itself
@@ -62,7 +62,7 @@ export type Stances = {
 	Sprint: Stance, -- lowered; from the chest as the clip has it
 	Crawl: Stance, -- lying still
 	Up: Stance, -- while reloading: the muzzle up beside the head...
-	Out: Stance, -- ...turned to the side, the magazine coming out...
+	Out: Stance, -- ...leaning over to the side, the magazine coming out...
 	Front: Stance, -- ...and low in front for the new one
 }
 export type Pose = Stances & {
@@ -108,7 +108,6 @@ export type Gun = {
 	Reload: "Mag" | "Shell" | "Tilt",
 	ReloadSeconds: number,
 	ShellSeconds: number?,
-	ReloadTurn: number, -- degrees the upper body turns to the side for the magazine
 	Raise: number?, -- x the time it takes to come up, to be lowered and to aim, only to see
 	Sway: number?, -- degrees the upper body sways under it; nil = not at all
 	-- x walk speed, also on top of each other.
@@ -145,12 +144,12 @@ local PISTOL: Stances = {
 		Left = Vector3.new(-0.3, -0.15, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Up = {
-		At = Vector3.new(0.3, 0.55, -1.25), Turn = Vector3.new(50, 10, 0), Twist = 15, Along = 0,
+		At = Vector3.new(0.3, 0.55, -1.25), Turn = Vector3.new(50, 10, 0), Twist = 6, Along = 0,
 		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
 		Left = Vector3.new(0, 0.08, 0.4), LeftRoll = 0, Cheek = 0,
 	},
 	Out = {
-		At = Vector3.new(0.25, 0.68, -1.3), Turn = Vector3.new(12, 5, -15), Twist = 10, Along = 0,
+		At = Vector3.new(0.25, 0.68, -1.3), Turn = Vector3.new(12, 5, -15), Twist = 6, Along = 0,
 		Right = Vector3.new(-0.3, -0.15, 0.3), RightRoll = 0,
 		Left = Vector3.new(0, 0.08, 0.4), LeftRoll = 0, Cheek = 0,
 	},
@@ -182,24 +181,24 @@ local LONG: Stances = {
 		Left = Vector3.new(0, -0.15, 0.55), LeftRoll = 0, Cheek = 0,
 	},
 	Up = {
-		At = Vector3.new(0.62, 0.62, -1.15), Turn = Vector3.new(42, 14, 8), Twist = 35, Along = 0,
+		At = Vector3.new(0.62, 0.62, -1.15), Turn = Vector3.new(42, 14, 8), Twist = 42, Along = 0,
 		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
 		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 	Out = {
-		At = Vector3.new(0.78, 0.58, -1), Turn = Vector3.new(18, 8, -20), Twist = 25, Along = 0,
+		At = Vector3.new(0.78, 0.58, -1), Turn = Vector3.new(18, 8, -20), Twist = 42, Along = 0,
 		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
 		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 	Front = {
-		At = Vector3.new(0.66, 0.42, -1), Turn = Vector3.new(12, 12, -13), Twist = 35, Along = 0,
+		At = Vector3.new(0.66, 0.42, -1), Turn = Vector3.new(12, 12, -13), Twist = 42, Along = 0,
 		Right = Vector3.new(0, 0, 0.47), RightRoll = 0,
 		Left = Vector3.new(0, 0.08, 0.5), LeftRoll = 0, Cheek = 0,
 	},
 }
 
 -- A shotgun stays at the shoulder while the shells go in, a little up and rolled over.
-local SHELLS = { At = Vector3.new(0.7, 0.5, -0.8), Turn = Vector3.new(16, 10, 12), Twist = 40 }
+local SHELLS = { At = Vector3.new(0.7, 0.5, -0.8), Turn = Vector3.new(16, 10, 12) }
 
 type Own = { [string]: { [string]: any } }
 
@@ -273,37 +272,36 @@ local GunConfig = {
 	PumpSeconds = 0.42,
 
 	-- What happens when while a magazine is changed: from and to, as shares of the gun's
-	-- ReloadSeconds. The poses are the gun's Up, Out and Front.
+	-- ReloadSeconds. The poses are the gun's Up, Out and Front. Each part starts and ends
+	-- gently, and the upper body keeps its direction all the way.
 	Reload = {
-		Up = { 0, 0.13 }, -- the muzzle goes up
-		ToMag = { 0.04, 0.12 }, -- the left hand
-		Turn = { 0.29, 0.33 }, -- the upper body, to the side...
-		Pull = { 0.335, 0.38 }, -- the magazine
-		Back = { 0.39, 0.42 }, -- ...and back
-		ToBelt = { 0.39, 0.48 },
-		FromBelt = { 0.53, 0.66 },
-		Push = { 0.7, 0.76 },
-		ToBolt = { 0.79, 0.84 },
+		Up = { 0, 0.17 }, -- the muzzle goes up
+		ToMag = { 0.03, 0.17 }, -- the left hand
+		ToSide = { 0.17, 0.32 }, -- the gun leans over...
+		Pull = { 0.31, 0.4 }, -- the magazine
+		ToFront = { 0.38, 0.56 }, -- ...and back
+		ToBelt = { 0.39, 0.51 },
+		FromBelt = { 0.53, 0.67 },
+		Push = { 0.68, 0.76 },
+		ToBolt = { 0.76, 0.845 },
 		Bolt = { 0.845, 0.885 },
-		BoltHome = { 0.9, 0.925 },
-		LeftHome = { 0.93, 0.985 },
-		Home = { 0.95, 1 }, -- back to how it was held
-		Overshoot = 0.05, -- share the quick turns go too far...
-		Settle = 0.5, -- ...and x their time until that's gone
+		BoltHome = { 0.89, 0.925 },
+		LeftHome = { 0.91, 1 },
+		Home = { 0.87, 1 }, -- back to how it was held
 		Out = Vector3.new(-0.15, -0.6, 0.05), -- where the magazine is pulled to, before Scale
 		NewOut = Vector3.new(-0.1, -0.3, 0), -- where the new one comes up to
 		BoltFront = -0.7, -- the hand pulls the bolt between these two, from the grip, before Scale
 		BoltBack = -0.55,
-		Sounds = { Click = 0.16, MagOut = 0.38, MagIn = 0.755, Bolt = 0.85, BoltHome = 0.905 },
+		Sounds = { Click = 0.2, MagOut = 0.36, MagIn = 0.75, Bolt = 0.85, BoltHome = 0.9 },
 		-- One shell, as shares of ShellSeconds.
 		Shell = {
 			Port = Vector3.new(0, 0.12, -0.6), -- where they go in, before Scale
-			FromBelt = { 0.15, 0.55 },
-			In = { 0.55, 0.7 },
-			ToBelt = { 0.72, 1 },
-			Sound = 0.6,
+			FromBelt = { 0.05, 0.5 },
+			In = { 0.48, 0.6 },
+			ToBelt = { 0.58, 1 },
+			Sound = 0.52,
 		},
-		StopSeconds = 0.15, -- until a reload that's stopped is gone
+		MixSeconds = 0.25, -- into a reload and out of one, also halfway
 	},
 
 	-- The camera with a gun out: studs to the right, up and back from the middle of the body
@@ -394,6 +392,25 @@ local GunConfig = {
 			Transparency = 0.1,
 			MinDistance = 6, -- closer shots have none
 		},
+		-- The same for each pellet of a shotgun: thin all the way and a little longer, so that
+		-- they can be told apart where they are.
+		Pellet = {
+			Seconds = 0.1,
+			TipWidth = 0.7,
+			MinDistance = 1.5,
+			Wall = {
+				Textures = { "smoke_2", "smoke_3", "smoke_4" },
+				Tint = Color3.fromRGB(150, 146, 140),
+				LightInfluence = 1,
+				StartSize = 0.2,
+				EndSize = 0.65,
+				Grow = 0.15,
+				Time = 0.4,
+				Transparency = 0.2,
+				Speed = 1,
+				Count = 1,
+			},
+		},
 		-- The flash is round and white, the light it throws on everything around warm.
 		Flash = {
 			Textures = { "circle_5" }, -- keys of VfxConfig.Textures
@@ -459,18 +476,30 @@ local GunConfig = {
 	},
 
 	Hud = {
+		-- Everything in the middle of the screen is this, flat and without an outline. Pixels.
 		Color = Color3.new(1, 1, 1),
-		Outline = Color3.new(0, 0, 0),
-		Line = Vector2.new(2, 7), -- pixels: thickness, length of one crosshair line
-		MinGap = 4, -- from the middle
-		Blocked = 0.65, -- transparency while it can't fire
-		Dot = 2, -- while aiming it's all there is
+		Dot = 2, -- while aiming it's all there is, but for a shotgun
+		-- The four lines. Even thickness, or they aren't exactly in the middle.
+		Cross = {
+			Thickness = 2,
+			Length = 7,
+			Rest = 5, -- from the middle, with the gun's Spread.Hip
+			PerDegree = 3, -- further out for every degree more (not the real circle: that's far too wide)
+			Least = 3,
+			Most = 15,
+		},
+		-- The two curved lines of a shotgun. How big: that's the real spread.
+		Ring = { Thickness = 2, Degrees = 70, Least = 6 },
+		OpenSpeed = 20, -- how fast it follows the spread (higher = faster), opening...
+		CloseSpeed = 12, -- ...and closing
+		FadeSpeed = 25,
+		Blocked = 0.5, -- transparency while it can't fire
 		-- The hit marker, a thin X: appears Pop times as far out and shrinks to its size at once.
-		Hit = { Length = 6, Thickness = 1, Gap = 4, Seconds = 0.15, Pop = 1.3, Color = Color3.new(1, 1, 1) },
-		HeadHit = { Length = 9, Thickness = 1, Gap = 4, Seconds = 0.2, Pop = 1.5, Color = Color3.new(1, 1, 1) },
+		Hit = { Length = 6, Thickness = 2, Gap = 4, Seconds = 0.15, Pop = 1.3, Color = Color3.new(1, 1, 1) },
+		HeadHit = { Length = 9, Thickness = 2, Gap = 4, Seconds = 0.2, Pop = 1.5, Color = Color3.new(1, 1, 1) },
 		KillHit = { Length = 12, Thickness = 2, Gap = 5, Seconds = 0.35, Pop = 1.8, Color = Color3.fromRGB(196, 38, 34) },
 		PopSeconds = 0.04,
-		ReloadBar = { Size = Vector2.new(64, 4), TrackTransparency = 0.4 }, -- in the middle, instead of the crosshair
+		ReloadBar = { Size = Vector2.new(64, 2), TrackTransparency = 0.8, Below = 32 }, -- under the middle
 		LowAmmo = 0.25, -- share of the magazine; from here the number is red
 		LowColor = Color3.fromRGB(196, 38, 34),
 	},
@@ -510,7 +539,6 @@ local GunConfig = {
 			Spare = 24,
 			Reload = "Mag",
 			ReloadSeconds = 1.5,
-			ReloadTurn = 30,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 1,
@@ -546,7 +574,6 @@ local GunConfig = {
 			Spare = 80,
 			Reload = "Mag",
 			ReloadSeconds = 1.8,
-			ReloadTurn = 75,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
@@ -589,7 +616,6 @@ local GunConfig = {
 			Spare = 75,
 			Reload = "Mag",
 			ReloadSeconds = 1.9,
-			ReloadTurn = 75,
 			HoldWalk = 1,
 			AimWalk = 0.8,
 			ReloadWalk = 0.95,
@@ -629,7 +655,6 @@ local GunConfig = {
 			Spare = 45,
 			Reload = "Mag",
 			ReloadSeconds = 3.9,
-			ReloadTurn = 75,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
@@ -667,7 +692,6 @@ local GunConfig = {
 			Spare = 60,
 			Reload = "Mag",
 			ReloadSeconds = 3.7,
-			ReloadTurn = 75,
 			HoldWalk = 0.95,
 			AimWalk = 0.7,
 			ReloadWalk = 0.85,
@@ -698,15 +722,14 @@ local GunConfig = {
 			DropFrom = 14,
 			DropTo = 45,
 			MinDamage = 0.2,
-			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0, Max = 0, Recover = 1 },
+			Spread = { Hip = 4.6, Aim = 3.2, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 1, Max = 1, Recover = 2 },
 			Recoil = { Punch = 2.6, Slower = 2.5, Up = 0.6, Climb = 1, Recover = 5 },
-			Fx = { Flash = 1.1, TracerWidth = 0.18, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
+			Fx = { Flash = 1.1, TracerWidth = 0.1, SmokeAfter = 1, Volume = 2.4, Pitch = 0.6 },
 			Mag = 5,
 			Spare = 5,
 			Reload = "Shell",
 			ReloadSeconds = 0,
 			ShellSeconds = 0.6,
-			ReloadTurn = 0,
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
@@ -739,13 +762,12 @@ local GunConfig = {
 			MinDamage = 0.2,
 			Spread = { Hip = 5.2, Aim = 3.8, Moving = 0.5, Slide = 1.5, Crouch = 0.85, Crawl = 0.75, PerShot = 0.5, Max = 1.5, Recover = 3 },
 			Recoil = { Punch = 2, Slower = 1, Up = 0.4, Climb = 1.2, Recover = 6 },
-			Fx = { Flash = 0.9, TracerWidth = 0.18, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
+			Fx = { Flash = 0.9, TracerWidth = 0.1, SmokeAfter = 3, Volume = 2.2, Pitch = 0.7 },
 			Mag = 8,
 			Spare = 12,
 			Reload = "Shell",
 			ReloadSeconds = 0,
 			ShellSeconds = 0.5,
-			ReloadTurn = 0,
 			HoldWalk = 0.95,
 			AimWalk = 0.75,
 			ReloadWalk = 0.85,
@@ -783,7 +805,6 @@ local GunConfig = {
 			Spare = 40,
 			Reload = "Mag",
 			ReloadSeconds = 5,
-			ReloadTurn = 20,
 			Raise = 1.9,
 			Sway = 1.2,
 			HoldWalk = 0.75,

@@ -175,8 +175,7 @@ local function tellOthers(holder: Holder, gun: Config.Gun)
 	holder.shots = {}
 	local from = holder.root.Position
 	local index = table.find(Config.Guns, gun)
-	local all: buffer? = nil
-	local few: buffer? = nil
+	local data: buffer? = nil
 	for _, other in Players:GetPlayers() do
 		if other == holder.player or not index then
 			continue
@@ -185,12 +184,9 @@ local function tellOthers(holder: Holder, gun: Config.Gun)
 		local distance = if char then (char:GetPivot().Position - from).Magnitude else math.huge
 		if distance > GunQuality.Far + 30 then -- their camera is somewhere near their body
 			continue
-		elseif distance <= GunQuality.Near + 30 then
-			all = all or GunPacket.shots(index, from, shots, gun.Pellets)
-		else
-			few = few or GunPacket.shots(index, from, shots, 1)
 		end
-		shown:FireClient(other, holder.char, if distance <= GunQuality.Near + 30 then all else few)
+		data = data or GunPacket.shots(index, from, shots, gun.Pellets)
+		shown:FireClient(other, holder.char, data)
 	end
 end
 

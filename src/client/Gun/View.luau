@@ -85,9 +85,11 @@ type Rig = {
 	level: number, -- the barrel is brought up to where the shots go
 	moving: number, -- how much a heavy gun sways: 0 standing, 1 walking...
 	swung: number, -- ...and how far it is in its swaying, seconds
-	-- The reload as it was last, and how much of it there still is once it's stopped.
-	loading: Moves.Step?,
-	loaded: number,
+	-- What the hands did last, and what they did when a reload began or ended: from there it
+	-- goes over to the new one, `mixed` from 0 to 1.
+	moves: Moves.Step,
+	before: Moves.Step,
+	mixed: number,
 	-- What the last shot does to it right now...
 	jolt: Jolt,
 	-- ...at most, and what the one before had left.
@@ -111,7 +113,6 @@ local LEFT_FREE = { Vault = true, WallRun = true, WallJump = true }
 local BOLT_SECONDS = 0.09
 local FOLLOW = 14 -- how fast the others' aim is followed
 local PRONE_SECONDS = 0.3 -- into lying down and out of it
-local LATE_SECONDS = 0.1 -- into a reload that has begun already
 local MOVING = 0.5 -- studs/second; slower counts as lying still
 -- A shot from the hip brings the barrel level at once, and it stays there for a moment.
 local LEVEL_FOR = 0.35
@@ -214,6 +215,16 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 	local magPart = if mag then mag.Part1 else nil
 	local left = GunModel.point(model, "LeftGrip")
 	local muzzle = root:FindFirstChild("Muzzle")
+	local shape: Moves.Shape = {
+		left = left,
+		mag = if mag then mag.C0.Position else nil,
+		magHeight = if magPart then heightOf(magPart, root) else 0,
+		bolt = if bolt then bolt.C0.Position else nil,
+		boltTravel = gun.Pose.Bolt * gun.Scale,
+		pump = pump ~= nil,
+		pumpTravel = (gun.Pose.Pump or 0) * gun.Scale,
+		scale = gun.Scale,
+	}
 	return {
 		char = char,
 		gun = gun,
@@ -237,16 +248,7 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		model = model,
 		root = root,
 		barrel = if muzzle then Effects.barrel(muzzle) else nil,
-		shape = {
-			left = left,
-			mag = if mag then mag.C0.Position else nil,
-			magHeight = if magPart then heightOf(magPart, root) else 0,
-			bolt = if bolt then bolt.C0.Position else nil,
-			boltTravel = gun.Pose.Bolt * gun.Scale,
-			pump = pump ~= nil,
-			pumpTravel = (gun.Pose.Pump or 0) * gun.Scale,
-			scale = gun.Scale,
-		},
+		shape = shape,
 		muzzle = GunModel.point(model, "Muzzle"),
 		eject = GunModel.point(model, "Eject"),
 		holder = holder,
@@ -268,8 +270,9 @@ local function newRig(char: Model, gun: Config.Gun, read: (aim: Aim) -> (), opti
 		level = 0,
 		moving = 0,
 		swung = 0,
-		loading = nil,
-		loaded = 0,
+		moves = Moves.rest(shape),
+		before = Moves.rest(shape),
+		mixed = 1,
 		jolt = NO_JOLT,
 		joltMost = NO_JOLT,
 		joltBefore = NO_JOLT,
@@ -329,17 +332,11 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 		end
 		rig.reload = key
 		rig.progress = 0
+		rig.before, rig.mixed = rig.moves, 0
 	end
 	local R = Config.Reload
 	if not elapsed then
-		-- What's left of one that was stopped goes away by itself.
-		rig.loaded = if rig.loading then approach(rig.loaded, 0, dt / R.StopSeconds) else 0
-		if rig.loading and rig.loaded > 0 then
-			moves = Moves.fade(rig.loading, shape, rig.loaded)
-		else
-			rig.loading = nil
-			moves = Moves.rest(shape)
-		end
+		moves = Moves.rest(shape)
 	else
 		if gun.Reload == "Shell" then
 			local shells = math.max(elapsed - Config.ShellStart, 0) / (gun.ShellSeconds or 1)
@@ -356,12 +353,12 @@ local function handle(rig: Rig, aim: Aim, dt: number): Moves.Step
 			moment(rig, t, R.Sounds.BoltHome, sounds.BoltHome)
 			rig.progress = t
 		end
-		rig.loading = moves
-		rig.loaded = approach(rig.loaded, 1, dt / LATE_SECONDS)
-		if rig.loaded < 1 and (elapsed :: number) > LATE_SECONDS * 2 then
-			moves = Moves.fade(moves, shape, rig.loaded)
-		end
 	end
+	rig.mixed = approach(rig.mixed, 1, dt / R.MixSeconds)
+	if rig.mixed < 1 then
+		moves = Moves.blend(rig.before, moves, rig.mixed)
+	end
+	rig.moves = table.clone(moves) -- (the bolt and the pump come on top)
 
 	local since = aim.shot or now - rig.shotAt
 	-- (and home again before the next one)
@@ -511,7 +508,6 @@ local function update(rig: Rig, dt: number)
 		load = moves.load,
 		out = moves.out,
 		front = moves.front,
-		turn = math.rad(rig.gun.ReloadTurn) * moves.turn,
 		left = moves.left,
 		along = moves.along,
 		belt = moves.belt,

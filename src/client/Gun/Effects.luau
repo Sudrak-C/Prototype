@@ -25,6 +25,8 @@ type Tracer = {
 	from: Vector3,
 	way: Vector3,
 	width: number,
+	tipWidth: number, -- x that at the other end
+	seconds: number,
 	startedAt: number,
 	held: number?, -- stays as it is this many seconds after the shot
 }
@@ -37,7 +39,7 @@ export type Fall = {
 	floor: number, -- its height
 }
 type Casing = { part: Part, fall: Fall, turn: CFrame, spin: Vector3, startedAt: number }
-type Impact = { place: Attachment, wall: ParticleEmitter, blood: ParticleEmitter }
+type Impact = { place: Attachment, wall: ParticleEmitter, blood: ParticleEmitter, pellet: ParticleEmitter }
 type Flinch = { joint: any, base: CFrame, set: CFrame, axis: Vector3, angle: number, startedAt: number }
 -- The emitters on one gun's muzzle.
 export type Barrel = {
@@ -118,11 +120,11 @@ local function getAnchor(): Part
 end
 
 -- How far along its way the end and the tip of a streak are, `age` seconds after the
--- shot. 0 to 1.
-function Effects.streakAt(age: number): (number, number)
+-- shot. 0 to 1. `seconds` = until all of it is gone.
+function Effects.streakAt(age: number, seconds: number): (number, number)
 	local look = E.Tracer
 	local tip = math.min(look.First + (1 - look.First) * age / look.Arrive, 1)
-	local tail = 1 - (1 - math.clamp(age / look.Seconds, 0, 1)) ^ 3
+	local tail = 1 - (1 - math.clamp(age / seconds, 0, 1)) ^ 3
 	return tail, tip
 end
 
@@ -133,7 +135,7 @@ end
 
 local function drawTracer(tracer: Tracer, age: number)
 	local look = E.Tracer
-	local tail, tip = Effects.streakAt(age)
+	local tail, tip = Effects.streakAt(age, tracer.seconds)
 	local streak = tracer.streak
 	streak.tail.Position = tracer.from + tracer.way * tail
 	streak.tip.Position = tracer.from + tracer.way * tip
@@ -141,7 +143,7 @@ local function drawTracer(tracer: Tracer, age: number)
 		return look.Near:Lerp(look.Far, math.min(share / look.First, 1))
 	end
 	local function widthAt(share: number): number
-		return tracer.width * (1 + (look.TipWidth - 1) * share)
+		return tracer.width * (1 + (tracer.tipWidth - 1) * share)
 	end
 	streak.beam.Color = ColorSequence.new(colorAt(tail), colorAt(tip))
 	streak.beam.Width0, streak.beam.Width1 = widthAt(tail), widthAt(tip)
@@ -158,7 +160,7 @@ local function step()
 	for i = #tracers, 1, -1 do
 		local tracer = tracers[i]
 		local age = tracer.held or now - tracer.startedAt
-		if age >= E.Tracer.Seconds and not tracer.held then
+		if age >= tracer.seconds and not tracer.held then
 			table.remove(tracers, i)
 			tracer.streak.beam.Enabled = false
 			table.insert(freeTracers, tracer.streak)
@@ -226,7 +228,8 @@ end
 -- A streak from the muzzle to where the shot went, most of the way long at once and gone a
 -- moment later.
 function Effects.tracer(from: Vector3, to: Vector3, gun: Config.Gun, held: number?)
-	if not Quality.On.Tracers or (to - from).Magnitude < E.Tracer.MinDistance then
+	local look = if gun.Pellets > 1 then E.Pellet else E.Tracer
+	if not Quality.On.Tracers or (to - from).Magnitude < look.MinDistance then
 		return
 	end
 	getAnchor()
@@ -241,6 +244,8 @@ function Effects.tracer(from: Vector3, to: Vector3, gun: Config.Gun, held: numbe
 		from = from,
 		way = to - from,
 		width = gun.Fx.TracerWidth,
+		tipWidth = look.TipWidth,
+		seconds = look.Seconds,
 		startedAt = os.clock(),
 		held = held,
 	}
@@ -461,20 +466,25 @@ local function puffer(place: Attachment, look: Puff, name: string): ParticleEmit
 	return emitter
 end
 
-local function puff(at: Vector3, towards: Vector3, onBody: boolean)
+local function puff(at: Vector3, towards: Vector3, kind: "Wall" | "Pellet" | "Blood")
 	local home = getAnchor()
 	local impact = impacts[nextImpact]
 	if not impact then
 		local place = Instance.new("Attachment")
 		place.Parent = home
-		impact = { place = place, wall = puffer(place, E.Wall, "Wall"), blood = puffer(place, E.Blood, "Blood") }
+		impact = {
+			place = place,
+			wall = puffer(place, E.Wall, "Wall"),
+			blood = puffer(place, E.Blood, "Blood"),
+			pellet = puffer(place, E.Pellet.Wall, "Pellet"),
+		}
 		impacts[nextImpact] = impact
 	end
-	local look = if onBody then E.Blood else E.Wall
+	local look: Puff = if kind == "Blood" then E.Blood elseif kind == "Pellet" then E.Pellet.Wall else E.Wall
 	impactsUntil[nextImpact] = os.clock() + look.Time
 	nextImpact = nextImpact % Quality.Max.Impacts + 1
 	impact.place.CFrame = CFrame.lookAlong(at - towards * 0.15, -towards)
-	local emitter = if onBody then impact.blood else impact.wall
+	local emitter = if kind == "Blood" then impact.blood elseif kind == "Pellet" then impact.pellet else impact.wall
 	emitter:Emit(look.Count)
 end
 
@@ -488,7 +498,7 @@ function Effects.still(barrel: Barrel?, gun: Config.Gun?, from: Vector3?, to: Ve
 	if not (barrel and gun and from and to) then
 		return
 	end
-	if age < E.Tracer.Seconds then
+	if age < (if gun.Pellets > 1 then E.Pellet.Seconds else E.Tracer.Seconds) then
 		Effects.tracer(from, to, gun, age)
 		table.insert(stills, function()
 			for _, tracer in tracers do
@@ -529,14 +539,19 @@ function Effects.still(barrel: Barrel?, gun: Config.Gun?, from: Vector3?, to: Ve
 	end
 end
 
--- Where one shot's pellets ended: streaks to them, and a few puffs.
+-- Where one shot's pellets ended: a streak to each, and up close a puff.
 function Effects.ends(from: Vector3, ends: { Vector3 }, onBody: { boolean }, gun: Config.Gun)
 	local detail = Effects.detail(from)
 	if detail == 0 then
 		return
 	end
-	local streaks = if detail == 2 then Quality.PerShot.Tracers else 1
-	local puffs = if detail == 2 and Quality.On.Impacts then Quality.PerShot.Impacts else 0
+	local streaks = Quality.PerShot.Tracers
+	local close = detail == 2 and Quality.On.Impacts
+	local puffs = {
+		[true] = if close then Quality.PerShot.Bodies else 0,
+		[false] = if close then Quality.PerShot.Walls else 0,
+	}
+	local onWall: "Pellet" | "Wall" = if gun.Pellets > 1 then "Pellet" else "Wall"
 	-- What hit someone first.
 	for _, body in { true, false } do
 		for i, at in ends do
@@ -548,9 +563,9 @@ function Effects.ends(from: Vector3, ends: { Vector3 }, onBody: { boolean }, gun
 				Effects.tracer(from, at, gun)
 			end
 			local offset = at - from
-			if puffs > 0 and offset.Magnitude > 0.01 and (body or offset.Magnitude < gun.Range - 1) then
-				puffs -= 1
-				puff(at, offset.Unit, body)
+			if puffs[body] > 0 and offset.Magnitude > 0.01 and (body or offset.Magnitude < gun.Range - 1) then
+				puffs[body] -= 1
+				puff(at, offset.Unit, if body then "Blood" else onWall)
 			end
 		end
 	end

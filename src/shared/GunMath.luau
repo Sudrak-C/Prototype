@@ -5,6 +5,9 @@ local Config = require(script.Parent.GunConfig)
 
 local GunMath = {}
 
+local GOLDEN = math.pi * (3 - math.sqrt(5))
+local PELLET_JITTER = 0.6 -- radians a pellet may be off from there, either way
+
 local byId: { [string]: Config.Gun } = {}
 for _, gun in Config.Guns do
 	assert(not byId[gun.Id], `GunConfig has two guns with the Id "{gun.Id}"`)
@@ -120,15 +123,22 @@ function GunMath.chest(root: Vector3, state: string): Vector3
 end
 
 -- Where each pellet of a shot goes. The same seed gives the same directions, so the
--- server doesn't have to be told.
+-- server doesn't have to be told. Another seed, another pattern.
 function GunMath.pellets(gun: Config.Gun, direction: Vector3, spread: number, seed: number): { Vector3 }
 	local random = Random.new(seed)
 	local frame = CFrame.lookAlong(Vector3.zero, direction)
 	local list = table.create(gun.Pellets)
+	local start = 0
 	for i = 1, gun.Pellets do
-		-- Evenly over the circle; several pellets each get their own slice of it.
+		-- Evenly over the circle. Several pellets each get a ring of it, and go around by the
+		-- golden angle, give or take: random, but they fill it and never end up in one spot.
 		local out = math.sqrt(if gun.Pellets > 1 then (i - random:NextNumber()) / gun.Pellets else random:NextNumber())
 		local round = random:NextNumber() * math.pi * 2
+		if i == 1 then
+			start = round
+		else
+			round = start + (i - 1) * GOLDEN + (round / math.pi - 1) * PELLET_JITTER
+		end
 		local offset = math.tan(math.rad(spread)) * out
 		list[i] = frame:VectorToWorldSpace(Vector3.new(math.cos(round) * offset, math.sin(round) * offset, -1).Unit)
 	end

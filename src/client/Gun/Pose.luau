@@ -42,7 +42,6 @@ export type Hold = {
 	load: number, -- how much of it there is; then from Up to Out to Front
 	out: number,
 	front: number,
-	turn: number, -- radians the whole upper body is turned to the right
 	left: Vector3, -- where the left hand is on the gun, from its Root...
 	along: number, -- ...how much of the stance's Along comes on top...
 	belt: number, -- ...and how far on its way from there to the belt
@@ -81,7 +80,7 @@ local LEAN = 0.45 -- ...and the upper body
 -- Aiming up or down it turns further behind a long gun, by these shares of it, or the left
 -- arm wouldn't reach the front.
 local REACH_UP, REACH_DOWN = 0.27, 0.12
-local HEAD_TURN = 0.5 -- share of the reload's turn the head goes along with
+local HEAD_LOAD = math.rad(9) -- it looks down at the gun a little during a reload
 local PIVOT = Vector3.new(0, 0.5, 0) -- a gun without a stock goes up and down around here
 local TRIES = 4 -- of aimAt, each one closer
 -- Lying down the chest comes up with the aim. Further down the gun would be in the floor,
@@ -272,15 +271,15 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 		if input.front ~= 0 then
 			mix(loading, gripOf(pose.Front), input.front)
 		end
+		loading.twist = grip.twist -- the upper body doesn't turn for it
 		mix(grip, loading, input.load)
 	end
 	if prone > 0 then
 		mix(grip, gripOf(pose.Crawl), prone)
 	end
 
-	local turn = input.turn * (1 - prone)
 	local pitch = clampProne(input.pitch, prone)
-	local facing = CFrame.Angles(0, input.yaw - turn, 0)
+	local facing = CFrame.Angles(0, input.yaw, 0)
 	local where: Where = {
 		lean = input.lean,
 		sway = input.sway,
@@ -323,8 +322,8 @@ function Pose.solve(joints: Joints, pose: Config.Pose, input: Hold): Result
 	leftPlace = played(joints.leftArm):Lerp(leftPlace, weight * (1 - math.max(input.leftFree, input.carried)))
 
 	-- The head looks along the gun, from its own place on the neck, and leans to the stock.
-	local look = CFrame.Angles(0, input.yaw - turn * HEAD_TURN, 0)
-		* CFrame.Angles(pitch * HEAD_PITCH, 0, 0)
+	local look = facing
+		* CFrame.Angles(pitch * HEAD_PITCH - HEAD_LOAD * input.load * (1 - prone), 0, 0)
 		* CFrame.Angles(0, 0, -math.rad(grip.cheek))
 	local headBefore = (before * played(joints.neck)).Rotation
 	local head = headBefore:Lerp(look, steady)

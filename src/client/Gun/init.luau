@@ -293,6 +293,7 @@ local function shoot(char: Model, root: BasePart, humanoid: Humanoid, gun: Confi
 		end
 	end
 	tell("Fire", shotId, origin, direction, spread, hits)
+	Crosshair.shot(spread)
 
 	View.shot(char)
 	Effects.ends(muzzle, ends, onBody, gun)
@@ -403,7 +404,7 @@ local function putAway()
 	targetsAt = -math.huge
 	CameraLock.setGun(false, false)
 	PlayerCamera.setGun(false, false)
-	Crosshair.update(false, 0, true, nil)
+	Crosshair.update(nil, 0, true, nil, false, 0)
 	showTouch(false)
 end
 
@@ -542,7 +543,8 @@ function Gun.update(dt: number)
 		and not LocalState.menuOpen
 		and camera ~= nil
 		and camera.CameraType == Enum.CameraType.Custom
-	Crosshair.update(inView, spreadNow(gun, state, aiming, humanoid), not up or loading, progress, aiming)
+	local blocked = not up or loading
+	Crosshair.update(if inView then gun else nil, spreadNow(gun, state, aiming, humanoid), blocked, progress, aiming, dt)
 	Crosshair.stay(if camera then CameraShake.steady(camera).LookVector else nil)
 	showTouch(UserInputService.PreferredInput == Enum.PreferredInput.Touch)
 end

@@ -96,6 +96,9 @@ local function make(class, props)
 		return make(class)
 	end
 	function methods:Destroy() end
+	function methods:Emit(count) -- (kept, so that a test can count them)
+		self.emitted = (self.emitted or 0) + count
+	end
 	methods.Activated = signal()
 	local parent = nil
 	local object = setmetatable({}, {
@@ -144,9 +147,25 @@ local function enter(box, origin, offset, grow)
 	return if near <= far and near >= 0 and near <= 1 then near else nil
 end
 
-function World.new(gunId)
+-- A Random like Roblox's: the same seed, the same numbers.
+local function seeded(seed)
+	local state = (seed * 2654435761 + 1013904223) % 2 ^ 32
+	return {
+		NextNumber = function()
+			state = bit32.bxor(state, bit32.lshift(state, 13))
+			state = bit32.bxor(state, bit32.rshift(state, 17))
+			state = bit32.bxor(state, bit32.lshift(state, 5))
+			return state / 2 ^ 32
+		end,
+	}
+end
+
+-- `options`: spread = the pellets really spread (else all go through the middle);
+-- effects = the real client/Gun/Effects; others = how far away other players stand.
+function World.new(gunId, options)
+	options = options or {}
 	local game = Game.new()
-	local world = { walls = {}, clock = 100, game = game, sent = {}, landed = {}, damage = 0, headshots = 0, ends = nil }
+	local world = { walls = {}, clock = 100, game = game, sent = {}, landed = {}, told = {}, hits = {}, sounds = {}, damage = 0, headshots = 0, ends = nil }
 
 	-- The place.
 	local workspace = { children = {} }
@@ -211,6 +230,12 @@ function World.new(gunId)
 	make("PlayerGui", { Name = "PlayerGui", Parent = player })
 	player:SetAttribute("Gun1", gunId)
 
+	world.players = { player }
+	for _, distance in options.others or {} do
+		local body = rig(CFrame.new(distance, 3, 0))
+		table.insert(world.players, make("Player", { Character = body, CharacterAdded = signal(), CharacterRemoving = signal() }))
+	end
+
 	-- Services.
 	local steps, pre, heartbeat = {}, signal(), signal()
 	local input = { InputBegan = signal(), InputEnded = signal(), InputChanged = signal(), TouchPinch = signal(), WindowFocusReleased = signal(), PreferredInput = Enum.PreferredInput.KeyboardAndMouse }
@@ -218,7 +243,7 @@ function World.new(gunId)
 		return signal()
 	end
 	local services = game.services
-	services.Players = { LocalPlayer = player, PlayerAdded = signal(), PlayerRemoving = signal(), GetPlayers = function() return { player } end, GetPlayerFromCharacter = function() return player end }
+	services.Players = { LocalPlayer = player, PlayerAdded = signal(), PlayerRemoving = signal(), GetPlayers = function() return world.players end, GetPlayerFromCharacter = function() return player end }
 	services.UserInputService = input
 	services.GuiService = { MenuIsOpen = false, SelectedObject = nil, ReducedMotionEnabled = false }
 	services.TextChatService = {}
@@ -268,7 +293,12 @@ function World.new(gunId)
 	function aimRemote:FireServer(...)
 		aimRemote.OnServerEvent.fire(player, ...)
 	end
-	remotes.GunRequest, remotes.GunAim, remotes.GunShot = request, aimRemote, { OnClientEvent = signal(), FireClient = function() end }
+	remotes.GunRequest, remotes.GunAim, remotes.GunShot = request, aimRemote, {
+		OnClientEvent = signal(),
+		FireClient = function(_, to, _, data)
+			table.insert(world.told, { to = to, data = data })
+		end,
+	}
 	services.ReplicatedStorage.Remotes = { WaitForChild = function(_, name) return remotes[name] end }
 	services.ReplicatedStorage.Shared = nil
 	services.ReplicatedStorage.GetAttribute = function() return nil end
@@ -284,6 +314,9 @@ function World.new(gunId)
 	G.os = { clock = function() return world.clock end }
 	G.task = { spawn = function(run, ...) if type(run) == "function" then coroutine.wrap(run)(...) end end, delay = function() end, wait = function() end, defer = function() end }
 	G.Random = { new = function() return { NextNumber = function() return 0 end } end } -- the middle of the spread
+	if options.spread then
+		G.Random = { new = seeded }
+	end
 	G.typeof = typeof
 
 	-- What isn't part of a shot.
@@ -303,7 +336,18 @@ function World.new(gunId)
 			world.gunRoot = part
 			return model
 		end,
-		joint = function() return nil end,
+		joint = function(model, name)
+			local gun = world.gun
+			local known, scale = GUNS[gun.Id], gun.Scale
+			local at = if name == "Mag" then known.mag elseif name == "Bolt" then known.bolt elseif known.pump then known.left else nil
+			if not at then
+				return nil
+			end
+			local frame = CFrame.new(at * scale)
+			local part = make("Part", { Name = name, CFrame = frame, Size = Vector3.new(0.2, (known.magHeight or 0.2) * scale, 0.2), Parent = model })
+			world[name] = make("Motor6D", { Name = name, C0 = frame, Part1 = part, Transform = CFrame.identity, Parent = model.PrimaryPart })
+			return world[name]
+		end,
 		point = function(_, name)
 			local gun = world.gun
 			local known = GUNS[gun.Id]
@@ -324,8 +368,17 @@ function World.new(gunId)
 			world.ends, world.onBody, world.shownFrom = ends, onBody, from
 		end,
 		barrel = function() return nil end,
-		sound = function() end, shotSound = function() end, casing = function() end, flinch = function() end, clear = function() end, smoke = function() end, flash = function() end,
+		sound = function(id)
+			table.insert(world.sounds, { id = id, at = world.clock })
+		end,
+		shotSound = function() end, casing = function() end, flinch = function() end, clear = function() end, smoke = function() end, flash = function() end,
 	}
+	if options.effects then
+		R["client/Gun/Effects"] = nil
+		R["client/VfxPool"] = { pick = function(names) return { Id = names[1], Fill = 1 } end }
+		workspace.BulkMoveTo = function() end
+		workspace.Gravity = 196
+	end
 	local LocalState = { heldWeapon = nil, menuOpen = false, shotsWaiting = 0 }
 	LocalState.character = function() return char, humanoid, root end
 	LocalState.isTyping = function() return false end
@@ -335,6 +388,7 @@ function World.new(gunId)
 	R["server/Combat/Damage"] = {
 		apply = function(hit)
 			world.damage += hit.amount
+			table.insert(world.hits, hit)
 			world.headshots += if hit.feedback.Headshot then 1 else 0
 			return hit.amount
 		end,
@@ -416,6 +470,11 @@ function World.new(gunId)
 	function world.press(button, down)
 		local event = if down then input.InputBegan else input.InputEnded
 		event.fire({ UserInputType = button, KeyCode = Enum.KeyCode.Unknown }, false)
+	end
+	function world.key(code)
+		for _, event in { input.InputBegan, input.InputEnded } do
+			event.fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = code }, false)
+		end
 	end
 	function world.aim(on)
 		world.press(Enum.UserInputType.MouseButton2, on)

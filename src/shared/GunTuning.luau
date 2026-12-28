@@ -43,9 +43,6 @@ GunTuning.Fields = {
 	field("ReloadSeconds", "reload time", 0.3, 8, 0.1, function(gun: Config.Gun)
 		return gun.Reload ~= "Shell"
 	end),
-	field("ReloadTurn", "reload turn", 0, 100, 1, function(gun: Config.Gun)
-		return gun.Reload ~= "Shell"
-	end),
 	field("ShellSeconds", "time per shell", 0.2, 2, 0.05, function(gun: Config.Gun)
 		return gun.Reload == "Shell"
 	end),
@@ -107,11 +104,15 @@ local PARTS = {
 	{ "Along", "left hand back", nil, 1.5, 0.01 },
 	{ "Cheek", "head to the stock", nil, 30, 1 },
 }
+local LOADING = { "Up", "Out", "Front" }
 GunTuning.PoseFields = {} :: { [string]: { Field } }
 local byKey: { [string]: Field } = {}
 for _, stance in GunTuning.Stances do
 	local list = {}
 	for _, part in PARTS :: { any } do
+		if part[1] == "Twist" and table.find(LOADING, stance.Key) then
+			continue -- the body stays as it is in a reload
+		end
 		local key = `Pose.{stance.Key}.{part[1]}`
 		if not part[3] then
 			table.insert(list, field(key, part[2], -part[4], part[4], part[5]))

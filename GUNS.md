@@ -59,7 +59,7 @@ everything they do:
 | `Hold`, `Aim` | also while walking, crouching, sliding and jumping |
 | `Sprint` | lowered: sprint, vault, wall run, blocked |
 | `Crawl` | lying still. While crawling on, the right hand carries it lowered |
-| `Up`, `Out`, `Front` | the three poses of a reload |
+| `Up`, `Out`, `Front` | the three poses of a reload; the body keeps the `Twist` it had |
 
 - A stance says where the gun is (`At`: the right hand, from the middle of the chest; `Turn`), how
   far the body twists (`Twist`), where on the end of each arm the grip lies (`Right`, `Left`), how
@@ -103,9 +103,21 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
   the crosshair's line beside the body (`startOf` in `client/Gun`); the server checks it from there.
 - The crosshair is laid out over the whole screen, with the top bar and a phone's notch. While a
   shot shakes the view it stays on the place the bullets go to.
+- **The crosshair** (`Hud` in `GunConfig`) is plain white without any outline. Most guns have four
+  short lines around a dot, and only the dot while aiming. They open with the spread but aren't its
+  real size: that would be far too wide. A shotgun has two curved lines instead, also while aiming.
+  They're parts of one circle, and that's the **real spread**, worked out from the screen's height
+  and the field of view. The gun is in front of the camera, so on a wall close by the pellets land
+  in the inner part of it. While the gun can't fire everything is fainter; a reload adds a thin
+  bar below.
+- **A shotgun fires 9 pellets** (`Pellets`). `GunMath.pellets` spreads them over the circle, another
+  pattern for every shot, the same on client and server. Each has its own tracer, puff on the wall
+  (`Effects.Pellet`) and check on the server. Their damage is added up: one number and one hit
+  marker per target. The other players get all 9 in one message.
 - **A reload** is one timeline in shares of `ReloadSeconds`, so a slower gun does the same slower.
-  `ReloadTurn` is how far the upper body twists. It's only looks: the real body and its hitbox
-  don't turn. The camera is the one of `Camera.Hold` until it's over, even while aiming is held.
+  The upper body stays as it was; only the arms, the gun and a little of the head move. Every part
+  of it starts and ends gently, and `Reload.MixSeconds` takes it in and out, also when it's stopped
+  halfway. The camera is the one of `Camera.Hold` until it's over, even while aiming is held.
 
 ## What keeps them cheap
 
@@ -115,7 +127,8 @@ The numbers come from a reference video: `Camera`, `Punch`, `Kick`, `Reload` and
   The server only says which gun it is (the attribute `HeldGun`).
 - The shooter sees a shot at once. Others get one small message (`GunShot`), a few shots
   together for fast guns, and none beyond `Far` in `GunQuality`.
-- Nothing is made per shot: every effect comes from a pool with a limit in `GunQuality`.
+- Nothing is made per shot: every effect comes from a pool with a limit in `GunQuality`. `PerShot`
+  there has to be at least a shotgun's 9 pellets, or some of them aren't seen.
 - The server first looks whether a shot passes near someone, and reads their bones only then,
   once per shot.
 
@@ -208,14 +221,16 @@ They run the real code with [Lune](https://github.com/lune-org/lune), without St
 repo's folder:
 
 ```
-lune run tests/all                    everything, about 25 seconds
+lune run tests/all                    everything, about 30 seconds
 lune run tests/poses -- list          the numbers of every pose
 lune run tests/shots -- Kodiak list   the shots of one gun
 ```
 
 | | |
 |---|---|
-| `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down, and all through a reload |
+| `poses` | the hands on the gun, the stock on the shoulder, arms not too far out, every gun in every stance, looking up and down |
+| `reload` | every gun's whole reload at 60 frames a second: no joint jumps, the body doesn't turn, the magazine comes out, the sounds are in order; standing, walking, crouching, aiming, stopped halfway |
+| `pellets` | 9 pellets fired, shown, checked and told to the others; spread over the circle and inside the crosshair on every screen; one hit per target; the crosshairs of all guns |
 | `shots` | crosshair, barrel, bullet and the server's hit are the same place: near, middle and far, hip and aim, every zoom, walls all around; nothing of the own body in the crosshair |
 
 What the tests know of a model (its muzzle, front grip, magazine) is in `tests/guns.luau`. Add a

@@ -23,7 +23,6 @@ export type Step = {
 	load: number,
 	out: number,
 	front: number,
-	turn: number, -- 0 to 1 of the gun's ReloadTurn
 	left: Vector3, -- where the left hand is...
 	along: number, -- ...1 = on its own grip, 0 = on something else...
 	belt: number, -- ...and how far on its way to the belt, 0 to 1
@@ -48,21 +47,6 @@ local function part(t: number, span: { number }): number
 	return smooth((t - span[1]) / (span[2] - span[1]))
 end
 
--- The same with a snap: fast off, a tiny bit too far, and back.
-local function snap(t: number, span: { number }): number
-	local x = (t - span[1]) / (span[2] - span[1])
-	if x <= 0 then
-		return 0
-	elseif x >= 1 + R.Settle then
-		return 1
-	end
-	-- Past the end it swings back over the Settle share.
-	if x <= 1 then
-		return (1 - (1 - x) ^ 2) * (1 + R.Overshoot)
-	end
-	return 1 + R.Overshoot * (1 - smooth((x - 1) / R.Settle))
-end
-
 -- There and back.
 local function bump(t: number, from: number, to: number): number
 	if t <= from or t >= to then
@@ -76,7 +60,6 @@ function Moves.rest(shape: Shape): Step
 		load = 0,
 		out = 0,
 		front = 0,
-		turn = 0,
 		left = shape.left,
 		along = 1,
 		belt = 0,
@@ -87,16 +70,15 @@ function Moves.rest(shape: Shape): Step
 	}
 end
 
--- A magazine, t from 0 to 1: the muzzle goes up beside the head with the hand on the
--- magazine, the whole upper body snaps to the side while it comes out, and back; a new one
--- from the belt goes in, then the bolt. Without a magazine or for "Tilt" the hand only
+-- A magazine, t from 0 to 1: the muzzle goes up with the hand on the magazine, the gun leans
+-- over to the side while it comes out, and back; a new one from the belt goes in, then the
+-- bolt. The upper body stays as it was: only arms, gun and head do all this. Without a magazine or for "Tilt" the hand only
 -- goes to the belt and back.
 function Moves.reload(shape: Shape, gun: Config.Gun, t: number): Step
 	local step = Moves.rest(shape)
 	step.load = part(t, R.Up) * (1 - part(t, R.Home))
-	step.turn = snap(t, R.Turn) - snap(t, R.Back)
-	step.out = snap(t, R.Turn)
-	step.front = snap(t, R.Back)
+	step.out = part(t, R.ToSide)
+	step.front = part(t, R.ToFront)
 	step.belt = part(t, R.ToBelt) - part(t, R.FromBelt)
 
 	local mag = shape.mag
@@ -148,17 +130,28 @@ function Moves.pump(step: Step, shape: Shape, t: number)
 	end
 end
 
--- `step` with only this share of it left: how a reload that's stopped goes back.
-function Moves.fade(step: Step, shape: Shape, share: number): Step
-	local rest = Moves.rest(shape)
-	share = smooth(share)
-	rest.load = step.load * share
-	rest.out, rest.front = step.out, step.front
-	rest.turn = step.turn * share
-	rest.left = shape.left:Lerp(step.left, share)
-	rest.along = 1 + (step.along - 1) * share
-	rest.belt = step.belt * share
-	return rest
+-- From one step to another, `share` from 0 to 1: into a reload and out of one, wherever it
+-- is by then, without a jump.
+function Moves.blend(from: Step, to: Step, share: number): Step
+	local s = smooth(share)
+	local function between(a: number, b: number): number
+		return a + (b - a) * s
+	end
+	-- Which reload pose counts only as much as it's there.
+	local old, new = from.load * (1 - s), to.load * s
+	local which = if old + new > 1e-6 then new / (old + new) else s
+	return {
+		load = old + new,
+		out = from.out + (to.out - from.out) * which,
+		front = from.front + (to.front - from.front) * which,
+		left = from.left:Lerp(to.left, s),
+		along = between(from.along, to.along),
+		belt = between(from.belt, to.belt),
+		mag = to.mag,
+		magHold = to.magHold,
+		bolt = between(from.bolt, to.bolt),
+		pump = to.pump,
+	}
 end
 
 return Moves

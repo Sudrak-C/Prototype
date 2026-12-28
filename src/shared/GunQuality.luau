@@ -5,7 +5,7 @@
 -- `On` is only ever changed by the test panel (client/GunLab), on that one screen.
 
 local GunQuality = {
-	-- Studs. Up to Near everything is shown; up to Far only the tracer, the flash and the
+	-- Studs. Up to Near everything is shown; up to Far only the tracers, the flash and the
 	-- sound; beyond that nothing, and the server doesn't even send it.
 	Near = 80,
 	Far = 260,
@@ -14,14 +14,15 @@ local GunQuality = {
 	Max = {
 		Tracers = 24,
 		Casings = 16,
-		Impacts = 12, -- puffs on walls and bodies
+		Impacts = 18, -- puffs on walls and bodies: two shotguns at once
 		Lights = 2, -- lit by a muzzle flash
 		Sounds = 32,
 		VoicesPerSound = 12, -- copies of one sound that can overlap
 		DamageNumbers = 14,
 	},
-	-- Of one shot (a shotgun has 9 pellets).
-	PerShot = { Tracers = 6, Impacts = 3 },
+	-- Of one shot. A shotgun has 9 pellets, and each has its own tracer and its own puff on a
+	-- wall; on bodies a few are enough.
+	PerShot = { Tracers = 9, Walls = 9, Bodies = 3 },
 
 	Network = {
 		ShotSeconds = 0.1, -- the shots of fast guns are told to the others this often...
